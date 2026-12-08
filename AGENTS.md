@@ -32,7 +32,8 @@ Le cœur ne contient **aucune règle de jeu**. Tout est plugin : déplacement, r
 
 ## Anatomie d'un plugin
 
-Copie `plugins/example-hello/` : c'est le modèle commenté.
+Copie `plugins/example-hello/` : c'est le modèle commenté (serveur seulement).
+Pour un exemple serveur + client + test, regarde `plugins/chat/`.
 
 ```
 plugins/mon-plugin/
@@ -53,12 +54,20 @@ plugins/mon-plugin/
 - `priority` : à dépendances égales, plus petit = chargé plus tôt (défaut 0). Puis ordre alphabétique.
 - Tout dossier de `plugins/` est actif par défaut, côté serveur ET côté client.
 
+⚠️ **Aucun code au niveau module dans `client.ts`** : tout dans `setup()`.
+Côté client, les `client.ts` sont importés d'un bloc au démarrage ; une exception
+levée au chargement du module (ou une erreur de syntaxe) **casse la page entière
+pour tout le monde**. Côté serveur, le même cas désactive seulement ton plugin.
+
 Types : **toujours `import type`** depuis le cœur.
 
 ```ts
 import type { ServerContext } from "@gloubi/server/context";
 import type { ClientContext } from "@gloubi/client/context";
 ```
+
+Tu peux faire `import type` depuis un autre plugin (ex. un type de message), mais
+pas modifier ses fichiers. Pour coopérer à l'exécution, utilise hooks et événements.
 
 Tu peux importer des **valeurs** de `@babylonjs/core` (client), `@colyseus/core` et
 `@colyseus/schema` (serveur) : ces paquets sont installés à la racine. Pour une
@@ -89,7 +98,9 @@ Hooks appelés par le cœur (room `"game"`), chacun reçoit un objet :
 | `input` | `{ room, id, player, input }` | message `"input"` reçu d'un client. `input` est `unknown` : **valide-le** |
 | `tick` | `{ room, dt }` | 20 fois par seconde, `dt` en ms |
 
-`room` = `{ roomId, state, broadcast(type, message) }`. `state.players` est une
+`room` = `{ roomId, state, broadcast(type, message) }`. Un seul jeu de hooks sert
+toutes les rooms `"game"` : si tu gardes un état par joueur, la clé `id` suffit ;
+un état par room se range sous `room.roomId`. `state.players` est une
 `MapSchema<Player>` (clé = id de session). `Player` : `name`, `hp` (100 au départ), `x`, `y`, `z`.
 
 `ctx.defineRoom(nom, ClasseRoom)` : apporte une room Colyseus complète (un mode de jeu
@@ -116,10 +127,19 @@ Ignore silencieusement ce qui ne te concerne pas.
 Pour lire la position d'un joueur à chaque frame, garde la référence `player` reçue
 dans `onAdd` et lis `player.x` dans `onFrame` : l'objet est mis à jour par Colyseus.
 
+Un message diffusé que personne n'écoute produit en console
+`colyseus.js: onMessage() not registered for type '…'` : c'est normal
+(ex. le `"hello"` d'`example-hello`).
+
 ⚠️ `ctx.room.onMessage(...)`, les `addEventListener` du DOM, `setTimeout`/`setInterval`
 **ne sont pas protégés** : une exception là-dedans ne désactive pas ton plugin mais
 s'affiche en console à chaque fois. Mets un `try/catch` ou passe par `onFrame`/les hooks.
-Côté serveur, préfère le hook `tick` à `setInterval`.
+Côté serveur, préfère le hook `tick` à `setInterval`. Quand ton plugin est désactivé,
+ses hooks, écouteurs et callbacks protégés sont coupés, mais pas tes `addEventListener`
+ni tes meshes : c'est sans conséquence en général, garde-le en tête.
+
+Clavier : si tu lis des touches, ignore-les quand un champ texte a le focus
+(voir `isTyping` dans `plugins/movement/client.ts`), sinon le chat fait bouger les joueurs.
 
 ## Créer un hook ou un événement (declaration merging)
 
@@ -185,20 +205,27 @@ Ajouter un champ au schéma = modification du cœur (PR `core`).
 
 ```bash
 pnpm install      # une fois
-pnpm dev          # serveur (2567) + client (http://localhost:5173), rechargement auto
+pnpm dev          # serveur (2567) + client (http://localhost:5173)
 pnpm typecheck    # tsc partout, plugins compris
 pnpm test         # vitest (cœur + plugins/**/*.test.ts)
 pnpm smoke        # charge les plugins serveur, échoue si l'un est désactivé
 pnpm check        # typecheck + test + smoke : à lancer avant chaque PR
-pnpm build        # build du client
+pnpm build        # build du client (lent : ~2-3 min, Babylon est gros)
 ```
+
+En `pnpm dev`, le serveur redémarre tout seul quand un fichier de `plugins/` change
+(les clients sont alors déconnectés : recharge la page), et le client se recharge.
+Un nouveau dossier de plugin est détecté des deux côtés sans relancer.
+Les logs serveur (`ctx.log`, erreurs) sont dans le terminal de `pnpm dev` ;
+les logs client dans la console du navigateur.
 
 ## ⚠️ Plantage = désactivation, mais la CI est stricte
 
 - **En dev**, un plugin qui lève une exception (setup, hook, écouteur, `onFrame`…) est
   **désactivé** avec un message `[gloubi] plugin "x" désactivé : …` dans la console
   (serveur ou navigateur) et dans le HUD en haut à gauche. Le jeu continue sans lui.
-  Ses dépendants sont désactivés aussi. Relance le serveur / recharge la page pour le réactiver.
+  Ses dépendants sont désactivés aussi. Il est réactivé au prochain redémarrage
+  (sauvegarder un fichier du plugin suffit côté serveur) / rechargement de la page.
 - **En CI**, `pnpm smoke` échoue si un plugin est désactivé **au chargement** côté serveur
   (setup qui plante, import cassé, dépendance manquante, cycle…). Seuls les plugins
   éteints dans `plugins.config.json` sont tolérés.
@@ -210,6 +237,6 @@ pnpm build        # build du client
 
 1. Tout est dans `plugins/<ton-plugin>/` (ou `plugins.config.json`).
 2. `plugin.json` : `name` = nom du dossier.
-3. Imports du cœur en `import type`.
+3. Imports du cœur en `import type`. Rien au niveau module dans `client.ts`.
 4. `pnpm check` passe.
 5. `pnpm dev` : ton plugin apparaît dans « chargés » du HUD, rien de nouveau dans « désactivés ».
