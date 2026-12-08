@@ -153,7 +153,7 @@ export class WorldRegistry implements World {
     return this.entities.has(entity);
   }
 
-  query(...components: ComponentName[]): string[] {
+  query(...components: string[]): string[] {
     const [first, ...rest] = components;
     if (!first) return [...this.entities];
     const maps = rest.map((c) => this.mapOf(c));
