@@ -1,0 +1,6 @@
+{
+  "name": "avatars",
+  "description": "Donne à chaque joueur une boule colorée (forme + corps physique si dispo) et le fait réapparaître s'il tombe.",
+  "dependsOn": ["render"],
+  "priority": 0
+}

@@ -1,6 +1,6 @@
 {
   "name": "example-hello",
-  "description": "Exemple commenté : le modèle à copier pour créer un plugin.",
+  "description": "Exemple commenté à copier : événements, messages client <-> serveur, stockage persistant.",
   "dependsOn": [],
   "priority": 0
 }

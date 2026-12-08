@@ -1,28 +1,73 @@
-import type { Room } from "@colyseus/core";
-import type { BaseContext } from "@gloubi/shared";
+import type {
+  BaseContext,
+  ComponentName,
+  ComponentOptions,
+  Components,
+  InferOutput,
+  SpecFor,
+  StandardSchemaV1,
+} from "@gloubi/shared";
 
-export type RoomClass = new (...args: any[]) => Room;
+/**
+ * Accès aux entités qui portent un composant donné. Les valeurs renvoyées sont
+ * « vivantes » : modifier un champ (`t.x += 1`) le synchronise vers les clients.
+ */
+export interface ComponentStore<T> {
+  readonly name: string;
+  /** Ajoute le composant à l'entité (ou met à jour s'il existe) et renvoie la valeur vivante. */
+  add(entity: string, init?: Partial<T>): T;
+  get(entity: string): T | undefined;
+  has(entity: string): boolean;
+  remove(entity: string): void;
+  /** [id d'entité, valeur] pour chaque entité qui porte ce composant. */
+  entries(): IterableIterator<[string, T]>;
+  readonly size: number;
+}
+
+export interface World {
+  /** Crée une entité vide et renvoie son id. Ajoute-lui des composants ensuite. */
+  create(): string;
+  /** Détruit l'entité : tous ses composants sont retirés. */
+  destroy(entity: string): void;
+  exists(entity: string): boolean;
+  /** Ids des entités qui portent TOUS les composants cités. */
+  query(...components: ComponentName[]): string[];
+}
+
+/** Stockage persistant clé → valeur (JSON), propre à chaque plugin. Survit aux redémarrages. */
+export interface Store {
+  get<T = unknown>(key: string): T | undefined;
+  set(key: string, value: unknown): void;
+  delete(key: string): void;
+  /** Clés du plugin, éventuellement filtrées par préfixe. */
+  keys(prefix?: string): string[];
+}
+
+export type MessageHandler<P> = (from: string, payload: P) => unknown;
 
 /** Contexte reçu par `plugins/<nom>/server.ts`. */
 export interface ServerContext extends BaseContext {
   /**
-   * Déclare une room Colyseus complète (un mode de jeu entier).
-   * Elle est enregistrée après la room "game" ; un nom déjà pris est écrasé
-   * (le plugin chargé en dernier a le dernier mot).
+   * Déclare un composant synchronisé. Uniquement pendant le setup.
+   * Déclare aussi son type dans `interface Components` (declaration merging).
    */
-  defineRoom(name: string, room: RoomClass): void;
+  defineComponent<K extends ComponentName>(name: K, spec: SpecFor<Components[K]>, options?: ComponentOptions): ComponentStore<Components[K]>;
+  /** Accède à un composant défini par n'importe quel plugin (ou par le cœur). `undefined` s'il n'existe pas. */
+  component<K extends ComponentName>(name: K): ComponentStore<Components[K]> | undefined;
+  /** Création / destruction d'entités. Utilisable à partir de l'événement "world:ready". */
+  readonly world: World;
+  /**
+   * Reçoit les messages envoyés par le `client.ts` du MÊME plugin (`ctx.send(type, …)`).
+   * Le payload vient d'un client : valide-le, idéalement avec un schéma zod.
+   */
+  onMessage(type: string, handler: MessageHandler<unknown>): () => void;
+  onMessage<S extends StandardSchemaV1>(type: string, schema: S, handler: MessageHandler<InferOutput<S>>): () => void;
+  /** Envoie un message au client.ts de ce plugin, chez tous les joueurs. */
+  broadcast(type: string, payload?: unknown, options?: { except?: string }): void;
+  /** Envoie un message au client.ts de ce plugin, chez un seul joueur. */
+  sendTo(player: string, type: string, payload?: unknown): void;
+  /** Stockage persistant propre au plugin. */
+  readonly store: Store;
 }
 
-export type {
-  BaseContext,
-  GameEvents,
-  GameHooks,
-  GameState,
-  HookResult,
-  InputPayload,
-  Player,
-  PlayerPayload,
-  RoomPayload,
-  RoomView,
-  TickPayload,
-} from "@gloubi/shared";
+export type { BaseContext, ComponentName, Components, GameEvents } from "@gloubi/shared";

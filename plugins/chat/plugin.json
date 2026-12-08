@@ -1,6 +1,6 @@
 {
   "name": "chat",
-  "description": "Chat texte : Entrée pour écrire, messages en bas à gauche.",
+  "description": "Chat texte (Entrée pour écrire). Les 30 derniers messages sont conservés entre les redémarrages.",
   "dependsOn": [],
   "priority": 0
 }

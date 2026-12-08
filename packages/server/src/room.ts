@@ -1,0 +1,47 @@
+import { Room, type Client } from "@colyseus/core";
+import type { Schema } from "@colyseus/schema";
+import { describeError } from "@gloubi/shared";
+import type { Runtime } from "./runtime.js";
+
+export const TICK_RATE = 30;
+
+/**
+ * La room unique "world" : un monde permanent. Ne contient AUCUNE règle de jeu :
+ * elle construit l'état à partir des composants déclarés, puis transforme
+ * les événements Colyseus en événements gloubi et route les messages.
+ */
+export class WorldRoom extends Room<{ state: Schema }> {
+  static runtime: Runtime;
+  autoDispose = false;
+  maxClients = 100;
+
+  onCreate() {
+    const rt = WorldRoom.runtime;
+    this.state = rt.world.buildState();
+    rt.room = this;
+    this.onMessage("*", (client, type, payload) => rt.dispatch(client.sessionId, String(type), payload));
+    rt.host.emit("world:ready", {});
+    this.setFixedTimestep((step) => rt.host.emit("tick", { dt: step.dt, tick: step.tick }), TICK_RATE);
+  }
+
+  onJoin(client: Client, options?: { name?: unknown }) {
+    const rt = WorldRoom.runtime;
+    const raw = typeof options?.name === "string" ? options.name.trim() : "";
+    const name = raw.slice(0, 24) || "anonyme";
+    rt.world.adopt(client.sessionId);
+    rt.world.store("player").add(client.sessionId, { name });
+    rt.world.store("transform").add(client.sessionId);
+    rt.host.emit("player:join", { id: client.sessionId, name });
+  }
+
+  onLeave(client: Client) {
+    const rt = WorldRoom.runtime;
+    const player = rt.world.store<{ name: string }>("player").get(client.sessionId);
+    rt.host.emit("player:leave", { id: client.sessionId, name: player?.name ?? "" });
+    rt.world.destroy(client.sessionId);
+  }
+
+  onUncaughtException(error: unknown, methodName: string) {
+    console.error(`[gloubi] exception dans WorldRoom.${methodName} : ${describeError(error)}`);
+  }
+}

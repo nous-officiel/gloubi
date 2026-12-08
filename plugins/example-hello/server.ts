@@ -1,61 +1,52 @@
 /**
  * ============================================================
- *  PLUGIN D'EXEMPLE — copie ce dossier pour démarrer le tien.
+ *  PLUGIN D'EXEMPLE — `pnpm new-plugin mon-idee` en crée un neuf.
  * ============================================================
  *
- * Anatomie d'un plugin (dossier `plugins/<nom>/`) :
- *
- *   plugin.json  -> { "name": "<nom du dossier>", "description": "...",
- *                     "dependsOn": [], "priority": 0 }
- *   server.ts    -> (optionnel) export default function setup(ctx: ServerContext)
- *   client.ts    -> (optionnel) export default function setup(ctx: ClientContext)
+ * Ce que fait ce plugin :
+ *  - souhaite la bienvenue à chaque joueur, avec son nombre de visites
+ *    (gardé en base, donc conservé entre les redémarrages) ;
+ *  - quand un joueur appuie sur H, tout le monde voit « X fait coucou ».
  *
  * Règles d'or :
- *   - On n'importe les types du cœur qu'avec `import type`.
- *   - Si ton code lève une exception, SEUL ton plugin est désactivé
- *     (avec un message clair dans la console et le HUD). Le jeu continue.
- *   - Passe toujours par ctx.hook / ctx.on : ce qui est fait ailleurs
- *     (setTimeout, setInterval...) n'est pas protégé.
+ *  - Les types du cœur s'importent avec `import type`.
+ *  - Si ton code lève une exception, SEUL ton plugin est désactivé
+ *    (message clair dans la console et dans le HUD). Le jeu continue.
+ *  - Passe par ctx.on / ctx.onMessage : ce qui tourne ailleurs
+ *    (setTimeout, setInterval…) n'est pas protégé.
  */
 import type { ServerContext } from "@gloubi/server/context";
+import { z } from "zod";
 
 /*
- * (Facultatif) Déclarer un nouvel événement par "declaration merging".
- * N'importe quel plugin peut ensuite l'écouter avec ctx.on("hello:greeted", ...)
- * en étant typé. Même principe pour un nouveau hook avec `interface GameHooks`.
+ * (Facultatif) Déclarer un nouvel événement par "declaration merging" :
+ * n'importe quel plugin pourra l'écouter avec ctx.on("hello:waved", …), typé.
  */
 declare module "@gloubi/shared" {
   interface GameEvents {
-    "hello:greeted": { id: string; name: string };
+    "hello:waved": { id: string; name: string };
   }
 }
 
 export default function setup(ctx: ServerContext) {
-  // ctx.log préfixe la sortie par le nom du plugin : "[example-hello] ...".
-  ctx.log("bonjour, je suis chargé !");
+  ctx.log("chargé !"); // affiche "[example-hello] chargé !" dans le terminal du serveur
 
-  // --- HOOKS : appelés par le cœur, en série, dans l'ordre de chargement. ---
-  // Hooks disponibles : "room:create", "player:join", "player:leave", "input", "tick".
-  ctx.hook("room:create", ({ room }) => {
-    ctx.log(`room ${room.roomId} créée`);
+  // --- ÉVÉNEMENTS du cœur : "world:ready", "player:join", "player:leave", "tick" ---
+  ctx.on("player:join", ({ id, name }) => {
+    // ctx.store : clé -> valeur JSON, propre à ce plugin, conservé en base.
+    const visits = (ctx.store.get<number>(`visits:${name}`) ?? 0) + 1;
+    ctx.store.set(`visits:${name}`, visits);
+
+    // sendTo : message vers le client.ts de CE plugin, chez un seul joueur.
+    ctx.sendTo(id, "welcome", { text: `Bienvenue ${name} ! (visite n°${visits})` });
   });
 
-  ctx.hook("player:join", ({ room, id, player }) => {
-    // broadcast : message envoyé à tous les clients de la room.
-    // Côté client, on le reçoit avec ctx.room.onMessage("hello", ...).
-    room.broadcast("hello", { text: `Bienvenue ${player.name} !` });
-
-    // emit : prévient les autres plugins, sans savoir qui écoute.
-    void ctx.emit("hello:greeted", { id, name: player.name });
-  });
-
-  // --- ÉVÉNEMENTS : communication découplée entre plugins. ---
-  ctx.on("hello:greeted", ({ name }) => {
-    ctx.log(`${name} a été salué·e`);
-  });
-
-  // Les événements du jeu (voir GameEvents) s'écoutent pareil :
-  ctx.on("player:died", ({ id }) => {
-    ctx.log(`paix à l'âme de ${id}`);
+  // --- MESSAGES venant du client.ts de ce plugin ---
+  // Le second argument est un schéma zod : un message mal formé est ignoré
+  // AVANT d'arriver ici. Ne fais jamais confiance au client.
+  ctx.onMessage("wave", z.object({}), (from) => {
+    const name = ctx.component("player")?.get(from)?.name ?? "quelqu'un";
+    ctx.broadcast("waved", { text: `${name} fait coucou 👋` }); // vers tous les clients
+    ctx.emit("hello:waved", { id: from, name }); // vers les autres plugins serveur
   });
 }

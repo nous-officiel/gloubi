@@ -1,0 +1,12 @@
+import type { ServerContext } from "@gloubi/server/context";
+import "./types.js";
+
+export default function setup(ctx: ServerContext) {
+  ctx.defineComponent("shape", {
+    kind: { type: "string", default: "box" },
+    sx: { type: "float32", default: 1 },
+    sy: { type: "float32", default: 1 },
+    sz: { type: "float32", default: 1 },
+    color: { type: "string", default: "#cccccc" },
+  });
+}

@@ -3,13 +3,13 @@ import { readdir, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { describeError, type LoadReport, type PluginEntry, type PluginManifest } from "@gloubi/shared";
-import type { RoomClass, ServerContext } from "./context.js";
-import { host } from "./host.js";
+import type { ServerContext } from "./context.js";
+import type { Runtime } from "./runtime.js";
 
 export const ROOT = resolve(import.meta.dirname, "../../..");
 export const PLUGINS_DIR = join(ROOT, "plugins");
 
-async function readConfig(): Promise<{ disabled: string[] }> {
+export async function readConfig(): Promise<{ disabled: string[] }> {
   try {
     const raw = JSON.parse(await readFile(join(ROOT, "plugins.config.json"), "utf8"));
     return { disabled: Array.isArray(raw?.disabled) ? raw.disabled.map(String) : [] };
@@ -26,21 +26,20 @@ export async function discoverPlugins(): Promise<PluginEntry<ServerContext>[]> {
   for (const dir of dirs.sort()) {
     const manifestPath = join(PLUGINS_DIR, dir, "plugin.json");
     if (!existsSync(manifestPath)) continue;
-    let manifest: PluginManifest = { name: dir };
+    let manifest: PluginManifest;
     try {
       manifest = JSON.parse(await readFile(manifestPath, "utf8"));
-      if (manifest?.name !== dir) {
-        entries.push({
-          manifest: { name: dir },
-          error: `plugin.json : "name" doit valoir "${dir}" (le nom du dossier), reçu ${JSON.stringify(manifest?.name)}`,
-        });
-        continue;
-      }
     } catch (err) {
       entries.push({ manifest: { name: dir }, error: `plugin.json illisible : ${describeError(err)}` });
       continue;
     }
-
+    if (manifest?.name !== dir) {
+      entries.push({
+        manifest: { name: dir },
+        error: `plugin.json : "name" doit valoir "${dir}" (le nom du dossier), reçu ${JSON.stringify(manifest?.name)}`,
+      });
+      continue;
+    }
     const serverFile = join(PLUGINS_DIR, dir, "server.ts");
     if (!existsSync(serverFile)) {
       entries.push({ manifest });
@@ -56,25 +55,46 @@ export async function discoverPlugins(): Promise<PluginEntry<ServerContext>[]> {
   return entries;
 }
 
-export interface LoadResult {
-  report: LoadReport;
-  rooms: Array<{ name: string; room: RoomClass; plugin: string }>;
-}
-
-export async function loadPlugins(): Promise<LoadResult> {
+export async function loadPlugins(rt: Runtime): Promise<LoadReport> {
   const [entries, config] = await Promise.all([discoverPlugins(), readConfig()]);
-  const rooms: LoadResult["rooms"] = [];
-  const report = await host.load(
+  const { host, world } = rt;
+  return host.load(
     entries,
-    (base) => ({
-      ...base,
-      defineRoom(name, room) {
-        rooms.push({ name, room, plugin: base.name });
-      },
-    }),
+    (base): ServerContext => {
+      const name = base.name;
+      return {
+        ...base,
+        defineComponent(component, spec, options) {
+          world.define(name, component, spec as never, options);
+          return world.store(component);
+        },
+        component(component) {
+          return world.has(component) ? world.store(component) : undefined;
+        },
+        world: {
+          create: () => world.create(),
+          destroy: (id) => world.destroy(id),
+          exists: (id) => world.exists(id),
+          query: (...c) => world.query(...c),
+        },
+        onMessage(type: string, a: unknown, b?: unknown) {
+          const [schema, handler] = b === undefined ? [undefined, a] : [a, b];
+          return rt.registerMessage(name, type, { schema: schema as never, handler: handler as never });
+        },
+        broadcast(type, payload, options) {
+          if (!host.isActive(name) || !rt.room) return;
+          const except = options?.except ? rt.clientOf(options.except) : undefined;
+          rt.room.broadcast(`${name}:${type}`, payload, except ? { except } : {});
+        },
+        sendTo(player, type, payload) {
+          if (!host.isActive(name)) return;
+          rt.clientOf(player)?.send(`${name}:${type}`, payload);
+        },
+        store: rt.db.storeFor(name),
+      };
+    },
     { disabled: config.disabled },
   );
-  return { report, rooms: rooms.filter((r) => host.isActive(r.plugin)) };
 }
 
 export function printReport(report: LoadReport): void {

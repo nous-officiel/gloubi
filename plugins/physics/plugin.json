@@ -1,0 +1,6 @@
+{
+  "name": "physics",
+  "description": "Physique Havok côté serveur (autoritaire). Toute entité avec `body` + `transform` est simulée.",
+  "dependsOn": [],
+  "priority": 10
+}

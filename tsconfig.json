@@ -1,20 +1,8 @@
 {
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
-    "lib": [
-      "ES2023",
-      "DOM",
-      "DOM.Iterable"
-    ],
-    "types": [
-      "node",
-      "vite/client"
-    ]
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
+    "types": ["node", "vite/client"]
   },
-  "include": [
-    "plugins",
-    "packages/shared/src",
-    "packages/server/src",
-    "vitest.config.ts"
-  ]
+  "include": ["plugins", "scripts", "vitest.config.ts"]
 }

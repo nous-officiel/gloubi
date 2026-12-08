@@ -1,5 +1,8 @@
 packages:
   - packages/*
-onlyBuiltDependencies:
-  - esbuild
-  - msgpackr-extract
+allowBuilds:
+  esbuild: false
+  msgpackr-extract: false
+minimumReleaseAgeExclude:
+  - '@babylonjs/core@9.39.0'
+  - vite@8.4.2

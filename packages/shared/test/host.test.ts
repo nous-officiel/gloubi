@@ -1,10 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { PluginHost, type BaseContext, type PluginEntry } from "../src/host.js";
-import type { TickPayload } from "../src/types.js";
 
 const silent = { log: () => {}, error: () => {} };
 const id = (b: BaseContext) => b;
-const tick = (host: PluginHost) => host.hooks.callHook("tick", { dt: 50 } as TickPayload);
+const tick = (host: PluginHost) => host.emit("tick", { dt: 1 / 30, tick: 0 });
 
 describe("PluginHost", () => {
   it("charge les plugins dans l'ordre et renvoie un rapport", async () => {
@@ -21,7 +20,21 @@ describe("PluginHost", () => {
     expect(report.disabled).toEqual([]);
   });
 
-  it("un hook qui plante désactive son plugin, les autres continuent", async () => {
+  it("les écouteurs sont synchrones, dans l'ordre de chargement, et peuvent modifier les données", async () => {
+    const host = new PluginHost(silent);
+    const p = { cible: "x", montant: 10 };
+    await host.load(
+      [
+        { manifest: { name: "a" }, setup: (ctx) => void ctx.on("tick", () => void (p.montant *= 2)) },
+        { manifest: { name: "b" }, setup: (ctx) => void ctx.on("tick", () => void (p.montant += 1)) },
+      ],
+      id,
+    );
+    tick(host);
+    expect(p.montant).toBe(21);
+  });
+
+  it("un écouteur qui plante désactive son plugin, les autres continuent", async () => {
     const host = new PluginHost(silent);
     const calls: string[] = [];
     let boom = 0;
@@ -29,53 +42,32 @@ describe("PluginHost", () => {
       [
         {
           manifest: { name: "casse" },
-          setup: (ctx) => {
-            ctx.hook("tick", () => {
+          setup: (ctx) =>
+            void ctx.on("tick", () => {
               boom++;
               throw new Error("kaboum");
-            });
-          },
-        },
-        { manifest: { name: "sain" }, setup: (ctx) => void ctx.hook("tick", () => void calls.push("sain")) },
-      ],
-      id,
-    );
-    await tick(host);
-    await tick(host);
-    expect(calls).toEqual(["sain", "sain"]);
-    expect(boom).toBe(1); // n'exécute plus rien après désactivation
-    expect(host.disabled.get("casse")).toMatch(/hook "tick" a planté : Error: kaboum/);
-  });
-
-  it("un hook asynchrone qui rejette désactive aussi le plugin", async () => {
-    const host = new PluginHost(silent);
-    await host.load(
-      [{ manifest: { name: "async" }, setup: (ctx) => void ctx.hook("tick", async () => Promise.reject(new Error("non"))) }],
-      id,
-    );
-    await tick(host);
-    expect(host.disabled.get("async")).toContain("non");
-  });
-
-  it("un écouteur d'événement qui plante désactive son plugin", async () => {
-    const host = new PluginHost(silent);
-    const got: string[] = [];
-    await host.load(
-      [
-        {
-          manifest: { name: "ecoute-mal" },
-          setup: (ctx) =>
-            void ctx.on("chat", () => {
-              throw new Error("oups");
             }),
         },
-        { manifest: { name: "ecoute-bien" }, setup: (ctx) => void ctx.on("chat", (d) => void got.push(d.text)) },
-        { manifest: { name: "emetteur" }, setup: (ctx) => ctx.emit("chat", { id: "x", text: "salut" }) },
+        { manifest: { name: "sain" }, setup: (ctx) => void ctx.on("tick", () => void calls.push("sain")) },
       ],
       id,
     );
-    expect(got).toEqual(["salut"]);
-    expect(host.disabled.get("ecoute-mal")).toContain("oups");
+    tick(host);
+    tick(host);
+    expect(calls).toEqual(["sain", "sain"]);
+    expect(boom).toBe(1);
+    expect(host.disabled.get("casse")).toMatch(/l'écouteur "tick" a planté : Error: kaboum/);
+  });
+
+  it("un écouteur asynchrone qui rejette désactive aussi le plugin", async () => {
+    const host = new PluginHost(silent);
+    await host.load(
+      [{ manifest: { name: "async" }, setup: (ctx) => void ctx.on("tick", async () => Promise.reject(new Error("non"))) }],
+      id,
+    );
+    tick(host);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(host.disabled.get("async")).toContain("non");
   });
 
   it("un setup qui plante désactive le plugin et ses dépendants", async () => {
@@ -97,39 +89,53 @@ describe("PluginHost", () => {
     expect(dependentSetup).not.toHaveBeenCalled();
     expect(report.loaded).toEqual(["sain"]);
     expect(report.disabled.map((d) => d.name).sort()).toEqual(["casse", "depend"]);
-    expect(host.disabled.get("casse")).toContain("setup KO");
     expect(host.disabled.get("depend")).toContain('dépendance désactivée : "casse"');
   });
 
-  it("désactiver un plugin en cours de jeu désactive ses dépendants", async () => {
+  it("désactiver un plugin en cours de jeu désactive ses dépendants et coupe leurs écouteurs", async () => {
     const host = new PluginHost(silent);
     const calls: string[] = [];
+    const onDisable = vi.fn();
+    host.onDisable = onDisable;
     await host.load(
       [
         {
           manifest: { name: "base" },
           setup: (ctx) =>
-            void ctx.hook("tick", () => {
+            void ctx.on("tick", () => {
               throw new Error("x");
             }),
         },
-        { manifest: { name: "fille", dependsOn: ["base"] }, setup: (ctx) => void ctx.hook("tick", () => void calls.push("fille")) },
+        { manifest: { name: "fille", dependsOn: ["base"] }, setup: (ctx) => void ctx.on("tick", () => void calls.push("fille")) },
       ],
       id,
     );
-    await tick(host);
-    await tick(host);
+    tick(host);
+    tick(host);
     expect(host.disabled.has("fille")).toBe(true);
-    expect(calls).toEqual([]); // base passe avant fille et la désactive au premier tick
+    expect(calls).toEqual([]);
+    expect(onDisable).toHaveBeenCalledTimes(2);
+  });
+
+  it("un plugin désactivé ne peut plus émettre", async () => {
+    const host = new PluginHost(silent);
+    let ctxA!: BaseContext;
+    const got = vi.fn();
+    await host.load(
+      [
+        { manifest: { name: "a" }, setup: (ctx) => void (ctxA = ctx) },
+        { manifest: { name: "b" }, setup: (ctx) => void ctx.on("tick", got) },
+      ],
+      id,
+    );
+    host.disable("a", "test");
+    ctxA.emit("tick", { dt: 0, tick: 0 });
+    expect(got).not.toHaveBeenCalled();
   });
 
   it("un setup trop long est interrompu", async () => {
     const host = new PluginHost(silent);
-    const report = await host.load(
-      [{ manifest: { name: "lent" }, setup: () => new Promise(() => {}) }],
-      id,
-      { setupTimeoutMs: 20 },
-    );
+    const report = await host.load([{ manifest: { name: "lent" }, setup: () => new Promise(() => {}) }], id, { setupTimeoutMs: 20 });
     expect(report.loaded).toEqual([]);
     expect(host.disabled.get("lent")).toContain("trop long");
   });
@@ -155,7 +161,7 @@ describe("PluginHost", () => {
     });
   });
 
-  it("le guard protège n'importe quel callback (onFrame côté client)", () => {
+  it("le guard protège n'importe quel callback", () => {
     const host = new PluginHost(silent);
     const f = host.guard("p", "onFrame", () => {
       throw new Error("frame");

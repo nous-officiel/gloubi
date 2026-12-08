@@ -5,8 +5,16 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>gloubi</title>
     <style>
-      html, body { margin: 0; height: 100%; overflow: hidden; background: #111; }
-      #game { width: 100%; height: 100%; display: block; outline: none; }
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #111; font-family: system-ui, sans-serif; }
+      #game { width: 100%; height: 100%; display: block; outline: none; touch-action: none; }
+      .gloubi-ui { position: fixed; inset: 0; pointer-events: none; }
+      .gloubi-ui > * { pointer-events: auto; }
+      #gloubi-hud {
+        position: fixed; top: 8px; left: 8px; max-width: 45vw; padding: 6px 10px; z-index: 10;
+        background: rgba(0,0,0,.6); color: #eee; font: 12px/1.4 monospace; border-radius: 4px;
+        pointer-events: none; white-space: pre-wrap;
+      }
+      #gloubi-hud .ok { color: #8f8; } #gloubi-hud .err { color: #f88; }
     </style>
   </head>
   <body>

@@ -1,0 +1,6 @@
+{
+  "name": "render",
+  "description": "Affiche toute entité qui a un composant `shape` (et `transform`). La caméra suit le joueur local.",
+  "dependsOn": [],
+  "priority": -10
+}

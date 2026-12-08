@@ -1,17 +1,85 @@
 /**
- * Charge tous les plugins (sans démarrer le serveur) et échoue si au moins
- * un plugin est désactivé (sauf ceux éteints dans plugins.config.json). Utilisé par la CI : `pnpm smoke`.
+ * Smoke test (CI) : démarre le vrai serveur (base en mémoire), connecte des
+ * joueurs simulés qui envoient des messages valides ET absurdes à tous les
+ * plugins pendant quelques secondes, puis vérifie :
+ *   - qu'aucun plugin n'a été désactivé (au chargement ou en cours de jeu) ;
+ *   - que chaque joueur voit les autres ;
+ *   - que les joueurs partis disparaissent de l'état.
+ * Les plugins éteints dans plugins.config.json sont tolérés.
+ * (Un message de plus de ~4 Ko fait déconnecter le client par Colyseus : on reste en dessous.)
+ *
+ *   pnpm smoke                 # 3 bots, 4 s
+ *   SMOKE_SECONDS=20 pnpm smoke
  */
+import { createServer } from "node:net";
+import { Client, type Room } from "@colyseus/sdk";
 import { CONFIG_DISABLED_REASON } from "@gloubi/shared";
-import { loadPlugins, printReport } from "./loader.js";
+import { startGloubi } from "./app.js";
 
-const { report } = await loadPlugins();
-printReport(report);
-// Les plugins éteints volontairement (et leurs dépendants) ne comptent pas.
-const broken = report.disabled.filter((d) => !d.reason.includes(CONFIG_DISABLED_REASON));
-if (broken.length > 0) {
-  console.error(`[smoke] ÉCHEC : ${broken.length} plugin(s) désactivé(s) : ${broken.map((d) => d.name).join(", ")}`);
+const BOTS = Number(process.env.SMOKE_BOTS ?? 3);
+const SECONDS = Number(process.env.SMOKE_SECONDS ?? 4);
+
+const freePort = () =>
+  new Promise<number>((resolve, reject) => {
+    const s = createServer().listen(0, () => {
+      const { port } = s.address() as { port: number };
+      s.close(() => resolve(port));
+    });
+    s.on("error", reject);
+  });
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+const PAYLOADS: unknown[] = [
+  undefined, null, 0, -1, 1e9, Number.NaN, "", "x".repeat(1000), true, [], [1, 2],
+  {}, { x: 1, z: -1 }, { x: "a", z: {} }, { x: 1e9, z: -1e9, y: 3 }, { text: "salut" }, { text: 42 },
+];
+
+const problems: string[] = [];
+const port = await freePort();
+const gloubi = await startGloubi({ port, dbPath: ":memory:", serveClient: false, version: "smoke" });
+const { host } = gloubi.runtime;
+const messageTypes = [...gloubi.runtime.messages.keys()];
+console.log(`[smoke] ${messageTypes.length} type(s) de message à tester : ${messageTypes.join(", ") || "aucun"}`);
+
+const bots: Room[] = [];
+for (let i = 0; i < BOTS; i++) {
+  const room = await new Client(`http://localhost:${port}`).joinOrCreate("world", { name: `bot${i}` });
+  room.onMessage("*", () => {});
+  bots.push(room);
+}
+
+const started = Date.now();
+while (Date.now() - started < SECONDS * 1000) {
+  for (const bot of bots) {
+    for (const type of messageTypes) {
+      const payload = PAYLOADS[Math.floor(Math.random() * PAYLOADS.length)];
+      try {
+        bot.send(type, payload);
+      } catch {
+        // payload non encodable : sans intérêt
+      }
+    }
+  }
+  await sleep(50);
+}
+
+const playersSeen = bots.map((b) => (b.state as { player?: Map<string, unknown> }).player?.size ?? 0);
+if (playersSeen.some((n) => n !== BOTS)) problems.push(`chaque bot devrait voir ${BOTS} joueurs, vus : ${playersSeen.join(", ")}`);
+
+const observer = bots.pop()!;
+for (const b of bots) await b.leave();
+await sleep(500);
+const left = (observer.state as { player?: Map<string, unknown> }).player?.size ?? -1;
+if (left !== 1) problems.push(`après le départ des autres bots, l'observateur devrait voir 1 joueur, il en voit ${left}`);
+await observer.leave();
+
+const broken = [...host.disabled].filter(([, reason]) => !reason.includes(CONFIG_DISABLED_REASON));
+for (const [name, reason] of broken) problems.push(`plugin "${name}" désactivé : ${reason}`);
+
+await gloubi.stop();
+if (problems.length > 0) {
+  console.error(`\n[smoke] ÉCHEC :\n  - ${problems.join("\n  - ")}`);
   process.exit(1);
 }
-console.log("[smoke] OK");
+console.log(`[smoke] OK : ${gloubi.report.loaded.length} plugin(s), ${BOTS} bots pendant ${SECONDS} s, aucun plugin désactivé.`);
 process.exit(0);

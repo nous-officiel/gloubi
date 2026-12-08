@@ -1,48 +1,48 @@
 /**
- * Cœur client : scène Babylon, connexion Colyseus, chargement des plugins.
- * AUCUNE règle de jeu ici.
+ * Cœur client : moteur Babylon, connexion au monde, chargement des plugins.
+ * AUCUNE règle de jeu ici, et rien à afficher à part une caméra et une lumière.
  */
-import { ArcRotateCamera, Color3, Engine, HemisphericLight, MeshBuilder, Scene, StandardMaterial, Vector3 } from "@babylonjs/core";
-import { PluginHost, type PluginEntry, type PluginManifest } from "@gloubi/shared";
-import type { GameState, Player } from "@gloubi/shared/state";
-import { Client, getStateCallbacks } from "colyseus.js";
+import { type AbstractEngine, ArcRotateCamera, Engine, HemisphericLight, Scene, Vector3, WebGPUEngine } from "@babylonjs/core";
+import { Callbacks, Client, type Room } from "@colyseus/sdk";
+import { describeError, PluginHost, type PluginEntry, type PluginManifest } from "@gloubi/shared";
 import pluginsConfig from "../../../plugins.config.json";
-import type { ClientContext } from "./context.js";
+import type { ClientContext, ComponentView } from "./context.js";
 import { createHud } from "./hud.js";
 
-type PlayerFn = (player: Player, id: string) => void | Promise<void>;
 type ClientSetup = (ctx: ClientContext) => unknown;
+type AnyFn = (...args: never[]) => unknown;
 
-// ---------- Scène ----------
-const canvas = document.getElementById("game") as HTMLCanvasElement;
-const engine = new Engine(canvas, true);
-const scene = new Scene(engine);
-const camera = new ArcRotateCamera("camera", -Math.PI / 2, Math.PI / 3, 20, Vector3.Zero(), scene);
-camera.attachControl(canvas, true);
-// Les flèches servent au jeu, pas à faire tourner la caméra.
-camera.inputs.removeByType("ArcRotateCameraKeyboardMoveInput");
-new HemisphericLight("light", new Vector3(0.3, 1, 0.2), scene);
-const ground = MeshBuilder.CreateGround("ground", { width: 40, height: 40 }, scene);
-const groundMat = new StandardMaterial("groundMat", scene);
-groundMat.diffuseColor = new Color3(0.25, 0.3, 0.25);
-ground.material = groundMat;
-window.addEventListener("resize", () => engine.resize());
+// En dev, Vite (5173) et le serveur (2567) sont séparés ; en prod, tout est sur le même port.
+const SERVER_URL = import.meta.env.DEV ? `${location.protocol}//${location.hostname}:2567` : location.origin;
+
+const host = new PluginHost();
+let loaded: string[] = [];
+const hud = createHud(host, () => loaded);
+host.onDisable = () => hud.render();
+window.addEventListener("unhandledrejection", (e) => console.error("[gloubi] promesse rejetée non gérée :", e.reason));
 
 // ---------- Découverte des plugins ----------
-// Eager : tous les client.ts sont évalués au démarrage du bundle.
+// Chaque client.ts est importé séparément : s'il plante dès l'import (ou a une
+// erreur de syntaxe), seul ce plugin est désactivé.
 const manifests = import.meta.glob<PluginManifest>("../../../plugins/*/plugin.json", { eager: true, import: "default" });
-const clientModules = import.meta.glob<ClientSetup>("../../../plugins/*/client.ts", { eager: true, import: "default" });
+const clientLoaders = import.meta.glob<ClientSetup>("../../../plugins/*/client.ts", { import: "default" });
 const dirOf = (path: string) => path.split("/").at(-2)!;
 
-const entries: PluginEntry<ClientContext>[] = [];
-const clientByDir = new Map(Object.entries(clientModules).map(([p, setup]) => [dirOf(p), setup]));
-for (const [path, manifest] of Object.entries(manifests)) {
-  const dir = dirOf(path);
-  if (manifest?.name !== dir) {
-    entries.push({ manifest: { name: dir }, error: `plugin.json : "name" doit valoir "${dir}" (le nom du dossier)` });
-    continue;
-  }
-  entries.push({ manifest, setup: clientByDir.get(dir) });
+async function discover(): Promise<PluginEntry<ClientContext>[]> {
+  const loaders = new Map(Object.entries(clientLoaders).map(([p, load]) => [dirOf(p), load]));
+  return Promise.all(
+    Object.entries(manifests).map(async ([path, manifest]): Promise<PluginEntry<ClientContext>> => {
+      const dir = dirOf(path);
+      if (manifest?.name !== dir) return { manifest: { name: dir }, error: `plugin.json : "name" doit valoir "${dir}"` };
+      const load = loaders.get(dir);
+      if (!load) return { manifest };
+      try {
+        return { manifest, setup: await load() };
+      } catch (err) {
+        return { manifest, error: `import de client.ts impossible : ${describeError(err)}` };
+      }
+    }),
+  );
 }
 
 // ---------- Pseudo ----------
@@ -57,84 +57,146 @@ function pseudo(): string {
   return name;
 }
 
-// ---------- Démarrage ----------
-const host = new PluginHost();
-let loaded: string[] = [];
-const name = pseudo();
-const hud = createHud(host, () => loaded, `gloubi — ${name}`);
-// Dernier filet : une erreur hors des callbacks protégés ne doit rien casser de plus.
-window.addEventListener("unhandledrejection", (e) => console.error("[gloubi] promesse rejetée non gérée :", e.reason));
+// ---------- Reconnexion ----------
+// Quand le serveur redémarre (nouveau déploiement), on attend qu'il revienne
+// puis on recharge la page : on récupère ainsi aussi le nouveau client.
+async function waitForServerThenReload() {
+  hud.setStatus("serveur injoignable, nouvelle tentative…");
+  for (;;) {
+    await new Promise((r) => setTimeout(r, 1500));
+    try {
+      if ((await fetch(`${SERVER_URL}/version`, { cache: "no-store" })).ok) return location.reload();
+    } catch {
+      // toujours pas là
+    }
+  }
+}
+
+/**
+ * WebGL par défaut (le plus robuste). `?webgpu` dans l'URL essaie WebGPU, avec
+ * repli sur WebGL si la machine ne suit pas.
+ */
+async function createEngine(): Promise<{ engine: AbstractEngine; canvas: HTMLCanvasElement }> {
+  const canvas = document.getElementById("game") as HTMLCanvasElement;
+  if (new URLSearchParams(location.search).has("webgpu")) {
+    try {
+      if (await WebGPUEngine.IsSupportedAsync) {
+        const engine = new WebGPUEngine(canvas, { antialias: true });
+        await engine.initAsync();
+        return { engine, canvas };
+      }
+    } catch (err) {
+      console.warn("[gloubi] WebGPU indisponible, repli sur WebGL :", err);
+    }
+    // Un canvas qui a servi à WebGPU ne peut plus servir à WebGL : on le remplace.
+    const fresh = canvas.cloneNode() as HTMLCanvasElement;
+    canvas.replaceWith(fresh);
+    return { engine: new Engine(fresh, true), canvas: fresh };
+  }
+  return { engine: new Engine(canvas, true), canvas };
+}
 
 async function start() {
-  const client = new Client(`ws://${location.hostname}:2567`);
-  const room = await client.joinOrCreate<GameState>("game", { name });
+  const { engine, canvas } = await createEngine();
+  const scene = new Scene(engine);
+  const camera = new ArcRotateCamera("camera", -Math.PI / 2, Math.PI / 3, 18, Vector3.Zero(), scene);
+  camera.attachControl(canvas, true);
+  camera.inputs.removeByType("ArcRotateCameraKeyboardMoveInput"); // le clavier est pour le jeu
+  camera.lowerRadiusLimit = 3;
+  camera.upperRadiusLimit = 80;
+  new HemisphericLight("light", new Vector3(0.3, 1, 0.2), scene);
+  window.addEventListener("resize", () => engine.resize());
 
-  const frameFns = new Set<(dt: number) => void | Promise<void>>();
-  const addFns = new Set<PlayerFn>();
-  const removeFns = new Set<PlayerFn>();
-  let subscribed = false;
+  const name = pseudo();
+  const [entries, version, room] = await Promise.all([
+    discover(),
+    fetch(`${SERVER_URL}/version`)
+      .then((r) => r.json() as Promise<{ version: string }>)
+      .then((v) => v.version)
+      .catch(() => "?"),
+    new Client(SERVER_URL).joinOrCreate("world", { name }) as Promise<Room>,
+  ]);
+  hud.setTitle(`gloubi ${version} — ${name} (${engine.isWebGPU ? "WebGPU" : "WebGL"})`);
+  room.onLeave(() => void waitForServerThenReload());
+  // Les messages d'un plugin sans client.ts (ou désactivé) ne doivent pas polluer la console.
+  room.onMessage("*", () => {});
 
-  const register = <F>(set: Set<F>, plugin: string, fn: F) => {
-    set.add(fn);
-    const off = () => void set.delete(fn);
+  const callbacks = Callbacks.get(room);
+  const state = room.state as Record<string, Map<string, unknown> | undefined>;
+  const frameFns = new Set<(dt: number) => void>();
+
+  const track = (plugin: string, off: () => void) => {
     host.addCleanup(plugin, off);
     return off;
   };
 
+  const componentView = (plugin: string, name: string): ComponentView<never> => ({
+    get: (id) => state[name]?.get(id) as never,
+    entries: () => (state[name]?.entries() ?? new Map().entries()) as IterableIterator<[string, never]>,
+    onAdd: (fn) => {
+      if (!state[name]) return () => {};
+      const g = host.guard(plugin, `component("${name}").onAdd`, fn as AnyFn);
+      return track(plugin, (callbacks.onAdd as AnyFn).call(callbacks, name as never, g as never, true as never) as () => void);
+    },
+    onRemove: (fn) => {
+      if (!state[name]) return () => {};
+      const g = host.guard(plugin, `component("${name}").onRemove`, fn as AnyFn);
+      return track(plugin, (callbacks.onRemove as AnyFn).call(callbacks, name as never, g as never) as () => void);
+    },
+  });
+
   const report = await host.load(
     entries,
-    (base): ClientContext => ({
-      ...base,
-      scene,
-      canvas,
-      room,
-      selfId: room.sessionId,
-      onFrame: (fn) => register(frameFns, base.name, host.guard(base.name, "onFrame", fn)),
-      players: {
-        onAdd: (fn) => {
-          const g = host.guard(base.name, "players.onAdd", fn);
-          // Si on s'abonne après coup, on rejoue les joueurs déjà là.
-          if (subscribed) room.state.players.forEach((p, id) => void g(p, id));
-          return register(addFns, base.name, g);
+    (base): ClientContext => {
+      const plugin = base.name;
+      const ui = document.createElement("div");
+      ui.className = "gloubi-ui";
+      ui.dataset.plugin = plugin;
+      document.body.appendChild(ui);
+      return {
+        ...base,
+        scene,
+        engine,
+        canvas,
+        camera,
+        selfId: room.sessionId,
+        ui,
+        component: (name) => componentView(plugin, name) as never,
+        onFrame: (fn) => {
+          const g = host.guard(plugin, "onFrame", fn);
+          frameFns.add(g);
+          return track(plugin, () => void frameFns.delete(g));
         },
-        onRemove: (fn) => register(removeFns, base.name, host.guard(base.name, "players.onRemove", fn)),
-      },
-      send: (type, payload, opts) => {
-        if (!host.isActive(base.name)) return;
-        // TODO(WebTransport): si opts?.reliability === "unreliable", utiliser
-        // room.sendUnreliable(type, payload). En WebSocket, colyseus.js 0.16
-        // JETTE ces messages avec un warning, donc on envoie tout en fiable.
-        void opts;
-        room.send(type, payload);
-      },
-    }),
+        onMessage: (type, fn) => {
+          const g = host.guard(plugin, `onMessage("${type}")`, fn as AnyFn);
+          return track(plugin, room.onMessage(`${plugin}:${type}`, g));
+        },
+        send: (type, payload, options) => {
+          if (!host.isActive(plugin)) return;
+          // TODO(WebTransport) : options?.reliability === "unreliable" -> room.sendUnreliable(...).
+          // En WebSocket, colyseus JETTE les messages non fiables : on envoie tout en fiable.
+          void options;
+          room.send(`${plugin}:${type}`, payload);
+        },
+      };
+    },
     { disabled: pluginsConfig.disabled },
   );
   loaded = report.loaded;
   hud.render();
+  // Pour déboguer depuis la console du navigateur : gloubi.scene, gloubi.room.state, gloubi.plugins…
+  Object.assign(globalThis, { gloubi: { scene, engine, room, plugins: host, report } });
   console.log("[gloubi] plugins chargés :", report.loaded, "désactivés :", report.disabled);
-
-  // Abonnement APRÈS le chargement : les plugins voient aussi les joueurs déjà présents.
-  const $ = getStateCallbacks(room);
-  $(room.state).players.onAdd((player, id) => {
-    for (const fn of addFns) void fn(player, id);
-  });
-  $(room.state).players.onRemove((player, id) => {
-    for (const fn of removeFns) void fn(player, id);
-  });
-  subscribed = true;
-
-  room.onLeave((code) => hud.setError(`déconnecté du serveur (code ${code})`));
 
   engine.runRenderLoop(() => {
     const dt = engine.getDeltaTime();
-    for (const fn of frameFns) void fn(dt);
+    for (const fn of frameFns) fn(dt);
     scene.render();
   });
 }
 
 start().catch((err) => {
   console.error(err);
-  hud.setError(`connexion impossible à ws://${location.hostname}:2567 : ${err?.message ?? err}`);
-  engine.runRenderLoop(() => scene.render());
+  hud.setStatus(`connexion impossible à ${SERVER_URL} : ${err?.message ?? err}`);
+  void waitForServerThenReload();
 });

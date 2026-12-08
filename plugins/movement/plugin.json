@@ -1,6 +1,6 @@
 {
   "name": "movement",
-  "description": "Déplacement au clavier (ZQSD / WASD / flèches), intégré côté serveur à 4 u/s.",
+  "description": "Déplacement au clavier (ZQSD / WASD / flèches, Espace pour sauter). Le serveur reçoit des directions, jamais des positions.",
   "dependsOn": [],
   "priority": 0
 }

@@ -1,32 +1,30 @@
-import Emittery from "emittery";
-import { createHooks } from "hookable";
+import type { EventName, GameEvents } from "./events.js";
 import { resolvePlugins, type PluginManifest } from "./manifest.js";
-import type { GameEvents, GameHooks } from "./types.js";
-
-export type HookName = keyof GameHooks & string;
-export type EventName = keyof GameEvents & string;
 
 /** Ce que chaque plugin reçoit, côté serveur comme côté client. */
 export interface BaseContext {
   /** Nom du plugin (celui de son dossier). */
   readonly name: string;
-  /** S'abonner à un hook. Renvoie une fonction de désabonnement. */
-  hook<K extends HookName>(name: K, fn: GameHooks[K]): () => void;
-  /** Appeler un hook (utile pour les hooks déclarés par un plugin). */
-  callHook<K extends HookName>(name: K, ...args: Parameters<GameHooks[K]>): Promise<void>;
-  /** Écouter un événement. Renvoie une fonction de désabonnement. */
+  /**
+   * Écouter un événement. Les écouteurs sont appelés de façon synchrone, dans
+   * l'ordre de chargement des plugins. Renvoie une fonction de désabonnement.
+   */
   on<K extends EventName>(event: K, fn: (data: GameEvents[K]) => void | Promise<void>): () => void;
-  /** Émettre un événement (les écouteurs s'exécutent de façon asynchrone). */
-  emit<K extends EventName>(event: K, data: GameEvents[K]): Promise<void>;
+  /**
+   * Émettre un événement. Synchrone : quand `emit` rend la main, tous les
+   * écouteurs ont tourné et ont pu modifier `data` (pratique pour « demander
+   * l'avis » des autres plugins).
+   */
+  emit<K extends EventName>(event: K, data: GameEvents[K]): void;
   /** console.log préfixé par le nom du plugin. */
   log(...args: unknown[]): void;
 }
 
 export interface PluginEntry<Ctx> {
   manifest: PluginManifest;
-  /** La fonction exportée par défaut de server.ts / client.ts (absente si pas de fichier). */
+  /** L'export par défaut de server.ts / client.ts (absent si pas de fichier). */
   setup?: (ctx: Ctx) => unknown;
-  /** Erreur survenue avant le chargement (manifeste illisible, import qui plante...). */
+  /** Erreur survenue avant le chargement (manifeste illisible, import qui plante…). */
   error?: string;
 }
 
@@ -47,10 +45,10 @@ export interface LoadOptions {
   setupTimeoutMs?: number;
 }
 
+export type Logger = Pick<Console, "log" | "error">;
+
 /** Raison donnée aux plugins éteints volontairement (et reprise par leurs dépendants). */
 export const CONFIG_DISABLED_REASON = "éteint dans plugins.config.json";
-
-export type Logger = Pick<Console, "log" | "error">;
 
 /** Décrit une erreur en une ligne, avec l'endroit où elle a été levée si possible. */
 export function describeError(err: unknown): string {
@@ -69,17 +67,23 @@ function isThenable(v: unknown): v is PromiseLike<unknown> {
   return typeof (v as { then?: unknown } | null)?.then === "function";
 }
 
+interface Listener {
+  plugin: string;
+  fn: (data: unknown) => void | Promise<void>;
+}
+
 /**
- * Charge les plugins et les isole : toute exception (setup, hook, écouteur,
- * callback protégé) désactive le plugin fautif, les autres continuent.
- * Un plugin désactivé n'exécute plus rien, et ses dépendants sont désactivés aussi.
+ * Charge les plugins, porte le bus d'événements et isole les plugins : toute
+ * exception (setup, écouteur, callback protégé) désactive le plugin fautif et
+ * ses dépendants ; les autres continuent. Un plugin désactivé n'exécute plus rien.
  */
 export class PluginHost {
-  readonly hooks = createHooks<GameHooks>();
-  readonly events = new Emittery<GameEvents>();
   /** nom -> raison. Mis à jour aussi pendant l'exécution. */
   readonly disabled = new Map<string, string>();
+  /** Appelé à chaque désactivation (pour le HUD, les logs…). */
+  onDisable?: (name: string, reason: string) => void;
 
+  private readonly listeners = new Map<string, Listener[]>();
   private readonly dependsOn = new Map<string, string[]>();
   private readonly cleanups = new Map<string, Array<() => void>>();
 
@@ -98,16 +102,21 @@ export class PluginHost {
       try {
         fn();
       } catch {
-        // rien : on nettoie au mieux
+        // on nettoie au mieux
       }
     }
     this.cleanups.delete(name);
+    try {
+      this.onDisable?.(name, reason);
+    } catch {
+      // l'observateur ne doit rien casser
+    }
     for (const [other, deps] of this.dependsOn) {
       if (deps.includes(name)) this.disable(other, `dépendance désactivée : "${name}"`);
     }
   }
 
-  /** Enregistre une fonction de nettoyage exécutée si le plugin est désactivé. */
+  /** Enregistre une fonction exécutée si le plugin est désactivé. */
   addCleanup(name: string, fn: () => void): void {
     const list = this.cleanups.get(name) ?? [];
     list.push(fn);
@@ -117,18 +126,15 @@ export class PluginHost {
   /**
    * Enveloppe un callback de plugin : ne fait rien si le plugin est désactivé,
    * et désactive le plugin si le callback lève une exception ou rejette.
-   * À utiliser par le cœur pour tout callback fourni par un plugin.
+   * Le cœur l'utilise pour TOUT callback fourni par un plugin.
    */
-  guard<A extends unknown[]>(name: string, what: string, fn: (...args: A) => unknown): (...args: A) => void | Promise<void> {
+  guard<A extends unknown[]>(name: string, what: string, fn: (...args: A) => unknown): (...args: A) => void {
     return (...args: A) => {
       if (this.disabled.has(name)) return;
       try {
         const r = fn(...args);
         if (isThenable(r)) {
-          return Promise.resolve(r).then(
-            () => undefined,
-            (err: unknown) => this.disable(name, `${what} a planté : ${describeError(err)}`),
-          );
+          Promise.resolve(r).catch((err: unknown) => this.disable(name, `${what} a planté : ${describeError(err)}`));
         }
       } catch (err) {
         this.disable(name, `${what} a planté : ${describeError(err)}`);
@@ -136,34 +142,35 @@ export class PluginHost {
     };
   }
 
+  /** S'abonne à un événement au nom d'un plugin (callback protégé). */
+  on<K extends EventName>(plugin: string, event: K, fn: (data: GameEvents[K]) => unknown): () => void {
+    const listener: Listener = { plugin, fn: this.guard(plugin, `l'écouteur "${event}"`, fn as (d: unknown) => unknown) };
+    const list = this.listeners.get(event) ?? [];
+    list.push(listener);
+    this.listeners.set(event, list);
+    const off = () => {
+      const l = this.listeners.get(event);
+      if (l) this.listeners.set(event, l.filter((x) => x !== listener));
+    };
+    this.addCleanup(plugin, off);
+    return off;
+  }
+
+  /** Émet un événement (utilisé par le cœur et par les plugins). Synchrone, ne lève jamais. */
+  emit<K extends EventName>(event: K, data: GameEvents[K]): void {
+    for (const l of [...(this.listeners.get(event) ?? [])]) l.fn(data);
+  }
+
   /** Le contexte commun à tous les plugins. */
   createBaseContext(name: string): BaseContext {
-    const host = this;
     return {
       name,
-      hook(hookName, fn) {
-        const off = host.hooks.hook(hookName, host.guard(name, `le hook "${hookName}"`, fn as never) as never);
-        host.addCleanup(name, off);
-        return off;
+      on: (event, fn) => this.on(name, event, fn),
+      emit: (event, data) => {
+        if (this.disabled.has(name)) return;
+        this.emit(event, data);
       },
-      async callHook(hookName, ...args) {
-        if (host.disabled.has(name)) return;
-        await host.hooks.callHook(hookName, ...args);
-      },
-      on(event, fn) {
-        // emittery 2 passe { name, data } : on ne transmet que `data` au plugin.
-        const guarded = host.guard(name, `l'écouteur "${event}"`, fn);
-        const off = host.events.on(event, (e) => guarded((e as unknown as { data: GameEvents[typeof event] }).data));
-        host.addCleanup(name, off);
-        return off;
-      },
-      async emit(event, data) {
-        if (host.disabled.has(name)) return;
-        await host.events.emit(event, data as never);
-      },
-      log(...args) {
-        host.logger.log(`[${name}]`, ...args);
-      },
+      log: (...args) => this.logger.log(`[${name}]`, ...args),
     };
   }
 
@@ -206,10 +213,7 @@ export class PluginHost {
       }
       if (this.disabled.has(name)) continue;
 
-      if (entry.setup) {
-        const ok = await this.runSetup(name, entry.setup, extend, timeoutMs);
-        if (!ok) continue;
-      }
+      if (entry.setup && !(await this.runSetup(name, entry.setup, extend, timeoutMs))) continue;
       loaded.push(name);
     }
 
