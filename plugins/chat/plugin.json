@@ -1,0 +1,6 @@
+{
+  "name": "chat",
+  "description": "Chat texte : Entrée pour écrire, messages en bas à gauche.",
+  "dependsOn": [],
+  "priority": 0
+}
