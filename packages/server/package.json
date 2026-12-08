@@ -5,9 +5,9 @@
   "type": "module",
   "exports": { "./context": "./src/context.ts" },
   "scripts": {
-    "dev": "tsx watch --clear-screen=false --include ../../plugins src/main.ts",
-    "start": "tsx src/main.ts",
-    "smoke": "tsx src/smoke.ts",
+    "dev": "tsx watch --no-experimental-webstorage --clear-screen=false --include ../../plugins src/main.ts",
+    "start": "tsx --no-experimental-webstorage src/main.ts",
+    "smoke": "tsx --no-experimental-webstorage src/smoke.ts",
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {

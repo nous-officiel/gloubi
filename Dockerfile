@@ -31,4 +31,5 @@ EXPOSE 2567
 WORKDIR /app/packages/server
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s \
   CMD node -e "fetch('http://localhost:'+process.env.PORT+'/version').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
-CMD ["node", "--import", "tsx", "src/main.ts"]
+# --no-experimental-webstorage : Babylon sonde localStorage au chargement, Node 26 avertit sinon.
+CMD ["node", "--no-experimental-webstorage", "--import", "tsx", "src/main.ts"]
