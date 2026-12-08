@@ -3,7 +3,9 @@
   "private": true,
   "type": "module",
   "packageManager": "pnpm@12.28.0",
-  "engines": { "node": ">=22.18" },
+  "engines": {
+    "node": ">=22.18"
+  },
   "scripts": {
     "dev": "pnpm -r --parallel --stream dev",
     "start": "pnpm --filter @gloubi/server start",
@@ -12,7 +14,8 @@
     "smoke": "pnpm --filter @gloubi/server smoke",
     "build": "pnpm --filter @gloubi/client build",
     "check": "pnpm typecheck && pnpm test && pnpm smoke",
-    "new-plugin": "tsx scripts/new-plugin.ts"
+    "new-plugin": "tsx scripts/new-plugin.ts",
+    "smoke:client": "tsx scripts/smoke-client.ts"
   },
   "dependencies": {
     "@babylonjs/core": "^9.39.0",
@@ -27,6 +30,7 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
+    "playwright": "^1.65.2",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vite": "^8.4.2",

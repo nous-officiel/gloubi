@@ -39,7 +39,8 @@ async function discover(): Promise<PluginEntry<ClientContext>[]> {
       try {
         return { manifest, setup: await load() };
       } catch (err) {
-        return { manifest, error: `import de client.ts impossible : ${describeError(err)}` };
+        const hint = String(err).includes("dynamically imported module") ? " (erreur de syntaxe ? le détail est dans le terminal de pnpm dev)" : "";
+        return { manifest, error: `import de client.ts impossible : ${describeError(err)}${hint}` };
       }
     }),
   );
