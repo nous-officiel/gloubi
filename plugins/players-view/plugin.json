@@ -1,0 +1,6 @@
+{
+  "name": "players-view",
+  "description": "Une sphère colorée par joueur, lissée vers la position serveur.",
+  "dependsOn": [],
+  "priority": 0
+}

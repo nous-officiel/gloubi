@@ -47,6 +47,9 @@ export interface LoadOptions {
   setupTimeoutMs?: number;
 }
 
+/** Raison donnée aux plugins éteints volontairement (et reprise par leurs dépendants). */
+export const CONFIG_DISABLED_REASON = "éteint dans plugins.config.json";
+
 export type Logger = Pick<Console, "log" | "error">;
 
 /** Décrit une erreur en une ligne, avec l'endroit où elle a été levée si possible. */
@@ -150,7 +153,7 @@ export class PluginHost {
       on(event, fn) {
         // emittery 2 passe { name, data } : on ne transmet que `data` au plugin.
         const guarded = host.guard(name, `l'écouteur "${event}"`, fn);
-        const off = host.events.on(event, (e) => guarded((e as { data: GameEvents[typeof event] }).data));
+        const off = host.events.on(event, (e) => guarded((e as unknown as { data: GameEvents[typeof event] }).data));
         host.addCleanup(name, off);
         return off;
       },
@@ -189,7 +192,7 @@ export class PluginHost {
       this.dependsOn.set(name, deps);
 
       if (configDisabled.has(name)) {
-        this.disable(name, "éteint dans plugins.config.json");
+        this.disable(name, CONFIG_DISABLED_REASON);
         continue;
       }
       if (entry.error) {

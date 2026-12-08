@@ -1,0 +1,6 @@
+{
+  "name": "example-hello",
+  "description": "Exemple commenté : le modèle à copier pour créer un plugin.",
+  "dependsOn": [],
+  "priority": 0
+}

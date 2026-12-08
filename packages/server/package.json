@@ -7,9 +7,9 @@
     "./context": "./src/context.ts"
   },
   "scripts": {
-    "dev": "tsx watch --clear-screen=false --include ../../plugins src/index.ts",
-    "start": "tsx src/index.ts",
-    "smoke": "tsx src/smoke.ts",
+    "dev": "tsx watch --tsconfig ../../tsconfig.json --clear-screen=false --include ../../plugins src/index.ts",
+    "start": "tsx --tsconfig ../../tsconfig.json src/index.ts",
+    "smoke": "tsx --tsconfig ../../tsconfig.json src/smoke.ts",
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {

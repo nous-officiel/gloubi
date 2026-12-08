@@ -1,0 +1,6 @@
+{
+  "name": "movement",
+  "description": "Déplacement au clavier (ZQSD / WASD / flèches), intégré côté serveur à 4 u/s.",
+  "dependsOn": [],
+  "priority": 0
+}
