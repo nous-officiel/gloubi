@@ -1,0 +1,12 @@
+# Relecture obligatoire du propriétaire pour le socle commun (si la règle
+# « Require review from Code Owners » est activée sur main). Les plugins sont libres.
+/packages/           @simonjamain
+/AGENTS.md           @simonjamain
+/CLAUDE.md           @simonjamain
+/docs/               @simonjamain
+/.github/            @simonjamain
+/deploy/             @simonjamain
+/Dockerfile          @simonjamain
+/package.json        @simonjamain
+/pnpm-workspace.yaml @simonjamain
+/scripts/            @simonjamain

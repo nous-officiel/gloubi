@@ -1,0 +1,130 @@
+# Recettes
+
+« Je veux… » → le plus court chemin. Chaque recette part d'un plugin neuf (`pnpm new-plugin mon-idee`).
+L'API complète est dans [`plugins.md`](plugins.md).
+
+## Un objet dans le monde
+
+```ts
+// server.ts
+ctx.on("world:ready", () => {
+  const id = ctx.world.create();
+  ctx.component("transform")!.add(id, { x: 3, y: 1, z: 0 });
+  ctx.component("shape")?.add(id, { kind: "cylinder", sx: 1, sy: 2, sz: 1, color: "#33aaff" });
+  // Avec ça il tombe, roule et se fait pousser :
+  ctx.component("body")?.add(id, { shape: "box", sx: 1, sy: 2, sz: 1, mass: 2 });
+});
+```
+
+Sans `body`, l'objet reste où tu le mets. `mass: 0` = immobile mais solide (mur, plateforme).
+Exemple complet : `plugins/arena/`.
+
+## Une action au clavier
+
+```ts
+// client.ts
+export default function setup(ctx: ClientContext) {
+  const isTyping = () => document.activeElement instanceof HTMLInputElement
+    || document.activeElement instanceof HTMLTextAreaElement;
+  addEventListener("keydown", (e) => {
+    if (e.code === "KeyF" && !e.repeat && !isTyping()) ctx.send("boum");
+  });
+}
+
+// server.ts
+ctx.onMessage("boum", z.object({}), (from) => {
+  const me = ctx.component("transform")!.get(from);
+  if (!me) return;
+  for (const [id, t] of ctx.component("transform")!.entries()) {
+    const dx = t.x - me.x, dz = t.z - me.z, d = Math.hypot(dx, dz);
+    if (id !== from && d > 0 && d < 5) ctx.emit("physics:impulse", { id, x: (dx / d) * 8, y: 4, z: (dz / d) * 8 });
+  }
+});
+```
+
+Exemple complet : `plugins/example-hello/` (touche H).
+
+## Une donnée sur les joueurs (pv, score, équipe…)
+
+Définis un composant, ajoute-le à l'arrivée : tous les clients le voient.
+
+```ts
+// types.ts
+declare module "@gloubi/shared" {
+  interface Components { score: { points: number } }
+}
+export {};
+
+// server.ts
+const score = ctx.defineComponent("score", { points: "int32" });
+ctx.on("player:join", ({ id }) => score.add(id));
+
+// client.ts : affiche son propre score
+const el = ctx.ui.appendChild(document.createElement("div"));
+ctx.onFrame(() => { el.textContent = `${ctx.component("score").get(ctx.selfId)?.points ?? 0} pts`; });
+```
+
+## Réagir à ce que fait un autre plugin
+
+Écoute ses événements, lis ou modifie ses composants. Pour changer une règle d'un autre plugin,
+charge-toi après lui (`dependsOn` ou `priority` plus grande) et modifie le payload :
+
+```ts
+// Plus personne ne saute plus haut que 3 (le composant move vient du plugin movement)
+ctx.on("tick", () => {
+  for (const [, m] of ctx.component("move")?.entries() ?? []) m.jumpSpeed = Math.min(m.jumpSpeed, 3);
+});
+```
+
+Si une idée a besoin d'un point d'accroche que l'autre plugin n'offre pas, ajoute-le chez lui
+(un `ctx.emit("lui:avant-x", data)` qu'il respecte ensuite) : c'est une amélioration, pas une casse.
+
+## Proposer un point d'accroche aux autres
+
+```ts
+// types.ts
+declare module "@gloubi/shared" {
+  interface GameEvents { "pieges:declenche": { id: string; degats: number } }
+}
+
+// server.ts : les autres plugins peuvent modifier `degats` avant qu'on l'applique
+const coup = { id, degats: 10 };
+ctx.emit("pieges:declenche", coup);
+hp.value -= coup.degats;
+```
+
+## Retenir quelque chose entre deux parties
+
+```ts
+const best = ctx.store.get<number>("record") ?? 0;
+if (points > best) ctx.store.set("record", points);
+```
+
+Exemple complet : `plugins/chat/` (historique conservé).
+
+## Montrer quelque chose à l'écran
+
+`ctx.ui` est ton calque HTML. Exemple complet avec un champ de saisie : `plugins/chat/client.ts`.
+Pour du texte venant d'un joueur, utilise `textContent`.
+
+## Afficher autrement les entités
+
+`plugins/render/client.ts` affiche toutes les `shape`. Pour un rendu à toi (modèle 3D, particules,
+effet), lis les composants avec `ctx.component(…).onAdd` et crée tes meshes dans `ctx.scene`.
+Pour remplacer complètement le rendu, éteins `render` dans `plugins.config.json`.
+
+## Un mode de jeu (manches, équipes, score)
+
+Un plugin serveur qui garde l'état de la partie dans des variables, avance dans `tick`,
+annonce les étapes avec `ctx.broadcast` et les rend visibles avec un composant
+(par ex. une entité « partie » avec `{ phase, chrono }`). Les autres plugins écoutent tes
+événements (`"mon-mode:debut"`, `"mon-mode:fin"`).
+
+## Tester sans navigateur
+
+```ts
+// mon-plugin.test.ts : voir plugins/chat/chat.test.ts pour un faux ctx complet
+import { describe, expect, it } from "vitest";
+```
+
+`pnpm smoke` lance aussi de vrais bots qui envoient des messages aléatoires à tous les plugins.

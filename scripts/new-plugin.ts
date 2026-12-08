@@ -24,7 +24,7 @@ writeFileSync(
   `import type { ServerContext } from "@gloubi/server/context";
 import { z } from "zod";
 
-// Recettes et API : AGENTS.md. Exemple complet : plugins/example-hello/.
+// Recettes : docs/recettes.md. API : docs/plugins.md. Exemple commenté : plugins/example-hello/.
 export default function setup(ctx: ServerContext) {
   ctx.on("player:join", ({ id, name }) => {
     ctx.log(\`\${name} est arrivé·e\`);

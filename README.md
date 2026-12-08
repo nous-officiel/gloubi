@@ -1,33 +1,39 @@
 # gloubi
 
-Jeu navigateur multijoueur en bac à sable collectif : chacun ajoute ses idées
-sous forme de **plugins**, sans game design imposé. Le chaos est voulu ; un plugin
-qui plante est désactivé, le jeu continue.
+Jeu 3D multijoueur dans le navigateur, en bac à sable collectif : chacun ajoute ses idées sous
+forme de **plugins**, sans game design imposé. Un plugin qui plante s'éteint, le jeu continue.
 
-## Démarrer
+## Jouer en local
 
-Prérequis : Node 22+, pnpm 10.
+Prérequis : Node 22.18+ (26 recommandé), pnpm (`corepack enable` suffit, la version est fixée
+dans `package.json`).
 
 ```bash
 pnpm install
 pnpm dev
 ```
 
-Puis ouvre http://localhost:5173 (ou `http://<ip-de-la-machine>:5173` depuis le réseau local),
-dans deux onglets pour voir deux joueurs. Déplacement : ZQSD / WASD / flèches. Chat : Entrée.
+Ouvre http://localhost:5173 (ou `http://<ip-de-la-machine>:5173` sur le réseau local) dans deux
+onglets. ZQSD / WASD / flèches pour bouger, Espace pour sauter, souris pour la caméra,
+Entrée pour le chat, H pour saluer.
 
 ## Contribuer
 
-Lis **[AGENTS.md](AGENTS.md)** (valable pour les humains comme pour les IA).
-En bref : crée `plugins/<ton-idée>/` en copiant `plugins/example-hello/`, ne touche à
-rien d'autre, et lance `pnpm check` avant de proposer.
+Lis **[AGENTS.md](AGENTS.md)**, pour les humains comme pour les IA. En bref :
+`pnpm new-plugin mon-idee`, une recette de [`docs/recettes.md`](docs/recettes.md), `pnpm check`, une PR.
 
 ## Structure
 
 ```
-packages/shared   système de plugins, état partagé, types des hooks/événements
-packages/server   serveur Colyseus (room "game" sans règles), port 2567
-packages/client   client Vite + Babylon.js, port 5173
-plugins/          tout le gameplay (un dossier = un plugin)
-plugins.config.json   { "disabled": [] } pour éteindre un plugin
+plugins/              tout le jeu : un dossier = un plugin
+plugins.config.json   { "disabled": ["nom"] } pour éteindre un plugin
+docs/                 référence de l'API et recettes
+packages/shared       système de plugins, composants, événements
+packages/server       Colyseus 0.18, monde, stockage SQLite (port 2567)
+packages/client       Vite 8 + Babylon.js 9 (port 5173 en dev)
+deploy/               mise en ligne sur un VPS (instances latest et stable)
 ```
+
+En production, une seule image Docker sert le jeu et le client sur le port 2567 :
+`docker run -p 2567:2567 -v gloubi:/data ghcr.io/nous-officiel/gloubi`.
+Voir [`deploy/README.md`](deploy/README.md).
