@@ -10,4 +10,14 @@ export default defineConfig({
     fs: { allow: [repoRoot] }, // pour lire plugins/ et plugins.config.json
   },
   build: { target: "es2022" },
+  plugins: [
+    {
+      // plugins/ est hors de la racine Vite : sans ça, un nouveau dossier de
+      // plugin n'est pas détecté par import.meta.glob avant un redémarrage.
+      name: "gloubi-watch-plugins",
+      configureServer(server) {
+        server.watcher.add([`${repoRoot}plugins`, `${repoRoot}plugins.config.json`]);
+      },
+    },
+  ],
 });
