@@ -1,0 +1,63 @@
+# À chaque fusion sur main : CI, puis image ghcr.io/<dépôt>:latest, puis appel du webhook
+# du VPS (seulement si les secrets DEPLOY_WEBHOOK_URL et DEPLOY_WEBHOOK_SECRET existent).
+# L'instance « stable » n'est jamais touchée ici : voir deploy/README.md.
+name: Deploy latest
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  image:
+    needs: ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: name
+        run: echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.name.outputs.image }}:latest
+          build-args: GLOUBI_VERSION=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  webhook:
+    needs: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Prévenir le VPS
+        env:
+          URL: ${{ secrets.DEPLOY_WEBHOOK_URL }}
+          SECRET: ${{ secrets.DEPLOY_WEBHOOK_SECRET }}
+        run: |
+          if [ -z "$URL" ] || [ -z "$SECRET" ]; then
+            echo "::notice::Secrets DEPLOY_WEBHOOK_URL / DEPLOY_WEBHOOK_SECRET absents : pas de déploiement automatique."
+            exit 0
+          fi
+          body=$(printf '{"sha":"%s","ref":"%s"}' "$GITHUB_SHA" "$GITHUB_REF")
+          sig=$(printf '%s' "$body" | openssl dgst -sha256 -hmac "$SECRET" | awk '{print $2}')
+          curl --fail-with-body --silent --show-error --max-time 20 --retry 3 \
+            -H "Content-Type: application/json" -H "X-Gloubi-Signature: sha256=$sig" \
+            --data "$body" "$URL"

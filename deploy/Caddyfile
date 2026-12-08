@@ -1,0 +1,11 @@
+# HTTPS automatique (Let's Encrypt). Les WebSocket passent sans configuration.
+{$GLOUBI_LATEST_DOMAIN} {
+	handle /hooks/* {
+		reverse_proxy webhook:9000
+	}
+	reverse_proxy latest:2567
+}
+
+{$GLOUBI_STABLE_DOMAIN} {
+	reverse_proxy stable:2567
+}
