@@ -1,0 +1,29 @@
+{
+  "name": "gloubi",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.28.0",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "dev": "pnpm -r --parallel --stream dev",
+    "typecheck": "pnpm -r typecheck && tsc -p tsconfig.json",
+    "test": "vitest run",
+    "smoke": "pnpm --filter @gloubi/server smoke",
+    "build": "pnpm --filter @gloubi/client build",
+    "check": "pnpm typecheck && pnpm test && pnpm smoke"
+  },
+  "dependencies": {
+    "@babylonjs/core": "^9.39.0",
+    "@colyseus/core": "~0.16.26",
+    "@colyseus/schema": "~3.0.76",
+    "@gloubi/client": "workspace:*",
+    "@gloubi/server": "workspace:*",
+    "@gloubi/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "~5.9.3",
+    "vite": "^7.3.8",
+    "vitest": "^3.2.7"
+  }
+}
