@@ -17,8 +17,10 @@ const CSS = `
 .sal-annonce { position:absolute; top:110px; left:50%; transform:translateX(-50%); padding:7px 14px; border-radius:6px; background:#c62828;
   color:#fff; font:700 14px system-ui, sans-serif; box-shadow:0 2px 12px #000a; pointer-events:none; z-index:6; }
 .sal-annonce.reprise { background:#2e7d32; }
-.sal-du { position:absolute; left:50%; bottom:14px; transform:translateX(-50%); padding:4px 10px; border-radius:5px; background:rgba(120,20,20,.85);
+.sal-du { position:absolute; left:50%; bottom:14px; transform:translateX(-50%); padding:4px 10px; border-radius:5px; background:rgba(12,26,51,.85);
   color:#fff; font:12px system-ui, sans-serif; pointer-events:none; }
+.sal-du.greve { background:rgba(150,20,20,.92); font-weight:700; }
+.sal-du b { color:#ffd34d; } .sal-du .dette { color:#ff9a9a; }
 .sal-pancarte { position:absolute; transform:translate(-50%,-100%); padding:2px 8px; background:#fff; color:#c62828; border:2px solid #c62828;
   font:900 12px system-ui, sans-serif; white-space:nowrap; pointer-events:none; box-shadow:0 2px 6px #0007; }
 [hidden].sal-bulletin, [hidden].sal-annonce, [hidden].sal-du { display:none; }
@@ -82,8 +84,18 @@ export default function setup(ctx: ClientContext) {
 
     const salaries = ctx.component("salarie");
     const moi = salaries.get(ctx.selfId);
-    du.hidden = !moi || moi.du <= 0;
-    if (moi) du.textContent = moi.greve ? `✊ En grève : on te doit ${euros(moi.du)}` : `Salaire pas encore versé : ${euros(moi.du)}`;
+    du.hidden = !moi;
+    if (moi) {
+      const resume = moi.greve
+        ? `✊ EN GRÈVE : on te doit ${euros(moi.du)}. Tu ne gagnes plus rien tant que les comptables ne t'ont pas payé.`
+        : `💶 Salaire : <b>${euros(moi.enCours)}</b> brut gagnés · paie dans ${Math.floor(moi.paieDans / 60)} min ${String(moi.paieDans % 60).padStart(2, "0")} · cumul ${euros(moi.brutCumule)}` +
+          (moi.du > 0 ? ` · <span class="dette">pas encore versé : ${euros(moi.du)}</span>` : "");
+      if (du.dataset.r !== resume) {
+        du.dataset.r = resume;
+        du.innerHTML = resume; // uniquement des montants formatés, aucun texte venant des joueurs
+        du.className = `sal-du${moi.greve ? " greve" : ""}`;
+      }
+    }
 
     // Pancartes au-dessus des grévistes.
     const w = ctx.engine.getRenderWidth();

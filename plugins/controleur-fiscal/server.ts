@@ -17,6 +17,8 @@ export const ENTRE_VISITES: [number, number] = [240, 420];
 const EXAMEN = 7;
 const VERDICT = 7;
 const PORTEE_CONTACT = 1.05;
+/** Secondes passées bloqué (voir `controleur-fiscal:barrage`) avant d'abandonner. */
+export const PATIENCE_BARRAGE = 40;
 
 /** Amende (centimes) selon le constat de la compta ; `montant` = somme en jeu. */
 export const BAREME: Record<string, (montant: number) => number> = {
@@ -83,6 +85,9 @@ interface Visite {
   t: number;
   /** id joueur → nom, pour ceux qui l'ont touché. */
   corrompus: Map<string, string>;
+  /** Secondes passées bloqué par un barrage. */
+  bloque: number;
+  sortie: { x: number; z: number };
 }
 
 export default function setup(ctx: ServerContext) {
@@ -127,7 +132,7 @@ export default function setup(ctx: ServerContext) {
       return id;
     };
     const racine = creer(CORPS);
-    const v: Visite = { racine, pieces: PIECES.map((p) => creer(p.shape)), x: ENTREE.x, z: ENTREE.z, angle: Math.PI / 2, phase: "arrivee", t: 0, corrompus: new Map() };
+    const v: Visite = { racine, pieces: PIECES.map((p) => creer(p.shape)), x: ENTREE.x, z: ENTREE.z, angle: Math.PI / 2, phase: "arrivee", t: 0, corrompus: new Map(), bloque: 0, sortie: SORTIE };
     controleurs.add(racine, { phase: "arrivee", message: ARRIVEE[0]! });
     placer(v);
     visite = v;
@@ -230,8 +235,20 @@ export default function setup(ctx: ServerContext) {
     if (joueurs().length === 0) return partir(); // plus personne à contrôler
     v.t += dt;
     switch (v.phase) {
-      case "arrivee":
+      case "arrivee": {
         contacts(v);
+        const barrage: GameEvents["controleur-fiscal:barrage"] = { x: v.x, z: v.z };
+        ctx.emit("controleur-fiscal:barrage", barrage);
+        if (barrage.bloque) {
+          if (v.bloque === 0 || Math.floor(v.bloque / 4) !== Math.floor((v.bloque + dt) / 4)) dire(v, barrage.bloque);
+          v.bloque += dt;
+          if (v.bloque >= PATIENCE_BARRAGE) {
+            dire(v, "Très bien. Je reviendrai. Avec des renforts.");
+            v.sortie = ENTREE; // demi-tour
+            phase(v, "depart");
+          }
+          break;
+        }
         if (Math.floor(v.t / 3.5) !== Math.floor((v.t - dt) / 3.5)) dire(v, ARRIVEE[Math.floor(v.t / 3.5) % ARRIVEE.length]!);
         if (marcher(v, BUREAU, dt)) {
           v.angle = 0; // face aux écrans (qui, eux, regardent vers -z)
@@ -240,6 +257,7 @@ export default function setup(ctx: ServerContext) {
           dire(v, EXAMEN_TEXTES[0]!);
         }
         break;
+      }
       case "examen":
         contacts(v);
         if (Math.floor(v.t / 1.8) !== Math.floor((v.t - dt) / 1.8)) dire(v, EXAMEN_TEXTES[Math.floor(v.t / 1.8) % EXAMEN_TEXTES.length]!);
@@ -252,7 +270,7 @@ export default function setup(ctx: ServerContext) {
         if (v.t >= VERDICT) phase(v, "depart");
         break;
       case "depart":
-        if (marcher(v, SORTIE, dt)) partir();
+        if (marcher(v, v.sortie, dt)) partir();
         break;
     }
   });
