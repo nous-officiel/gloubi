@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import setup, { BAREME, BUREAU, PREMIERE_VISITE, type Verdict } from "./server.js";
+import setup, { BAREME, BUREAU, ENTREE, PATIENCE_BARRAGE, PREMIERE_VISITE, type Verdict } from "./server.js";
 
 /** Un faux monde minimal : composants en mémoire, événements, messages. */
 function monde(constats: Array<{ code: string; message: string; montant?: number }> = []) {
@@ -113,5 +113,27 @@ describe("contrôleur fiscal", () => {
     m.ctx.world.destroy("a");
     m.tick(1);
     expect(m.controleur()).toBeUndefined();
+  });
+
+  it("s'arrête devant un barrage, puis rebrousse chemin sans contrôler", () => {
+    const m = monde([{ code: "vide", message: "Rien" }]);
+    m.joueur("a", 0, -5);
+    m.ctx.on("controleur-fiscal:barrage", (b: never) => {
+      const d = b as { x: number; bloque?: string };
+      if (d.x > -12) d.bloque = "Un piquet de grève ?";
+    });
+    m.ctx.emit("controleur-fiscal:convoquer", {});
+    m.tick(10);
+    const [id, c] = m.controleur()!;
+    expect(c).toMatchObject({ phase: "arrivee", message: "Un piquet de grève ?" });
+    expect(m.store("transform").get(id)!.x).toBeLessThan(-11.5);
+    m.tick(PATIENCE_BARRAGE - 15);
+    expect(m.controleur()![1].phase).toBe("arrivee");
+    m.tick(10); // bloqué depuis ~3 s au premier contrôle : ~42 s en tout
+    expect(m.controleur()![1]).toMatchObject({ phase: "depart", message: expect.stringContaining("renforts") });
+    m.tick(20);
+    expect(m.controleur()).toBeUndefined();
+    expect(m.ctx.broadcast.mock.calls.some(([type]) => type === "verdict")).toBe(false);
+    expect(ENTREE.x).toBeLessThan(-12);
   });
 });

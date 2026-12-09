@@ -395,7 +395,7 @@ export function creerApp(o: AppOptions) {
     });
 
     // --- assistant
-    const typeAss = h("select", null, ...[["vente", "Facture de vente"], ["achat", "Facture d'achat"], ["encaissement", "Encaissement client"], ["decaissement", "Paiement fournisseur"]].map(([v, t]) => h("option", { value: v! }, t)));
+    const typeAss = h("select", null, ...[["vente", "Facture de vente"], ["achat", "Facture d'achat"], ["encaissement", "Encaissement client"], ["decaissement", "Paiement fournisseur"], ["salaire", "Versement de salaire"]].map(([v, t]) => h("option", { value: v! }, t)));
     const tiers = h("input", { value: "411", maxLength: 20, style: "width:120px" });
     const compteAss = h("input", { value: "706", maxLength: 20, style: "width:120px" });
     const tresorerie = h("select", null, h("option", { value: "512" }, "512 Banque"), h("option", { value: "530" }, "530 Caisse"));
@@ -413,7 +413,7 @@ export function creerApp(o: AppOptions) {
       champTreso.hidden = facture;
       champMontant.firstChild!.textContent = facture ? "Montant HT" : "Montant TTC";
       const client = typeAss.value === "vente" || typeAss.value === "encaissement";
-      if (/^40|^41/.test(tiers.value)) tiers.value = client ? "411" + tiers.value.slice(3) : "401" + tiers.value.slice(3);
+      if (/^4[012]/.test(tiers.value)) tiers.value = (typeAss.value === "salaire" ? "421" : client ? "411" : "401") + tiers.value.slice(3);
       if (typeAss.value === "vente" && compteAss.value.startsWith("6")) compteAss.value = "706";
       if (typeAss.value === "achat" && compteAss.value.startsWith("7")) compteAss.value = "607";
     };
@@ -422,7 +422,7 @@ export function creerApp(o: AppOptions) {
     preparer.onclick = sur(() => {
       const m = parseMontant(montant.value);
       if (Number.isNaN(m) || m <= 0) return message("montant invalide", false);
-      const base = { date: date.value, piece: piece.value.trim() || undefined, libelle: libelle.value || typeAss.selectedOptions[0]!.text, tiers: tiers.value.trim().toUpperCase() };
+      const base = { date: date.value, piece: piece.value.trim() || undefined, libelle: libelle.value || `${typeAss.selectedOptions[0]!.text}${typeAss.value === "salaire" ? ` ${tiers.value.slice(3)}` : ""}`, tiers: tiers.value.trim().toUpperCase() };
       const s =
         typeAss.value === "vente" || typeAss.value === "achat"
           ? saisieFacture({ ...base, sens: typeAss.value, compte: compteAss.value.trim().toUpperCase(), ht: m, taux: Number(taux.value) })

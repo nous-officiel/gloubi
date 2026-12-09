@@ -34,7 +34,8 @@ vers tous les clients). Un joueur est une entité dont l'id est son id de sessio
 | `player` | cœur | `name` |
 | `transform` | cœur | `x y z` (position), `qx qy qz qw` (rotation, quaternion) — éphémère |
 | `shape` | plugin `render` | `kind` (`box`/`sphere`/`cylinder`), `sx sy sz`, `color` (`#rrggbb`) |
-| `body` | plugin `physics` | `shape` (`box`/`sphere`), `sx sy sz`, `mass` (0 = fixe), `friction`, `restitution`, `lockRotation` |
+| `body` | plugin `physics` | `shape` (`box`/`sphere`/`capsule`), `sx sy sz`, `mass` (0 = fixe), `friction`, `restitution`, `lockRotation`, `layers` `collidesWith` (masques de collision) |
+| `joint` | plugin `physics` | `to` (entité à laquelle s'attacher), `px py pz` / `tx ty tz` (pivot dans chaque repère local), `swing` `twist` (angles max, 0 = libre) |
 | `move` | plugin `movement` | `x z` (direction, longueur ≤ 1), `speed`, `jump`, `jumpSpeed` |
 
 Une entité avec `transform` + `shape` est affichée. Avec `transform` + `body`, elle est simulée.

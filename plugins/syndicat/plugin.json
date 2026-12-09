@@ -1,0 +1,6 @@
+{
+  "name": "syndicat",
+  "description": "Quand au moins deux joueurs sont en grève (plugin salaires), le syndicat organise une manif : un cortège défile avec ses pancartes et bloque le contrôleur fiscal. On négocie une prime à la table des négociations, ou on refuse et ça se durcit.",
+  "dependsOn": ["salaires"],
+  "priority": 0
+}

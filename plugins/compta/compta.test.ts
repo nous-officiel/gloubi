@@ -327,3 +327,17 @@ describe("compta:enregistrer", () => {
     expect((data.get("livre") as Livre).comptes["411DURAND"]).toBe("Client Durand");
   });
 });
+
+describe("compta:soldes", () => {
+  it("donne le solde des comptes demandés (0 si jamais mouvementés)", () => {
+    const { listeners } = fakeCtx();
+    const date = `${new Date().getUTCFullYear()}-01-15`;
+    const paie = { saisie: { journal: "OD", date, libelle: "paie", lignes: [{ compte: "641", debit: 500, credit: 0 }, { compte: "421ZORG", debit: 0, credit: 500 }] }, comptes: { "421ZORG": "Salaire dû à Zorg" } };
+    listeners["compta:enregistrer"]!(paie);
+    const verse = { saisie: { journal: "BQ", date, libelle: "virement", lignes: [{ compte: "421ZORG", debit: 200, credit: 0 }, { compte: "512", debit: 0, credit: 200 }] } };
+    listeners["compta:enregistrer"]!(verse);
+    const d = { comptes: ["421ZORG", "421PERSONNE"], soldes: {} as Record<string, number> };
+    listeners["compta:soldes"]!(d);
+    expect(d.soldes).toEqual({ "421ZORG": -300, "421PERSONNE": 0 });
+  });
+});
