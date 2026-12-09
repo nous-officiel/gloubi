@@ -1,5 +1,5 @@
 # À chaque fusion sur main : CI, puis image ghcr.io/<dépôt>:latest, puis appel du webhook
-# du VPS (seulement si le secret DEPLOY_WEBHOOK_URL existe, ex. un webhook Arcane).
+# du VPS, facultatif (si le secret DEPLOY_WEBHOOK_URL existe, ex. un webhook Arcane).
 # L'instance « stable » n'est jamais touchée ici : voir deploy/README.md.
 name: Deploy latest
 

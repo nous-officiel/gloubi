@@ -1,15 +1,26 @@
 # gloubi « stable » : ne bouge que quand tu changes GLOUBI_IMAGE dans le .env du projet
 # (une image figée par son digest), puis « Redeploy » dans Arcane.
-# Un digest ne change jamais : l'auto-update d'Arcane ne touchera pas à ce conteneur.
+# .env du projet : voir .env.example
 services:
   gloubi:
     image: ${GLOUBI_IMAGE:?mets dans le .env une image figée, ex. ghcr.io/nous-officiel/gloubi@sha256:…}
     container_name: gloubi-stable
     restart: unless-stopped
-    ports:
-      - "${GLOUBI_PORT:-2568}:2567"
     volumes:
       - data:/data
+    labels:
+      traefik.enable: 'true'
+      traefik.http.routers.gloubi-stable.rule: 'Host(`${GLOUBI_HOST:?GLOUBI_HOST manquant dans le .env}`)'
+      traefik.http.routers.gloubi-stable.entrypoints: 'websecure'
+      traefik.http.services.gloubi-stable.loadbalancer.server.port: '2567'
+      com.getarcaneapp.arcane.updater: 'false'
+    networks:
+      - traefik-net
+      - default
 
 volumes:
   data:
+
+networks:
+  traefik-net:
+    external: true
