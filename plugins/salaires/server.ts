@@ -10,10 +10,13 @@
  *  - Un joueur à qui l'on doit plus que sa dernière paie (donc au moins une paie
  *    impayée) se met en grève : il ne gagne plus rien et traîne des pieds, jusqu'à
  *    ce qu'on le paie.
+ *  - La touche G : grève spontanée (et retour au travail), quand on veut. Sauf pour
+ *    reprendre une grève pour impayés : là, il faut être payé.
  * Le compte d'un joueur dépend de son nom : même nom, même salarié (on retrouve sa
  * paie en revenant). Le temps pas encore payé est perdu si le serveur redémarre.
  */
 import type { GameEvents, ServerContext } from "@gloubi/server/context";
+import { z } from "zod";
 import type { Bulletin } from "./types.js";
 import "./types.js";
 
@@ -62,7 +65,16 @@ const aujourdhui = () => new Date().toISOString().slice(0, 10);
 const somme = (b: Bulletin[], k: "brut" | "salariales" | "patronales" | "net") => b.reduce((s, x) => s + x[k], 0);
 
 export default function setup(ctx: ServerContext) {
-  const salaries = ctx.defineComponent("salarie", { brutCumule: "uint32", du: "uint32", greve: "boolean", enCours: "uint32", paieDans: "uint16" });
+  const salaries = ctx.defineComponent("salarie", {
+    brutCumule: "uint32",
+    du: "uint32",
+    greve: "boolean",
+    motif: "string",
+    enCours: "uint32",
+    paieDans: "uint16",
+  });
+  /** Joueurs en grève spontanée (touche G). */
+  const volontaires = new Set<string>();
   const fiches: Record<string, Fiche> = ctx.store.get<Record<string, Fiche>>("fiches") ?? {};
   let numero = ctx.store.get<number>("numero") ?? 0;
   /** Secondes de présence pas encore payées, par compte. */
@@ -147,7 +159,10 @@ export default function setup(ctx: ServerContext) {
       const compte = compteSalarie(nomDe(id));
       const f = fiches[compte];
       const du = Math.max(0, -(d.soldes[compte] ?? 0));
-      const greve = !!f && f.dernierNet > 0 && du > f.dernierNet;
+      const impaye = !!f && f.dernierNet > 0 && du > f.dernierNet;
+      const greve = impaye || volontaires.has(id);
+      const ancienMotif = s.motif;
+      s.motif = impaye ? "impaye" : greve ? "volontaire" : "";
       s.du = du;
       s.brutCumule = f?.brutCumule ?? 0;
       s.enCours = calculerPaie((presence.get(compte)?.secondes ?? 0) / 60).brut;
@@ -166,14 +181,27 @@ export default function setup(ctx: ServerContext) {
       if (!greve) vitesses.delete(id);
       const nom = nomDe(id);
       ctx.emit("salaires:greve", { id, nom, greve });
-      ctx.broadcast("greve", { nom, greve, du });
+      ctx.broadcast("greve", { nom, greve, du, motif: greve ? s.motif : ancienMotif });
     }
   };
 
   ctx.on("player:join", ({ id, name }) => {
     salaries.add(id, { brutCumule: fiches[compteSalarie(name)]?.brutCumule ?? 0 });
   });
-  ctx.on("player:leave", ({ id }) => void vitesses.delete(id));
+  ctx.on("player:leave", ({ id }) => {
+    vitesses.delete(id);
+    volontaires.delete(id);
+  });
+
+  // Touche G : se mettre en grève, ou reprendre le travail.
+  ctx.onMessage("greve", z.object({}), (from) => {
+    const s = salaries.get(from);
+    if (!s) return;
+    if (!s.greve) volontaires.add(from);
+    else if (s.motif === "impaye") return ctx.sendTo(from, "info", { texte: "Pas question de reprendre : on te doit encore de l'argent. Que les comptables te paient d'abord !" });
+    else volontaires.delete(from);
+    controlerGreves();
+  });
 
   ctx.on("tick", ({ dt }) => {
     for (const id of joueurs()) {

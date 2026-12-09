@@ -10,6 +10,8 @@ Chaque joueur connecté est un salarié de Gloubi SARL, payé à la minute de pr
 - **La grève** : si on doit à un joueur plus que sa dernière paie (donc au moins une paie
   impayée), il se met en grève. Annonce pour tout le monde, pancarte « ✊ EN GRÈVE » au-dessus de
   lui, il avance deux fois moins vite et ne gagne plus rien. Payé, il reprend le travail.
+- **La touche G** : grève spontanée, quand on veut (même règle : pancarte, ralenti, pas de salaire).
+  G à nouveau pour reprendre le travail… sauf pendant une grève pour impayés : là, il faut être payé.
 
 En bas de l'écran, chaque joueur voit en permanence son salaire en cours, le temps avant la prochaine
 paie, son cumul et ce qu'on lui doit. Deux grévistes ou plus ? Voir le plugin `syndicat` (manif).
