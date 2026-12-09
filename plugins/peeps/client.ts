@@ -7,7 +7,7 @@ import { Color3, LoadAssetContainerAsync, Matrix, Quaternion, Vector3, type Asse
 import "@babylonjs/loaders/glTF";
 import type { ClientContext } from "@gloubi/client/context";
 import modelUrl from "./assets/peep.glb?url";
-import { HEAD, PARTS, restPoses, SCALE, type Pose } from "./rig.js";
+import { BODY_SCALE, HEAD, NECK, PARTS, restPoses, SCALE, type Pose } from "./rig.js";
 import "./types.js";
 
 const SMOOTHING = 15; // comme render : plus grand = rattrape plus vite la position serveur
@@ -81,13 +81,19 @@ export default function setup(ctx: ClientContext) {
     for (const n of [root, ...root.getDescendants(false)].sort((a, b) => depth(a as TransformNode) - depth(b as TransformNode))) n.computeWorldMatrix(true);
     const armature = nodes[0]!.parent as TransformNode;
 
+    // Le corps est grossi de BODY_SCALE autour du cou (comme dans rig.ts) : ses os aussi.
+    const neck = new Vector3(NECK[0], NECK[1], NECK[2]).scaleInPlace(SCALE);
+    const grow = Matrix.Translation(-neck.x, -neck.y, -neck.z)
+      .multiply(Matrix.Scaling(BODY_SCALE, BODY_SCALE, BODY_SCALE))
+      .multiply(Matrix.Translation(neck.x, neck.y, neck.z));
     const bones: BoneLink[] = [];
     for (const node of nodes) {
       const boneName = node.name.slice(`peep-${id}-`.length);
       const part = partOfBone.get(boneName) ?? "torso";
       const r = rest.get(part)!;
       const partRest = Matrix.Compose(Vector3.One(), r.rot, r.pos);
-      const offset = node.getWorldMatrix().multiply(partRest.invert());
+      const boneRest = part === "head" ? node.getWorldMatrix() : node.getWorldMatrix().multiply(grow);
+      const offset = boneRest.multiply(partRest.invert());
       bones.push({ node, part, offset, parent: nodes.indexOf(node.parent as TransformNode) });
     }
     return { entries, root, armature, bones, shown: new Map() };

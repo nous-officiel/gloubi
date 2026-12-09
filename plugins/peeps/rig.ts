@@ -13,6 +13,14 @@ export const SCALE = 0.75;
 /** La tête : une sphère parfaite, c'est elle qui roule (et c'est l'entité du joueur). */
 export const HEAD = { center: [0, 1.16, 0] as V3, radius: 0.72, bones: ["Bone_019", "Bone_018"] };
 
+/**
+ * Le corps du modèle est minuscule sous sa tête : vu de la caméra, le pantin disparaissait.
+ * On grossit tout le corps de ce facteur autour du cou (physique ET affichage).
+ */
+export const BODY_SCALE = 2;
+/** Le cou : point fixe du grossissement, et articulation tête-torse. */
+export const NECK: V3 = [0, 0.44, 0];
+
 /** Couche de collision des membres : ils ne se touchent pas entre eux (sinon le pantin se repousse lui-même). */
 export const LIMB_LAYER = 2;
 
@@ -48,16 +56,29 @@ const leg = (s: 1 | -1, bones: [string, string, string]): PartDef[] => [
     parent: `thigh${s > 0 ? "A" : "B"}`, pivot: [-0.067 * s, 0.089, 0.007], swing: 1.2, twist: 0.2, bones: [bones[1], bones[2]] },
 ];
 
-/** Les membres, chaque parent avant ses enfants. */
-export const PARTS: PartDef[] = [
+/** Un point du corps, grossi de BODY_SCALE autour du cou. */
+const grow = (p: V3): V3 => [NECK[0] + (p[0] - NECK[0]) * BODY_SCALE, NECK[1] + (p[1] - NECK[1]) * BODY_SCALE, NECK[2] + (p[2] - NECK[2]) * BODY_SCALE];
+
+/** Les membres (tailles du modèle d'origine), chaque parent avant ses enfants. */
+const RAW_PARTS: PartDef[] = [
   { name: "torso", from: [0, 0.18, 0], to: [0, 0.4, 0], radius: 0.08, mass: 0.3,
-    parent: "head", pivot: [0, 0.44, 0], swing: 0.7, twist: 0.4,
+    parent: "head", pivot: NECK, swing: 0.7, twist: 0.4,
     bones: ["Bone_000", "Bone_003", "Bone_002", "Bone_001", "Bone_013", "Bone_017"] },
   ...arm(1, ["Bone_012", "Bone_011", "Bone_010"]),
   ...arm(-1, ["Bone_016", "Bone_015", "Bone_014"]),
   ...leg(1, ["Bone_006", "Bone_005", "Bone_004"]),
   ...leg(-1, ["Bone_009", "Bone_008", "Bone_007"]),
 ];
+
+/** Les membres tels que simulés et affichés (grossis). */
+export const PARTS: PartDef[] = RAW_PARTS.map((p) => ({
+  ...p,
+  from: grow(p.from),
+  to: grow(p.to),
+  pivot: grow(p.pivot),
+  radius: p.radius * BODY_SCALE,
+  mass: p.mass * BODY_SCALE,
+}));
 
 export interface Pose {
   pos: Vector3;
