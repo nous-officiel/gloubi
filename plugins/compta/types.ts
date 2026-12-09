@@ -27,6 +27,12 @@ declare module "@gloubi/shared" {
      *   if (d.resultat?.ok) …
      * `comptes` : comptes à créer s'ils n'existent pas encore (ex. { "411DURAND": "Client Durand" }).
      */
+    /**
+     * Serveur : lit des soldes (débit − crédit, en centimes, tous exercices confondus, hors à-nouveaux).
+     * Un compte de tiers créditeur (ex. 421DUPONT à −1200) signifie qu'on lui doit 12 €.
+     *   const d = { comptes: ["421DUPONT"], soldes: {} }; ctx.emit("compta:soldes", d);
+     */
+    "compta:soldes": { comptes: string[]; soldes: Record<string, number> };
     "compta:enregistrer": { saisie: Saisie; auteur?: string; comptes?: Record<string, string>; resultat?: { ok: true; id: string } | { ok: false; erreur: string } };
   }
 }

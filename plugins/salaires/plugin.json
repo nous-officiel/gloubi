@@ -1,0 +1,6 @@
+{
+  "name": "salaires",
+  "description": "Les joueurs sont salariés tant qu'ils sont connectés : paie toutes les 5 minutes, passée en compta (641/645/431/421). Si les comptables ne versent pas les salaires, les joueurs se mettent en grève.",
+  "dependsOn": ["compta"],
+  "priority": 0
+}
