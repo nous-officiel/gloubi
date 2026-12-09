@@ -11,6 +11,7 @@ import {
   type Livre,
   MAX_LIGNES,
   MAX_MONTANT,
+  normaliser,
   nouveauLivre,
   type Operation,
   preparerCloture,
@@ -22,6 +23,7 @@ import {
   preparerJournal,
   preparerLettrage,
 } from "./livre.js";
+import { DUREE_MAX, preparerCession, preparerDotations, preparerImmobilisation, preparerSuppressionImmo } from "./immobilisations.js";
 import "./types.js";
 
 const aujourdhui = () => new Date().toISOString().slice(0, 10);
@@ -54,7 +56,7 @@ const POSTES: Array<[number, number]> = [
 
 export default function setup(ctx: ServerContext) {
   const ordinateurs = ctx.defineComponent("ordinateur", { logiciel: { type: "string", default: "compta" } });
-  const livre: Livre = ctx.store.get<Livre>("livre") ?? nouveauLivre(aujourdhui());
+  const livre: Livre = normaliser(ctx.store.get<Livre>("livre") ?? nouveauLivre(aujourdhui()));
 
   const nomDe = (id: string) => ctx.component("player")?.get(id)?.name ?? "?";
 
@@ -64,7 +66,8 @@ export default function setup(ctx: ServerContext) {
     livre.rev++;
     ctx.store.set("livre", livre);
     ctx.broadcast("op", { rev: livre.rev, op });
-    const nouvelles = op.type === "ecriture" ? [op.ecriture] : op.type === "cloture" ? op.ecritures : [];
+    const nouvelles =
+      op.type === "ecriture" || op.type === "cession" ? [op.ecriture] : op.type === "cloture" || op.type === "dotations" ? op.ecritures : [];
     for (const ecriture of nouvelles) ctx.emit("compta:ecriture", { ecriture });
   };
 
@@ -122,6 +125,37 @@ export default function setup(ctx: ServerContext) {
   });
 
   commande("cloturer", { exercice: Texte(10) }, (from, { exercice }) => [preparerCloture(livre, exercice, nomDe(from), Date.now()), `Exercice ${exercice} clôturé, à-nouveaux reportés.`]);
+
+  // Immobilisations et amortissements
+  commande(
+    "immo",
+    {
+      libelle: Texte(80),
+      compte: Texte(20),
+      miseEnService: Texte(10),
+      valeur: Montant,
+      duree: z.number().int().min(1).max(DUREE_MAX),
+      mode: z.enum(["lineaire", "degressif"]),
+      anterieur: Montant.optional(),
+    },
+    (_from, n) => {
+      const op = preparerImmobilisation(livre, n);
+      return [op, `Immobilisation « ${n.libelle.trim()} » enregistrée.`];
+    },
+  );
+
+  commande("immo-suppr", { id: Texte(20) }, (_from, { id }) => [preparerSuppressionImmo(livre, id), "Immobilisation supprimée du registre."]);
+
+  commande("dotations", { exercice: Texte(10) }, (from, { exercice }) => {
+    const op = preparerDotations(livre, exercice, nomDe(from), Date.now());
+    const n = op.type === "dotations" ? op.lignes.length : 0;
+    return [op, `Dotations ${exercice} passées (${n} bien${n > 1 ? "s" : ""}).`];
+  });
+
+  commande("ceder", { id: Texte(20), date: Texte(10), prix: Montant }, (from, { id, date, prix }) => {
+    const op = preparerCession(livre, id, date, prix, nomDe(from), Date.now());
+    return [op, op.type === "cession" ? `Sortie de l'actif passée (${op.ecriture.journal}-${op.ecriture.numero}).` : ""];
+  });
 
   // Point d'accroche pour les autres plugins serveur (boutique, paris, salaires…).
   ctx.on("compta:enregistrer", (d) => {

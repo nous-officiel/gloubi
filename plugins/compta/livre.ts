@@ -49,6 +49,27 @@ export interface Exercice {
   cloture: boolean;
 }
 
+/** Une immobilisation amortissable (matériel, véhicule, logiciel…). Voir immobilisations.ts. */
+export interface Immobilisation {
+  id: string;
+  libelle: string;
+  /** Compte d'immobilisation (2…) et compte d'amortissement associé (28…). */
+  compte: string;
+  compteAmort: string;
+  /** AAAA-MM-JJ : point de départ de l'amortissement. */
+  miseEnService: string;
+  /** Valeur d'origine HT, en centimes. */
+  valeur: number;
+  /** Durée d'utilisation, en années. */
+  duree: number;
+  mode: "lineaire" | "degressif";
+  /** Amortissements pratiqués avant l'entrée du bien dans le logiciel (centimes). */
+  anterieur: number;
+  /** Dotations passées par le logiciel (une par exercice, plus celle d'une cession). */
+  dotations: Array<{ exercice: string; montant: number; ecriture: string }>;
+  cession?: { date: string; prix: number; ecriture: string };
+}
+
 export interface Livre {
   version: 1;
   /** Numéro de la dernière opération appliquée : les clients détectent un trou. */
@@ -58,6 +79,7 @@ export interface Livre {
   journaux: Record<string, string>;
   exercices: Exercice[];
   ecritures: Ecriture[];
+  immobilisations: Immobilisation[];
   /** Compteurs pour fabriquer les ids d'écriture et les codes de lettrage. */
   seq: number;
   lettrages: number;
@@ -84,7 +106,11 @@ export type Operation =
   | { type: "societe"; nom: string }
   | { type: "exercice"; exercice: Exercice }
   | { type: "lettrage"; lignes: RefLigne[]; lettre: string | null }
-  | { type: "cloture"; exercice: string; ecritures: Ecriture[]; suivant?: Exercice };
+  | { type: "cloture"; exercice: string; ecritures: Ecriture[]; suivant?: Exercice }
+  | { type: "immo"; immo: Immobilisation; comptes: Record<string, string> }
+  | { type: "immo-suppr"; id: string }
+  | { type: "dotations"; exercice: string; ecritures: Ecriture[]; lignes: Array<{ immo: string; montant: number; ecriture: string }> }
+  | { type: "cession"; immo: string; date: string; prix: number; ecriture: Ecriture; exercice: string; dotation: number };
 
 /** Erreur « métier » : expliquée à l'utilisateur, ne fait pas planter le plugin. */
 export class ErreurCompta extends Error {
@@ -161,9 +187,17 @@ export function nouveauLivre(aujourdhui: string): Livre {
     journaux: { ...JOURNAUX },
     exercices: [exerciceDe(`${aujourdhui.slice(0, 4)}-01-01`)],
     ecritures: [],
+    immobilisations: [],
     seq: 0,
     lettrages: 0,
   };
+}
+
+/** Met à niveau un livre enregistré par une version plus ancienne du logiciel. */
+export function normaliser(livre: Livre): Livre {
+  livre.immobilisations ??= [];
+  for (const [n, t] of Object.entries(PCG)) livre.comptes[n] ??= t; // nouveaux comptes du plan de départ
+  return livre;
 }
 
 export function exercicePour(livre: Livre, date: string): Exercice | undefined {
@@ -381,6 +415,11 @@ export function appliquer(livre: Livre, op: Operation): void {
       if (e.extourneDe) {
         const orig = livre.ecritures.find((x) => x.id === e.extourneDe);
         if (orig) orig.extourneePar = e.id;
+        // Extourner une dotation ou une cession l'annule aussi dans le registre des immobilisations.
+        for (const im of livre.immobilisations) {
+          im.dotations = im.dotations.filter((d) => d.ecriture !== e.extourneDe);
+          if (im.cession?.ecriture === e.extourneDe) delete im.cession;
+        }
       }
       break;
     }
@@ -412,6 +451,25 @@ export function appliquer(livre: Livre, op: Operation): void {
       if (ex) ex.cloture = true;
       break;
     }
+    case "immo":
+      Object.assign(livre.comptes, op.comptes);
+      livre.immobilisations.push(op.immo);
+      break;
+    case "immo-suppr":
+      livre.immobilisations = livre.immobilisations.filter((i) => i.id !== op.id);
+      break;
+    case "dotations":
+      for (const e of op.ecritures) appliquer(livre, { type: "ecriture", ecriture: e });
+      for (const l of op.lignes) livre.immobilisations.find((i) => i.id === l.immo)?.dotations.push({ exercice: op.exercice, montant: l.montant, ecriture: l.ecriture });
+      break;
+    case "cession": {
+      appliquer(livre, { type: "ecriture", ecriture: op.ecriture });
+      const im = livre.immobilisations.find((i) => i.id === op.immo);
+      if (!im) break;
+      if (op.dotation !== 0) im.dotations.push({ exercice: op.exercice, montant: op.dotation, ecriture: op.ecriture.id });
+      im.cession = { date: op.date, prix: op.prix, ecriture: op.ecriture.id };
+      break;
+    }
   }
 }
 
@@ -433,5 +491,9 @@ export function verifier(livre: Livre): string[] {
   const lettres = new Map<string, number>();
   for (const e of livre.ecritures) for (const l of e.lignes) if (l.lettre) lettres.set(`${l.compte}/${l.lettre}`, (lettres.get(`${l.compte}/${l.lettre}`) ?? 0) + l.debit - l.credit);
   for (const [k, s] of lettres) if (s !== 0) pb.push(`lettrage ${k} non soldé`);
+  for (const im of livre.immobilisations) {
+    const amorti = im.anterieur + im.dotations.reduce((t, d) => t + d.montant, 0);
+    if (amorti > im.valeur || amorti < 0) pb.push(`${im.libelle} : amortissements (${formatMontant(amorti)}) hors de [0, valeur]`);
+  }
   return pb;
 }
