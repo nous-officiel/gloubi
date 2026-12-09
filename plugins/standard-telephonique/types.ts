@@ -19,7 +19,12 @@ declare module "@gloubi/shared" {
 
   interface GameEvents {
     /** Un joueur a patché un appel sur le bon poste (serveur). */
-    "standard:patched": { id: string; caller: string; dest: string };
+    "standard:patched": { id: string; caller: string; city: string; dest: string };
+    /**
+     * Un appel est perdu (serveur) : mauvais poste (`id` = le joueur qui a mal branché)
+     * ou abonné qui raccroche faute de réponse.
+     */
+    "standard:perdu": { id?: string; caller: string; city: string; dest: string; raison: "mauvais-poste" | "impatience" };
   }
 }
 
