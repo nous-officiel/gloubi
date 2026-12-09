@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { advance, buy, click, fmt, freshState, loadState, MACHINES, priceOf, ratePerSecond } from "./game.js";
+import { advance, saisieVente, buy, click, fmt, freshState, loadState, MACHINES, priceOf, ratePerSecond } from "./game.js";
 import setup from "./server.js";
 
 describe("idle (règles)", () => {
@@ -84,5 +84,49 @@ describe("idle (serveur)", () => {
     const { handlers } = fakeCtx();
     expect(() => handlers.buy!("a", { machine: "cuillere", count: 1e9 })).toThrow();
     handlers.buy!("a", { machine: "licorne" }); // machine inconnue : rien
+  });
+
+  it("vend un lot de gloubis à la compta", () => {
+    const { ctx, handlers, data } = fakeCtx();
+    const passees: unknown[] = [];
+    ctx.emit.mockImplementation((ev: string, d: { saisie: unknown; resultat?: unknown }) => {
+      if (ev === "compta:enregistrer") {
+        passees.push(d.saisie);
+        d.resultat = { ok: true, id: "VE-1" };
+      }
+    });
+    handlers.sell!("a", { lot: 100 });
+    expect(passees).toHaveLength(0);
+    expect(ctx.sendTo).toHaveBeenLastCalledWith("a", "sell-error", expect.anything());
+    for (let i = 0; i < 120; i++) handlers.click!(`p${i}`, {});
+    handlers.sell!("a", { lot: 100 });
+    expect(passees).toHaveLength(1);
+    expect(ctx.broadcast).toHaveBeenCalledWith("sold", { name: "Zorg", lot: 100, ttc: 12_000 });
+    expect(data.get("state")).toMatchObject({ gloubis: 20 });
+    handlers.sell!("a", { lot: 42 }); // lot inconnu : rien
+    expect(passees).toHaveLength(1);
+  });
+
+  it("garde les gloubis si la compta refuse ou est absente", () => {
+    const { ctx, handlers } = fakeCtx();
+    for (let i = 0; i < 100; i++) handlers.click!(`p${i}`, {});
+    handlers.sell!("a", { lot: 100 }); // personne ne répond
+    expect(ctx.sendTo).toHaveBeenLastCalledWith("a", "sell-error", { text: expect.stringContaining("pas là") });
+    ctx.emit.mockImplementation((_ev: string, d: { resultat?: unknown }) => void (d.resultat = { ok: false, erreur: "exercice clôturé" }));
+    handlers.sell!("a", { lot: 100 });
+    expect(ctx.sendTo).toHaveBeenLastCalledWith("a", "sell-error", { text: expect.stringContaining("exercice clôturé") });
+    expect(ctx.broadcast).not.toHaveBeenCalledWith("sold", expect.anything());
+  });
+});
+
+describe("idle (écriture de vente)", () => {
+  it("est équilibrée : 512 au débit, 701 + 44571 au crédit", () => {
+    const { saisie, ht, tva } = saisieVente(1_000, "Zorg", "2026-12-09");
+    expect(ht).toBe(100_000);
+    expect(tva).toBe(20_000);
+    const d = saisie.lignes.reduce((t, l) => t + l.debit, 0);
+    const c = saisie.lignes.reduce((t, l) => t + l.credit, 0);
+    expect(d).toBe(c);
+    expect(saisie.lignes.map((l) => l.compte)).toEqual(["512", "701", "44571"]);
   });
 });
