@@ -67,13 +67,12 @@ export class Netcode {
   /** Valeurs préparées par les plugins pour la prochaine entrée, par nom d'entrée. */
   private readonly staged = new Map<string, Values>();
   private readonly slots = new Set<Slot>();
-  private readonly transforms: Map<string, Record<string, number>> | undefined;
   private acc = 0;
   private last = 0;
 
   constructor(
     private readonly room: Room,
-    state: Record<string, Map<string, unknown> | undefined>,
+    private readonly state: Record<string, Map<string, unknown> | undefined>,
     private readonly host: PluginHost,
   ) {
     this.predict = Predict.get(room as Room<any>, { mode: "lerp", delay: INTERP_DELAY_MS, name: "gloubi" });
@@ -92,11 +91,14 @@ export class Netcode {
       if (!v) this.staged.set(f.input, (v = {}));
       v[f.field] = f.bool ? false : 0;
     }
-    this.transforms = state.transform as Map<string, Record<string, number>> | undefined;
-    if (this.transforms) {
-      const lerp = { mode: "lerp" as const, delay: INTERP_DELAY_MS, snap: SNAP };
-      this.predict.attachAll("transform" as never, Object.fromEntries(POSE_FIELDS.map((f) => [f, lerp])) as never);
-    }
+    // La collection `transform` n'existe pas forcément encore à l'arrivée (elle vient avec le
+    // premier état) : attachAll s'y accroche par son nom, et `transforms` la relit à chaque fois.
+    const lerp = { mode: "lerp" as const, delay: INTERP_DELAY_MS, snap: SNAP };
+    this.predict.attachAll("transform" as never, Object.fromEntries(POSE_FIELDS.map((f) => [f, lerp])) as never);
+  }
+
+  private get transforms(): Map<string, Record<string, number>> | undefined {
+    return this.state.transform as Map<string, Record<string, number>> | undefined;
   }
 
   /** Les valeurs à envoyer pour l'entrée `name` (objet vivant, à modifier). */

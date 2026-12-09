@@ -28,8 +28,11 @@ declare module "@gloubi/shared" {
      * Articulation : attache CETTE entité (qui a un `body`) à l'entité `to` (qui a un `body`).
      * Pivot : `px py pz` dans le repère local de cette entité, `tx ty tz` dans celui de `to`.
      * Rotation : `swing` = angle max de pliage (radians), `twist` = torsion max autour de
-     * l'axe Y local de cette entité ; 0 ou moins = libre. La pose de repos est celle du moment
-     * où l'articulation est créée. Les deux corps ne se touchent plus entre eux.
+     * l'axe Y local de cette entité ; 0 ou moins = libre.
+     * Pose de repos : `rx ry rz rw`, la rotation de cette entité dans le repère de `to`. Laissée
+     * à 0, le serveur la prend dans la pose du moment où il crée l'articulation et l'écrit ici :
+     * les clients (prédiction) articulent ainsi le corps exactement comme lui.
+     * Les deux corps ne se touchent plus entre eux.
      * Une seule articulation par entité : de quoi faire des chaînes et des pantins.
      */
     joint: {
@@ -42,6 +45,10 @@ declare module "@gloubi/shared" {
       tz: number;
       swing: number;
       twist: number;
+      rx: number;
+      ry: number;
+      rz: number;
+      rw: number;
     };
     /**
      * Mouvement d'un corps du joueur (et de ce qui lui est articulé), pour que son client

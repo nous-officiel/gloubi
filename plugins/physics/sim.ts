@@ -31,7 +31,17 @@ type Joint = Components["joint"];
 
 export const bodyKey = (b: Body) => `${b.shape}|${b.sx}|${b.sy}|${b.sz}|${b.mass}|${b.lockRotation}|${b.layers}|${b.collidesWith}|${b.kinematic}`;
 export const isKinematic = (b: Pick<Body, "mass" | "kinematic">) => b.kinematic && b.mass <= 0;
-export const jointKey = (j: Joint) => `${j.to}|${j.px}|${j.py}|${j.pz}|${j.tx}|${j.ty}|${j.tz}|${j.swing}|${j.twist}`;
+export const jointKey = (j: Joint) =>
+  `${j.to}|${j.px}|${j.py}|${j.pz}|${j.tx}|${j.ty}|${j.tz}|${j.swing}|${j.twist}|${j.rx}|${j.ry}|${j.rz}|${j.rw}`;
+
+/** La pose de repos de l'articulation est-elle fixée (quaternion non nul) ? */
+export const hasRest = (j: Pick<Joint, "rx" | "ry" | "rz" | "rw">) => Math.hypot(j.rx, j.ry, j.rz, j.rw) > 0.5;
+
+/** Rotation de `self` dans le repère de `to`, dans leur pose actuelle : la pose de repos d'une articulation. */
+export function restOf(self: TransformNode, to: TransformNode): Pick<Joint, "rx" | "ry" | "rz" | "rw"> {
+  const r = Quaternion.Inverse(to.rotationQuaternion!).multiply(self.rotationQuaternion!).normalize();
+  return { rx: r.x, ry: r.y, rz: r.z, rw: r.w };
+}
 
 /** La forme de collision d'un corps, avec son matériau et ses couches. */
 export function makeShape(b: Body, scene: Scene): PhysicsShape {
@@ -50,11 +60,18 @@ export function makeShape(b: Body, scene: Scene): PhysicsShape {
   return shape;
 }
 
-/** L'articulation d'un composant `joint`, entre le corps qui le porte (`self`) et `to`, dans leur pose actuelle. */
+/**
+ * L'articulation d'un composant `joint`, entre le corps qui le porte (`self`) et `to`.
+ * Pose de repos : celle du composant (`rx ry rz rw`), ou à défaut leur pose actuelle.
+ * Le serveur et les clients doivent avoir la même, sinon le pantin prédit se tord
+ * autrement que celui du serveur (et se fait recaler sans arrêt).
+ */
 export function makeJoint(scene: Scene, self: { node: TransformNode; body: PhysicsBody }, to: { node: TransformNode; body: PhysicsBody }, j: Joint): Physics6DoFConstraint {
   // Repère de l'articulation : l'axe Y local de cette entité (torsion) et son X,
-  // exprimés aussi dans le repère de `to` tels qu'ils sont maintenant (pose de repos).
-  const toLocal = (v: Vector3) => v.applyRotationQuaternion(self.node.rotationQuaternion!).applyRotationQuaternion(Quaternion.Inverse(to.node.rotationQuaternion!));
+  // exprimés aussi dans le repère de `to` au repos.
+  const r = hasRest(j) ? j : restOf(self.node, to.node);
+  const rest = new Quaternion(r.rx, r.ry, r.rz, r.rw).normalize();
+  const toLocal = (v: Vector3) => v.applyRotationQuaternion(rest);
   const limits: Physics6DoFLimit[] = [
     { axis: PhysicsConstraintAxis.LINEAR_X, minLimit: 0, maxLimit: 0 },
     { axis: PhysicsConstraintAxis.LINEAR_Y, minLimit: 0, maxLimit: 0 },
