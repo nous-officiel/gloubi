@@ -17,7 +17,13 @@ ctx.on("world:ready", () => {
 ```
 
 Sans `body`, l'objet reste où tu le mets. `mass: 0` = immobile mais solide (mur, plateforme).
-Exemple complet : `plugins/arena/`.
+Pour qu'il bouge tout seul (plateforme, bras qui tourne) : `mass: 0, kinematic: true`, puis modifie
+son `transform` à chaque `tick` ; il pousse et porte ce qu'il touche.
+Exemples complets : `plugins/arena/` (simple), `plugins/archipel/` (îles, tremplins, bras tournants).
+
+Le monde est un archipel : la Place (y = 0, rayon 24) au centre, quatre îles autour (nord, est,
+sud, ouest, à 56-58 du centre) et l'Île Céleste en l'air. Les positions sont dans
+`plugins/archipel/lieux.ts` : pose ton idée quelque part de libre, ou bâtis ta propre île plus loin.
 
 ## Une action au clavier
 

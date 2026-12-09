@@ -2,11 +2,14 @@ declare module "@gloubi/shared" {
   interface Components {
     /**
      * Corps physique. `shape` : "box" (sx, sy, sz = dimensions) | "sphere" (sx = diamètre)
-     * | "capsule" (sx = diamètre, sy = longueur totale le long de l'axe Y local, bouts compris).
+     * | "capsule" (sx = diamètre, sy = longueur totale le long de l'axe Y local, bouts compris)
+     * | "cylinder" (sx = diamètre, sy = hauteur, axe Y local).
      * `mass` 0 = immobile (sol, murs). `lockRotation` : ne tourne jamais (personnages).
      * Filtres de collision (masques de bits) : deux corps se touchent si
      * `a.layers & b.collidesWith` et `b.layers & a.collidesWith` sont non nuls.
      * Par défaut tout le monde est sur la couche 1 et touche tout.
+     * `kinematic` (avec mass 0) : objet qui bouge parce qu'un plugin modifie son `transform` à
+     * chaque tick (plateforme, bras tournant) ; il pousse ce qu'il touche et porte ce qui est dessus.
      */
     body: {
       shape: string;
@@ -19,6 +22,7 @@ declare module "@gloubi/shared" {
       lockRotation: boolean;
       layers: number;
       collidesWith: number;
+      kinematic: boolean;
     };
     /**
      * Articulation : attache CETTE entité (qui a un `body`) à l'entité `to` (qui a un `body`).
@@ -43,6 +47,11 @@ declare module "@gloubi/shared" {
   interface GameEvents {
     /** Demande d'impulsion (ex. explosion, saut). Ignoré si l'entité n'a pas de corps. */
     "physics:impulse": { id: string; x: number; y: number; z: number };
+    /**
+     * Fixe la vitesse d'un corps (tremplin, canon, rebond). Si la vitesse a une composante
+     * horizontale, un joueur vole sans contrôle jusqu'à ce qu'il retouche le sol.
+     */
+    "physics:launch": { id: string; x: number; y: number; z: number };
   }
 }
 export {};
