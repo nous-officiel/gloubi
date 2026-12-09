@@ -1,0 +1,192 @@
+/**
+ * GloubiCompta, côté serveur : il détient LE livre comptable (persisté), valide
+ * chaque commande des joueurs, puis diffuse l'opération à tous les clients, qui
+ * la rejouent. Il pose aussi quelques postes de travail dans l'arène.
+ */
+import type { ServerContext } from "@gloubi/server/context";
+import { z } from "zod";
+import {
+  appliquer,
+  ErreurCompta,
+  type Livre,
+  MAX_LIGNES,
+  MAX_MONTANT,
+  normaliser,
+  nouveauLivre,
+  type Operation,
+  preparerCloture,
+  preparerCompte,
+  preparerDelettrage,
+  preparerEcriture,
+  preparerExerciceSuivant,
+  preparerExtourne,
+  preparerJournal,
+  preparerLettrage,
+} from "./livre.js";
+import { DUREE_MAX, preparerCession, preparerDotations, preparerImmobilisation, preparerSuppressionImmo } from "./immobilisations.js";
+import "./types.js";
+
+const aujourdhui = () => new Date().toISOString().slice(0, 10);
+
+const Texte = (max: number) => z.string().max(max);
+const Montant = z.number().int().min(0).max(MAX_MONTANT);
+export const SaisieSchema = z.object({
+  journal: Texte(4),
+  date: Texte(10),
+  piece: Texte(30).optional(),
+  libelle: Texte(120),
+  lignes: z.array(z.object({ compte: Texte(20), debit: Montant, credit: Montant, libelle: Texte(80).optional() })).max(MAX_LIGNES),
+});
+/** Chaque commande porte un numéro de demande, rappelé dans la réponse. */
+const Demande = { demande: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional() };
+
+/** Réponse à une commande, envoyée au seul joueur qui l'a passée. */
+export interface Reponse {
+  demande?: number;
+  ok: boolean;
+  message: string;
+}
+
+/** Postes de travail posés au démarrage : [x, z] du bureau. Les écrans regardent vers -z (le centre, et la caméra). */
+const POSTES: Array<[number, number]> = [
+  [-4, 9],
+  [0, 9],
+  [4, 9],
+];
+
+export default function setup(ctx: ServerContext) {
+  const ordinateurs = ctx.defineComponent("ordinateur", { logiciel: { type: "string", default: "compta" } });
+  const livre: Livre = normaliser(ctx.store.get<Livre>("livre") ?? nouveauLivre(aujourdhui()));
+
+  const nomDe = (id: string) => ctx.component("player")?.get(id)?.name ?? "?";
+
+  /** Applique, sauvegarde, diffuse. Le seul chemin qui modifie le livre. */
+  const executer = (op: Operation) => {
+    appliquer(livre, op);
+    livre.rev++;
+    ctx.store.set("livre", livre);
+    ctx.broadcast("op", { rev: livre.rev, op });
+    const nouvelles =
+      op.type === "ecriture" || op.type === "cession" ? [op.ecriture] : op.type === "cloture" || op.type === "dotations" ? op.ecritures : [];
+    for (const ecriture of nouvelles) ctx.emit("compta:ecriture", { ecriture });
+  };
+
+  /** Enregistre une commande : `preparer` fabrique l'opération ou lève une ErreurCompta (renvoyée au joueur). */
+  const commande = <S extends z.ZodRawShape>(type: string, shape: S, preparer: (from: string, p: z.infer<z.ZodObject<S>>) => [Operation, string]) => {
+    ctx.onMessage(type, z.object({ ...shape, ...Demande }), (from, p) => {
+      const { demande } = p as { demande?: number };
+      const repondre = (r: Omit<Reponse, "demande">) => ctx.sendTo(from, "reponse", { ...r, demande } satisfies Reponse);
+      try {
+        const [op, message] = preparer(from, p as z.infer<z.ZodObject<S>>);
+        executer(op);
+        repondre({ ok: true, message });
+      } catch (err) {
+        if (!(err instanceof ErreurCompta)) throw err; // un vrai bug : le plugin s'éteint et tout le monde le voit
+        repondre({ ok: false, message: err.message });
+      }
+    });
+  };
+
+  // Le client demande le livre complet en démarrant (ou s'il a raté une opération).
+  ctx.onMessage("livre", z.object({}), (from) => ctx.sendTo(from, "livre", livre));
+
+  commande("ecrire", SaisieSchema.shape, (from, s) => {
+    const e = preparerEcriture(livre, s, nomDe(from), Date.now());
+    return [{ type: "ecriture", ecriture: e }, `Écriture ${e.journal}-${e.numero} validée.`];
+  });
+
+  commande("extourner", { id: Texte(20), date: Texte(10) }, (from, { id, date }) => {
+    const e = preparerExtourne(livre, id, date, nomDe(from), Date.now());
+    return [{ type: "ecriture", ecriture: e }, `Extourne ${e.journal}-${e.numero} validée.`];
+  });
+
+  commande("compte", { numero: Texte(20), libelle: Texte(80) }, (_from, { numero, libelle }) => {
+    const op = preparerCompte(livre, numero, libelle);
+    return [op, `Compte ${numero.trim().toUpperCase()} enregistré.`];
+  });
+
+  commande("journal", { code: Texte(4), libelle: Texte(60) }, (_from, { code, libelle }) => [preparerJournal(code, libelle), `Journal ${code.toUpperCase()} enregistré.`]);
+
+  commande("societe", { nom: Texte(60) }, (_from, { nom }) => {
+    if (!nom.trim()) throw new ErreurCompta("le nom de la société est obligatoire");
+    return [{ type: "societe", nom: nom.trim() }, "Raison sociale modifiée."];
+  });
+
+  commande("lettrer", { lignes: z.array(z.object({ ecriture: Texte(20), ligne: z.number().int().min(0).max(MAX_LIGNES) })).max(60) }, (_from, { lignes }) => {
+    const op = preparerLettrage(livre, lignes);
+    return [op, `Lignes lettrées ${op.type === "lettrage" ? op.lettre : ""}.`];
+  });
+
+  commande("delettrer", { compte: Texte(20), lettre: Texte(6) }, (_from, { compte, lettre }) => [preparerDelettrage(livre, compte, lettre), `Lettrage ${lettre} retiré.`]);
+
+  commande("exercice-suivant", { confirmer: z.literal(true) }, () => {
+    const op = preparerExerciceSuivant(livre);
+    return [op, op.type === "exercice" ? `Exercice ${op.exercice.id} ouvert.` : ""];
+  });
+
+  commande("cloturer", { exercice: Texte(10) }, (from, { exercice }) => [preparerCloture(livre, exercice, nomDe(from), Date.now()), `Exercice ${exercice} clôturé, à-nouveaux reportés.`]);
+
+  // Immobilisations et amortissements
+  commande(
+    "immo",
+    {
+      libelle: Texte(80),
+      compte: Texte(20),
+      miseEnService: Texte(10),
+      valeur: Montant,
+      duree: z.number().int().min(1).max(DUREE_MAX),
+      mode: z.enum(["lineaire", "degressif"]),
+      anterieur: Montant.optional(),
+    },
+    (_from, n) => {
+      const op = preparerImmobilisation(livre, n);
+      return [op, `Immobilisation « ${n.libelle.trim()} » enregistrée.`];
+    },
+  );
+
+  commande("immo-suppr", { id: Texte(20) }, (_from, { id }) => [preparerSuppressionImmo(livre, id), "Immobilisation supprimée du registre."]);
+
+  commande("dotations", { exercice: Texte(10) }, (from, { exercice }) => {
+    const op = preparerDotations(livre, exercice, nomDe(from), Date.now());
+    const n = op.type === "dotations" ? op.lignes.length : 0;
+    return [op, `Dotations ${exercice} passées (${n} bien${n > 1 ? "s" : ""}).`];
+  });
+
+  commande("ceder", { id: Texte(20), date: Texte(10), prix: Montant }, (from, { id, date, prix }) => {
+    const op = preparerCession(livre, id, date, prix, nomDe(from), Date.now());
+    return [op, op.type === "cession" ? `Sortie de l'actif passée (${op.ecriture.journal}-${op.ecriture.numero}).` : ""];
+  });
+
+  // Point d'accroche pour les autres plugins serveur (boutique, paris, salaires…).
+  ctx.on("compta:enregistrer", (d) => {
+    try {
+      const e = preparerEcriture(livre, d.saisie, d.auteur ?? "automate", Date.now());
+      executer({ type: "ecriture", ecriture: e });
+      d.resultat = { ok: true, id: e.id };
+    } catch (err) {
+      if (!(err instanceof ErreurCompta)) throw err;
+      d.resultat = { ok: false, erreur: err.message };
+    }
+  });
+
+  // Le service comptabilité : bureaux, écrans, claviers.
+  ctx.on("world:ready", () => {
+    const transforms = ctx.component("transform")!;
+    const shapes = ctx.component("shape");
+    const bodies = ctx.component("body");
+    const objet = (x: number, y: number, z: number, sx: number, sy: number, sz: number, color: string, solide = true) => {
+      const id = ctx.world.create();
+      transforms.add(id, { x, y, z });
+      shapes?.add(id, { kind: "box", sx, sy, sz, color });
+      if (solide) bodies?.add(id, { shape: "box", sx, sy, sz, mass: 0 });
+      return id;
+    };
+    for (const [x, z] of POSTES) {
+      objet(x, 0.4, z, 2.2, 0.8, 1.1, "#7a5230"); // bureau
+      objet(x, 1.0, z - 0.05, 0.25, 0.4, 0.25, "#333333", false); // pied de l'écran
+      const ecran = objet(x, 1.45, z - 0.05, 1.4, 0.85, 0.08, "#1b1b1b");
+      ordinateurs.add(ecran, { logiciel: "compta" });
+      objet(x, 0.83, z - 0.35, 0.9, 0.04, 0.3, "#dddddd", false); // clavier
+    }
+  });
+}
