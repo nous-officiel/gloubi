@@ -73,10 +73,21 @@ export default function setup(ctx: ServerContext) {
   };
 
   /** Enregistre une commande : `preparer` fabrique l'opération ou lève une ErreurCompta (renvoyée au joueur). */
+  /** Des ordinateurs, mais aucun en état de marche (logiciel « saisi » : voir plugins/banquier). */
+  const toutSaisi = () => {
+    let n = 0;
+    for (const [, o] of ordinateurs.entries()) {
+      if (o.logiciel === "compta") return false;
+      n++;
+    }
+    return n > 0;
+  };
+
   const commande = <S extends z.ZodRawShape>(type: string, shape: S, preparer: (from: string, p: z.infer<z.ZodObject<S>>) => [Operation, string]) => {
     ctx.onMessage(type, z.object({ ...shape, ...Demande }), (from, p) => {
       const { demande } = p as { demande?: number };
       const repondre = (r: Omit<Reponse, "demande">) => ctx.sendTo(from, "reponse", { ...r, demande } satisfies Reponse);
+      if (toutSaisi()) return repondre({ ok: false, message: "Les ordinateurs ont été saisis par la banque : plus d'écritures pour l'instant." });
       try {
         const [op, message] = preparer(from, p as z.infer<z.ZodObject<S>>);
         executer(op);

@@ -1,0 +1,6 @@
+{
+  "name": "banquier",
+  "description": "Quand le compte en banque (512) est à découvert, un banquier en haut-de-forme vient proposer un prêt (passé en compta, remboursé par échéances). Refusez deux fois ou ne payez pas : il saisit les ordinateurs de la compta.",
+  "dependsOn": ["compta"],
+  "priority": 0
+}

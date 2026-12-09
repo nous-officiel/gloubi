@@ -65,6 +65,8 @@ ctx.on("compta:ecriture", ({ ecriture }) => { /* … */ });
 ```
 
 Déjà branchés : `controleur-fiscal` (audit et amendes), `facturation-standard` (les appels du standard
-téléphonique facturés aux abonnés) et `salaires` (la paie des joueurs, qui font grève si on ne les paie pas).
+téléphonique facturés aux abonnés), `salaires` (la paie des joueurs, qui font grève si on ne les paie pas) et `banquier` (prêts, échéances,
+et saisie des ordinateurs : un `ordinateur` au logiciel `"saisi"` s'affiche en rouge et, quand tous le sont,
+les joueurs ne peuvent plus rien saisir ; les écritures automatiques des plugins, elles, passent toujours).
 
 Montants en **centimes**. Le composant `ordinateur` et les événements `compta:*` sont déclarés dans `types.ts`, donc typés pour tous les plugins.

@@ -225,6 +225,7 @@ function fakeCtx() {
   const handlers: Record<string, (from: string, p: unknown) => void> = {};
   const listeners: Record<string, (d: unknown) => void> = {};
   const data = new Map<string, unknown>();
+  const ordinateurs = new Map<string, { logiciel: string }>();
   const ctx = {
     name: "compta",
     on: (ev: string, fn: (d: unknown) => void) => void (listeners[ev] = fn),
@@ -232,7 +233,7 @@ function fakeCtx() {
     log: vi.fn(),
     broadcast: vi.fn(),
     sendTo: vi.fn(),
-    defineComponent: () => ({ add: vi.fn() }),
+    defineComponent: () => ({ add: (id: string, v: { logiciel: string }) => void ordinateurs.set(id, v), entries: () => ordinateurs.entries() }),
     component: () => ({ get: () => ({ name: "Zorg" }) }),
     store: { get: (k: string) => data.get(k), set: (k: string, v: unknown) => void data.set(k, v) },
     onMessage: (type: string, schema: { safeParse(v: unknown): { success: boolean; data?: unknown } }, fn: (from: string, p: unknown) => void) => {
@@ -243,7 +244,7 @@ function fakeCtx() {
     },
   };
   setup(ctx as never);
-  return { ctx, handlers, listeners, data };
+  return { ctx, handlers, listeners, data, ordinateurs };
 }
 describe("serveur", () => {
   const saisie = (montant: number) => ({
@@ -339,5 +340,22 @@ describe("compta:soldes", () => {
     const d = { comptes: ["421ZORG", "421PERSONNE"], soldes: {} as Record<string, number> };
     listeners["compta:soldes"]!(d);
     expect(d.soldes).toEqual({ "421ZORG": -300, "421PERSONNE": 0 });
+  });
+});
+
+describe("ordinateurs saisis", () => {
+  it("refuse les commandes des joueurs quand tous les ordinateurs sont saisis, pas les écritures automatiques", () => {
+    const { ctx, handlers, listeners, ordinateurs } = fakeCtx();
+    ordinateurs.set("pc1", { logiciel: "saisi" });
+    ordinateurs.set("pc2", { logiciel: "saisi" });
+    handlers["compte"]!("p1", { numero: "411DUPONT", libelle: "Client Dupont", demande: 1 });
+    expect(ctx.sendTo).toHaveBeenLastCalledWith("p1", "reponse", expect.objectContaining({ ok: false, message: expect.stringContaining("saisis") }));
+    const date = `${new Date().getUTCFullYear()}-01-15`;
+    const d = { saisie: { journal: "BQ", date, libelle: "frais", lignes: [{ compte: "622", debit: 100, credit: 0 }, { compte: "512", debit: 0, credit: 100 }] } } as { resultat?: unknown };
+    listeners["compta:enregistrer"]!(d);
+    expect(d.resultat).toMatchObject({ ok: true });
+    ordinateurs.set("pc2", { logiciel: "compta" });
+    handlers["compte"]!("p1", { numero: "411DUPONT", libelle: "Client Dupont", demande: 2 });
+    expect(ctx.sendTo).toHaveBeenLastCalledWith("p1", "reponse", expect.objectContaining({ ok: true }));
   });
 });
