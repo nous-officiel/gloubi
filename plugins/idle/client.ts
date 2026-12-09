@@ -1,65 +1,146 @@
 /**
  * Gloubi Idle côté client : touche I pour ouvrir/fermer la fenêtre du clicker, Échap pour fermer.
- * Le gros bouton touille la marmite, la boutique achète des machines. Le serveur décide de tout.
+ * En haut : la marmite (gloubis / capacité, chaleur, niveau) et le gros bouton pour touiller.
+ * En bas, des onglets : Machines, Améliorations, Marché (ventes à la compta), Vidange (prestige).
+ * Le serveur décide de tout ; ici on affiche et on envoie des intentions.
  */
 import type { ClientContext } from "@gloubi/client/context";
 import type { IdleView } from "./game.js";
-import { euros, fmt, GLOUBIS_PAR_EURO, LOTS, prixHT } from "./game.js";
+import { CAPACITY_GROWTH, COURS_MAX, COURS_MIN, COURS_MOYEN, ESSENCE_BONUS, euros, fmt, LEVEL_GROWTH, LOTS, prixHT } from "./game.js";
 
 const isTyping = () => document.activeElement instanceof HTMLInputElement || document.activeElement instanceof HTMLTextAreaElement;
 
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, css: string, text = ""): HTMLElementTagNameMap[K] {
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, css = "", text = ""): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
   e.style.cssText = css;
   e.textContent = text;
   return e;
 }
 
+const BTN =
+  "display:flex;justify-content:space-between;align-items:center;gap:6px;width:100%;padding:6px 8px;border-radius:6px;" +
+  "border:1px solid #6a4a99;background:#3a2160;color:#fff;font:12px sans-serif;cursor:pointer;text-align:left";
+
+/** Une barre de progression : [fond, remplissage]. */
+function bar(color: string): [HTMLDivElement, HTMLDivElement] {
+  const back = el("div", "height:6px;border-radius:3px;background:rgba(255,255,255,.12);overflow:hidden");
+  const fill = el("div", `height:100%;width:0;background:${color};transition:width .3s`);
+  back.appendChild(fill);
+  return [back, fill];
+}
+
 export default function setup(ctx: ClientContext) {
-  // ---------- fenêtre ----------
+  // ---------------------------------------------------------------- fenêtre
   const panel = el(
     "div",
-    "position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:min(360px,90vw);max-height:85vh;overflow:auto;" +
-      "display:none;pointer-events:auto;padding:14px 16px;border-radius:12px;background:rgba(25,12,45,.92);" +
+    "position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:min(400px,92vw);max-height:90vh;overflow:auto;" +
+      "display:none;pointer-events:auto;padding:12px 14px;border-radius:12px;background:rgba(25,12,45,.94);" +
       "border:2px solid #b06cff;color:#fff;font:13px/1.4 sans-serif;box-shadow:0 8px 30px rgba(0,0,0,.5);user-select:none",
   );
   const head = el("div", "display:flex;justify-content:space-between;align-items:center");
   const title = el("b", "font-size:16px", "🫧 Gloubi Idle");
+  const levelTag = el("span", "margin-left:8px;padding:1px 7px;border-radius:9px;background:#b06cff;font-size:12px;font-weight:bold");
+  const titleBox = el("div");
+  titleBox.append(title, levelTag);
   const close = el("button", "background:none;border:none;color:#fff;font-size:18px;cursor:pointer", "✕");
   close.title = "Fermer (Échap ou I)";
-  head.append(title, close);
+  head.append(titleBox, close);
 
-  const count = el("div", "margin-top:8px;font-size:26px;font-weight:bold;text-align:center");
-  const rate = el("div", "text-align:center;opacity:.8");
+  // Marmite : quantité / capacité, production, chaleur, niveau.
+  const count = el("div", "margin-top:6px;font-size:24px;font-weight:bold;text-align:center");
+  const capText = el("div", "text-align:center;font-size:11px;opacity:.75");
+  const [capBar, capFill] = bar("linear-gradient(90deg,#8f5bd6,#e3c2ff)");
+  const rate = el("div", "margin-top:4px;text-align:center;opacity:.85");
+  const heatRow = el("div", "margin-top:6px;display:flex;align-items:center;gap:6px;font-size:11px");
+  const heatLabel = el("span", "width:120px");
+  const [heatBar, heatFill] = bar("linear-gradient(90deg,#4aa3ff,#ffb84a,#ff5a3a)");
+  heatBar.style.flex = "1";
+  heatRow.append(heatLabel, heatBar);
+  const levelRow = el("div", "margin-top:4px;display:flex;align-items:center;gap:6px;font-size:11px");
+  const levelLabel = el("span", "width:120px");
+  const [lvlBar, lvlFill] = bar("#ffd84d");
+  lvlBar.style.flex = "1";
+  levelRow.append(levelLabel, lvlBar);
+
   const stir = el(
     "button",
-    "display:block;margin:10px auto;width:120px;height:120px;border-radius:50%;border:4px solid #e3c2ff;cursor:pointer;" +
-      "background:radial-gradient(circle at 35% 30%,#d79bff,#7a2fd0);font-size:48px;transition:transform .06s",
+    "display:block;margin:10px auto 4px;width:104px;height:104px;border-radius:50%;border:4px solid #e3c2ff;cursor:pointer;" +
+      "background:radial-gradient(circle at 35% 30%,#d79bff,#7a2fd0);font-size:42px;transition:transform .06s",
     "🫧",
   );
-  stir.title = "Touiller la marmite";
-  const pop = el("div", "height:18px;text-align:center;color:#ffd84d;transition:opacity .6s;opacity:0");
-  const shop = el("div", "margin-top:6px;display:flex;flex-direction:column;gap:4px");
+  stir.title = "Touiller la marmite : des gloubis, et la marmite se réchauffe";
+  const clickInfo = el("div", "text-align:center;font-size:11px;opacity:.8");
+  const pop = el("div", "min-height:18px;text-align:center;color:#ffd84d;transition:opacity .6s;opacity:0");
+
+  // Onglets.
+  const tabs = el("div", "margin-top:6px;display:flex;gap:4px");
+  const body = el("div", "margin-top:6px;display:flex;flex-direction:column;gap:4px;min-height:150px");
+  const pages: Record<string, HTMLDivElement> = {};
+  const tabButtons: Record<string, HTMLButtonElement> = {};
+  let currentTab = "machines";
+  const showTab = (key: string) => {
+    currentTab = key;
+    for (const [k, p] of Object.entries(pages)) p.style.display = k === key ? "flex" : "none";
+    for (const [k, b] of Object.entries(tabButtons)) b.style.background = k === key ? "#b06cff" : "#3a2160";
+  };
+  for (const [key, label] of [["machines", "⚙️ Machines"], ["upgrades", "✨ Améliorations"], ["market", "💶 Marché"], ["prestige", "🌀 Vidange"]]) {
+    const b = el("button", "flex:1;padding:5px 2px;border-radius:6px;border:1px solid #6a4a99;color:#fff;font:11px sans-serif;cursor:pointer", label);
+    b.addEventListener("click", () => showTab(key!));
+    tabButtons[key!] = b;
+    tabs.appendChild(b);
+    const page = el("div", "flex-direction:column;gap:4px");
+    pages[key!] = page;
+    body.appendChild(page);
+  }
   const hint = el("div", "margin-top:8px;opacity:.55;font-size:11px;text-align:center", "Marmite commune à tous les joueurs · I pour fermer");
-  // Vendre des gloubis : une vente passe dans le logiciel de compta.
-  const sellTitle = el("div", "margin-top:10px;font-weight:bold", "💶 Vendre à la compta");
-  const sellInfo = el("div", "opacity:.7;font-size:11px", `${fmt(GLOUBIS_PAR_EURO)} gloubis = 1 € HT, + TVA 20 %, encaissé en banque`);
-  const sell = el("div", "margin-top:4px;display:flex;gap:4px");
-  const sellButtons = LOTS.map((lot) => {
-    const b = el(
-      "button",
-      "flex:1;padding:6px 4px;border-radius:6px;border:1px solid #4a8a5a;background:#1f4a2c;color:#fff;font:12px sans-serif;cursor:pointer",
-      `${fmt(lot)} → ${euros(prixHT(lot))}`,
-    );
-    b.title = `Vendre ${fmt(lot)} gloubis : une ligne de vente dans GloubiCompta`;
-    b.addEventListener("click", () => ctx.send("sell", { lot }));
-    sell.appendChild(b);
-    return { lot, b };
-  });
-  panel.append(head, count, rate, stir, pop, shop, sellTitle, sellInfo, sell, hint);
+  panel.append(head, count, capText, capBar, rate, heatRow, levelRow, stir, clickInfo, pop, tabs, body, hint);
   ctx.ui.appendChild(panel);
 
-  // Quand la fenêtre est fermée : le compteur et comment l'ouvrir, à droite sous le standard (le bas est pris par les notes des autres plugins).
+  // ---------- onglet Machines (+ agrandir la marmite)
+  const capBtn = el("button", BTN + ";border-color:#c79a3a;background:#4a3415");
+  const capName = el("span");
+  const capPrice = el("span", "font-weight:bold");
+  capBtn.append(capName, capPrice);
+  capBtn.addEventListener("click", () => ctx.send("capacity", {}));
+  pages.machines!.appendChild(capBtn);
+  const machineRows = new Map<string, { btn: HTMLButtonElement; name: HTMLSpanElement; price: HTMLSpanElement }>();
+
+  // ---------- onglet Améliorations
+  const upgradeRows = new Map<string, { btn: HTMLButtonElement; name: HTMLSpanElement; price: HTMLSpanElement }>();
+  const upgradesEmpty = el("div", "opacity:.6;font-size:12px");
+  pages.upgrades!.appendChild(upgradesEmpty);
+
+  // ---------- onglet Marché
+  const coursText = el("div", "font-weight:bold");
+  const canvas = el("canvas", "width:100%;height:70px;border-radius:6px;background:rgba(0,0,0,.25)");
+  canvas.width = 360;
+  canvas.height = 70;
+  const marketInfo = el("div", "opacity:.7;font-size:11px", "Plus le cours est BAS, plus chaque gloubi rapporte. Vente HT + TVA 20 %, encaissée en banque dans GloubiCompta.");
+  const sellRow = el("div", "display:flex;gap:4px");
+  const sellButtons = LOTS.map((lot) => {
+    const b = el("button", "flex:1;padding:6px 4px;border-radius:6px;border:1px solid #4a8a5a;background:#1f4a2c;color:#fff;font:12px sans-serif;cursor:pointer");
+    b.title = `Vendre ${fmt(lot)} gloubis : une ligne de vente dans GloubiCompta`;
+    b.addEventListener("click", () => ctx.send("sell", { lot }));
+    sellRow.appendChild(b);
+    return { lot, b };
+  });
+  pages.market!.append(coursText, canvas, marketInfo, sellRow);
+
+  // ---------- onglet Vidange
+  const prestigeText = el("div", "font-size:12px");
+  const prestigeGain = el("div", "font-weight:bold;color:#ffd84d");
+  const voteBtn = el("button", BTN + ";justify-content:center;font-size:13px;border-color:#ff7ad9;background:#5a1f4a");
+  const voteInfo = el("div", "font-size:11px;opacity:.75;text-align:center");
+  let myVote = false;
+  voteBtn.addEventListener("click", () => {
+    myVote = !myVote;
+    ctx.send("vote", { yes: myVote });
+  });
+  pages.prestige!.append(prestigeText, prestigeGain, voteBtn, voteInfo);
+  showTab("machines");
+
+  // ---------------------------------------------------------------- badge quand c'est fermé
+  // À droite sous le standard (le bas de l'écran est pris par les notes des autres plugins).
   const badge = el(
     "div",
     "position:absolute;top:52px;right:8px;padding:6px 10px;border-radius:8px;background:rgba(25,12,45,.75);" +
@@ -76,9 +157,8 @@ export default function setup(ctx: ClientContext) {
   badge.append(badgeCount, badgeHint);
   ctx.ui.appendChild(badge);
 
-  // Le clavier reste dans la fenêtre (pas de déplacement en cliquant dedans).
+  // ---------------------------------------------------------------- ouverture
   panel.addEventListener("keydown", (e) => e.stopPropagation());
-
   let open = false;
   const setOpen = (v: boolean) => {
     open = v;
@@ -96,8 +176,8 @@ export default function setup(ctx: ClientContext) {
     }
   });
 
-  // ---------- état ----------
-  let current: IdleView | undefined;
+  // ---------------------------------------------------------------- état reçu
+  let v: IdleView | undefined;
   let receivedAt = 0;
   let extra = 0; // gloubis de nos clics pas encore confirmés par le serveur
   let popUntil = 0;
@@ -105,80 +185,144 @@ export default function setup(ctx: ClientContext) {
   const showPop = (text: string) => {
     pop.textContent = text;
     pop.style.opacity = "1";
-    popUntil = performance.now() + 2500;
+    popUntil = performance.now() + 3000;
   };
 
-  // Une ligne de boutique par machine, créée une fois.
-  const rows = new Map<string, { btn: HTMLButtonElement; name: HTMLSpanElement; price: HTMLSpanElement }>();
-  const rowFor = (key: string) => {
-    let r = rows.get(key);
+  const row = (map: Map<string, { btn: HTMLButtonElement; name: HTMLSpanElement; price: HTMLSpanElement }>, key: string, page: HTMLElement, onClick: (e: MouseEvent) => void) => {
+    let r = map.get(key);
     if (r) return r;
-    const btn = el(
-      "button",
-      "display:flex;justify-content:space-between;align-items:center;width:100%;padding:6px 8px;border-radius:6px;" +
-        "border:1px solid #6a4a99;background:#3a2160;color:#fff;font:13px sans-serif;cursor:pointer;text-align:left",
-    );
-    const name = el("span", "");
-    const price = el("span", "font-weight:bold");
+    const btn = el("button", BTN);
+    const name = el("span");
+    const price = el("span", "font-weight:bold;white-space:nowrap");
     btn.append(name, price);
-    btn.addEventListener("click", (e) => ctx.send("buy", { machine: key, count: e.shiftKey ? 10 : 1 }));
-    btn.title = "Clic : acheter 1 · Maj+clic : acheter 10";
-    shop.appendChild(btn);
+    btn.addEventListener("click", onClick);
+    page.appendChild(btn);
     r = { btn, name, price };
-    rows.set(key, r);
+    map.set(key, r);
     return r;
   };
 
-  const refreshShop = (gloubis: number) => {
-    for (const m of current?.machines ?? []) {
-      const r = rowFor(m.key);
-      r.name.textContent = `${m.label} ×${m.owned}  (+${fmt(m.rate)}/s)`;
-      r.price.textContent = fmt(m.price);
-      const canBuy = gloubis >= m.price;
-      r.btn.style.opacity = canBuy ? "1" : ".45";
-      r.price.style.color = canBuy ? "#8f8" : "#bbb";
+  const drawCours = (hist: number[]) => {
+    const g = canvas.getContext("2d");
+    if (!g) return;
+    const { width: w, height: h } = canvas;
+    g.clearRect(0, 0, w, h);
+    if (hist.length < 2) return;
+    const y = (c: number) => 6 + ((c - COURS_MIN) / (COURS_MAX - COURS_MIN)) * (h - 12); // bas = cours bas = bon
+    g.strokeStyle = "rgba(255,255,255,.15)";
+    g.beginPath();
+    g.moveTo(0, y(COURS_MOYEN));
+    g.lineTo(w, y(COURS_MOYEN));
+    g.stroke();
+    g.strokeStyle = "#7dff9a";
+    g.lineWidth = 2;
+    g.beginPath();
+    hist.forEach((c, i) => {
+      const x = (i / (hist.length - 1)) * w;
+      if (i === 0) g.moveTo(x, y(c));
+      else g.lineTo(x, y(c));
+    });
+    g.stroke();
+  };
+
+  const render = (gloubis: number, heat: number) => {
+    if (!v) return;
+    levelTag.textContent = `niv. ${v.level}`;
+    count.textContent = `${fmt(gloubis)} gloubis`;
+    const full = gloubis >= v.capacity - 0.5;
+    capText.textContent = full ? `⚠️ La marmite déborde ! (${fmt(v.capacity)} max) : agrandis-la` : `capacité ${fmt(v.capacity)}`;
+    capText.style.color = full ? "#ff8a6a" : "";
+    capFill.style.width = `${Math.min(100, (gloubis / v.capacity) * 100)}%`;
+    const heatMult = 0.25 + 0.75 * heat;
+    rate.textContent = `+${fmt(v.baseRate * heatMult)} / s${v.essence ? ` · essence ×${(1 + v.essence * ESSENCE_BONUS).toFixed(2)}` : ""}`;
+    heatLabel.textContent = `${heat > 0.66 ? "🔥 Bouillante" : heat > 0.33 ? "♨️ Tiède" : "🧊 Froide"} (${Math.round(heatMult * 100)} %)`;
+    heatFill.style.width = `${heat * 100}%`;
+    const prev = v.level > 1 ? v.nextLevel / LEVEL_GROWTH : 0;
+    levelLabel.textContent = `Niveau ${v.level + 1} à ${fmt(v.nextLevel)}`;
+    lvlFill.style.width = `${Math.min(100, Math.max(0, ((v.total - prev) / (v.nextLevel - prev)) * 100))}%`;
+    clickInfo.textContent = `+${fmt(v.clickValue * v.frenzy)} par touillage${v.frenzy > 1 ? ` · 🌪️ frénésie ×${v.frenzy}` : ""}`;
+
+    if (currentTab === "machines") {
+      capName.textContent = `🍲 Agrandir la marmite (→ ${fmt(v.capacity * CAPACITY_GROWTH)})`;
+      capPrice.textContent = fmt(v.capacityPrice);
+      capBtn.style.opacity = gloubis >= v.capacityPrice ? "1" : ".45";
+      for (const m of v.machines) {
+        const r = row(machineRows, m.key, pages.machines!, (e) => ctx.send("buy", { machine: m.key, count: e.shiftKey ? 10 : 1 }));
+        r.btn.title = "Clic : acheter 1 · Maj+clic : acheter 10";
+        const locked = v.level < m.level;
+        r.name.textContent = locked ? `🔒 ${m.label} (niveau ${m.level})` : `${m.label} ×${m.owned}  (+${fmt(m.rate)}/s)`;
+        r.price.textContent = locked ? "" : fmt(m.price);
+        r.btn.style.opacity = !locked && gloubis >= m.price ? "1" : ".45";
+        r.btn.style.display = m.level <= v.level + 1 ? "flex" : "none"; // on devine seulement la suivante
+      }
+    } else if (currentTab === "upgrades") {
+      let shown = 0;
+      for (const u of v.upgrades) {
+        const r = row(upgradeRows, u.key, pages.upgrades!, () => ctx.send("upgrade", { key: u.key }));
+        const visible = !u.owned && u.level <= v.level;
+        r.btn.style.display = visible ? "flex" : "none";
+        if (!visible) continue;
+        shown++;
+        r.name.textContent = `${u.label} : ${u.desc}`;
+        r.price.textContent = fmt(u.cost);
+        r.btn.style.opacity = gloubis >= u.cost ? "1" : ".45";
+      }
+      const owned = v.upgrades.filter((u) => u.owned).length;
+      upgradesEmpty.textContent = shown ? `${owned} amélioration(s) déjà achetée(s).` : `Rien de neuf pour l'instant : monte de niveau. (${owned} déjà achetée(s))`;
+    } else if (currentTab === "market") {
+      coursText.textContent = `Cours du gloubi : ${v.cours} gloubis = 1 € HT`;
+      for (const { lot, b } of sellButtons) {
+        b.textContent = `${fmt(lot)} → ${euros(prixHT(lot, v.cours))}`;
+        b.style.opacity = gloubis >= lot ? "1" : ".4";
+      }
+    } else if (currentTab === "prestige") {
+      prestigeText.textContent =
+        `Vider la marmite remet gloubis, machines, améliorations, capacité et niveau à zéro, mais donne de l'essence de gloubi : ` +
+        `+${ESSENCE_BONUS * 100} % de production par point, pour toujours. Il faut que la majorité des joueurs connectés votent. ` +
+        `Essence actuelle : ${v.essence} · vidanges : ${v.vidanges}.`;
+      prestigeGain.textContent = v.essenceGain >= 1 ? `Vider maintenant rapporterait +${v.essenceGain} essence.` : `Pas encore assez : il faut produire 1 M de gloubis depuis la dernière vidange.`;
+      voteBtn.textContent = myVote ? "✅ Je vote pour vider (cliquer pour retirer)" : "🌀 Voter pour la Grande Vidange";
+      voteBtn.style.opacity = v.essenceGain >= 1 ? "1" : ".45";
+      voteInfo.textContent = `${v.votes} vote(s) sur ${v.votesNeeded} nécessaires`;
     }
   };
 
-  ctx.onMessage<IdleView>("state", (v) => {
-    current = v;
+  ctx.onMessage<IdleView>("state", (s) => {
+    const coursChanged = !v || v.coursHist.length !== s.coursHist.length || v.cours !== s.cours;
+    v = s;
     receivedAt = performance.now();
     extra = 0;
+    if (coursChanged) drawCours(s.coursHist);
+    if (s.votes === 0) myVote = false; // après une vidange, les votes repartent de zéro
   });
   ctx.onMessage<{ name: string; gain: number }>("pop", ({ name, gain }) => showPop(`${name} touille : +${fmt(gain)}`));
-  ctx.onMessage<{ name: string; label: string; count: number }>("bought", ({ name, label, count }) =>
-    showPop(`${name} achète ${count} × ${label}`),
-  );
-
-  ctx.onMessage<{ name: string; lot: number; ttc: number }>("sold", ({ name, lot, ttc }) =>
-    showPop(`${name} vend ${fmt(lot)} gloubis : ${euros(ttc)} TTC en compta`),
-  );
+  ctx.onMessage<{ name: string; label: string; count: number }>("bought", ({ name, label, count }) => showPop(`${name} achète ${count} × ${label}`));
+  ctx.onMessage<{ name: string; lot: number; ttc: number }>("sold", ({ name, lot, ttc }) => showPop(`${name} vend ${fmt(lot)} gloubis : ${euros(ttc)} TTC en compta`));
   ctx.onMessage<{ text: string }>("sell-error", ({ text }) => showPop(text));
+  ctx.onMessage<{ text: string }>("news", ({ text }) => showPop(text));
 
   stir.addEventListener("click", () => {
     ctx.send("click", {});
     // Retour immédiat ; le serveur corrige au prochain état.
-    extra += 1 + (current?.rate ?? 0) * 0.05;
+    if (v) extra += v.clickValue * v.frenzy;
     stir.style.transform = "scale(.92)";
     setTimeout(() => (stir.style.transform = ""), 70);
   });
 
-  // ---------- affichage ----------
+  // ---------------------------------------------------------------- chaque image
   ctx.onFrame(() => {
-    if (!current) return;
+    if (!v) return;
     const now = performance.now();
-    // Entre deux états du serveur, on extrapole pour voir le compteur monter.
-    const shown = current.gloubis + extra + (current.rate * (now - receivedAt)) / 1000;
-    badgeCount.textContent = `🫧 ${fmt(shown)} gloubis`;
+    const dt = (now - receivedAt) / 1000;
+    // Entre deux états du serveur, on extrapole pour voir le compteur monter (sans dépasser la capacité).
+    const heat = Math.max(0, v.heat - v.cooling * dt);
+    const shown = Math.min(v.capacity, v.gloubis + extra + v.baseRate * (0.25 + 0.75 * heat) * dt);
+    badgeCount.textContent = `🫧 ${fmt(shown)} gloubis · niv. ${v.level}`;
     badge.style.display = open ? "none" : "block";
     if (popUntil && now > popUntil) {
       pop.style.opacity = "0";
       popUntil = 0;
     }
-    if (!open) return;
-    count.textContent = `${fmt(shown)} gloubis`;
-    rate.textContent = `+${fmt(current.rate)} / seconde`;
-    refreshShop(shown);
-    for (const { lot, b } of sellButtons) b.style.opacity = shown >= lot ? "1" : ".4";
+    if (open) render(shown, heat);
   });
 }

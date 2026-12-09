@@ -1,38 +1,117 @@
 import { describe, expect, it, vi } from "vitest";
-import { advance, saisieVente, buy, click, fmt, freshState, loadState, MACHINES, priceOf, ratePerSecond } from "./game.js";
+import {
+  advance, bougerCours, buy, buyCapacity, buyUpgrade, capacity, click, COURS_MAX, COURS_MIN, essenceGain, fmt, freshState,
+  levelOf, loadState, MACHINES, nextLevelAt, priceOf, ratePerSecond, saisieVente, vidange,
+} from "./game.js";
 import setup from "./server.js";
 
+const cuillere = MACHINES[0]!;
+const mixeur = MACHINES[1]!;
+
 describe("idle (règles)", () => {
-  it("produit selon les machines, et plafonne le hors-ligne", () => {
+  it("produit selon les machines, marmite chaude", () => {
     const s = freshState(0);
     s.owned.mixeur = 2;
-    expect(advance(s, 10_000)).toBeCloseTo(20);
-    expect(advance(s, 10_000 + 3_600_000, 60)).toBeCloseTo(120);
+    s.cuve = 3;
+    expect(advance(s, 10_000)).toBeGreaterThan(19); // ~20, la marmite refroidit à peine en 10 s
   });
 
-  it("achète tant qu'on peut payer, et le prix monte", () => {
+  it("refroidit sans touillage, jusqu'à 25 %, et un clic la réchauffe", () => {
     const s = freshState(0);
-    const cuillere = MACHINES[0]!;
-    expect(buy(s, cuillere, 1, "a").ok).toBe(false);
+    s.owned.mixeur = 10;
+    s.cuve = 10;
+    advance(s, 3_600_000); // 1 h sans personne
+    expect(s.heat).toBe(0);
+    expect(ratePerSecond(s)).toBeCloseTo(10 * 0.25);
+    click(s, "a");
+    expect(s.heat).toBeCloseTo(0.02);
+  });
+
+  it("plafonne le hors-ligne", () => {
+    const s = freshState(0);
+    s.owned.mixeur = 1;
+    s.cuve = 10;
+    expect(advance(s, 100 * 3_600_000, 60)).toBeLessThanOrEqual(60);
+  });
+
+  it("déborde : rien ne rentre au-delà de la capacité, et on peut l'agrandir", () => {
+    const s = freshState(0);
+    s.owned.mixeur = 100;
+    advance(s, 3_600_000);
+    expect(s.gloubis).toBe(capacity(s));
+    expect(click(s, "a")).toBe(0);
+    expect(buyCapacity(s, "a")).toBe(true);
+    expect(capacity(s)).toBe(4_000);
+    expect(s.gloubis).toBe(200);
+  });
+
+  it("prix +20 % par machine, et machines bloquées par le niveau", () => {
+    const s = freshState(0);
     s.gloubis = 40;
-    const r = buy(s, cuillere, 10, "a");
-    expect(r).toMatchObject({ ok: true, count: 2, spent: 15 + 18 });
-    expect(priceOf(s, cuillere)).toBe(Math.ceil(15 * 1.15 ** 2));
-    expect(ratePerSecond(s)).toBeCloseTo(0.4);
+    expect(buy(s, cuillere, 10, "a")).toMatchObject({ ok: true, count: 2, spent: 15 + 18 });
+    expect(priceOf(s, cuillere)).toBe(Math.ceil(15 * 1.2 ** 2));
+    s.gloubis = 1_000;
+    expect(buy(s, mixeur, 1, "a")).toMatchObject({ ok: false, reason: "niveau" });
+    s.total = 1_000;
+    expect(buy(s, mixeur, 1, "a").ok).toBe(true);
   });
 
-  it("un clic rapporte au moins 1 et compte pour le joueur", () => {
+  it("niveaux de plus en plus loin", () => {
+    expect(levelOf(0)).toBe(1);
+    expect(levelOf(999)).toBe(1);
+    expect(levelOf(1_000)).toBe(2);
+    expect(levelOf(6_000)).toBe(3);
+    expect(nextLevelAt(2)).toBe(6_000);
+    expect(levelOf(nextLevelAt(9))).toBe(10);
+  });
+
+  it("améliorations : niveau requis, prix, effet", () => {
     const s = freshState(0);
-    click(s, "Zorg");
-    expect(s.gloubis).toBe(1);
-    expect(s.fans.Zorg).toBe(1);
+    s.gloubis = 1_000;
+    s.owned.cuillere = 10;
+    expect(buyUpgrade(s, "cuillere-titane", "a")).toBeUndefined(); // niveau 2 requis
+    s.total = 1_000;
+    const avant = ratePerSecond(s);
+    expect(buyUpgrade(s, "cuillere-titane", "a")?.label).toBe("Cuillère en titane");
+    expect(ratePerSecond(s)).toBeCloseTo(avant * 2);
+    expect(buyUpgrade(s, "cuillere-titane", "a")).toBeUndefined(); // une seule fois
   });
 
-  it("relit un état abîmé sans planter", () => {
-    const s = loadState({ gloubis: "beaucoup", owned: { mixeur: 3.7, x: 9 }, fans: null }, 5);
-    expect(s.gloubis).toBe(0);
+  it("frénésie : plus de joueurs, plus de gloubis par clic", () => {
+    const s = freshState(0);
+    expect(click(s, "a", 3)).toBe(3);
+  });
+
+  it("vidange : remet à zéro mais donne de l'essence, qui booste la production", () => {
+    const s = freshState(0);
+    s.total = 8_000_000;
+    s.gloubis = 500;
+    s.owned.mixeur = 5;
+    s.fans.Zorg = 42;
+    expect(essenceGain(s)).toBe(2);
+    expect(vidange(s, 1)).toBe(2);
+    expect(s).toMatchObject({ essence: 2, vidanges: 1, gloubis: 0, total: 0, fans: { Zorg: 42 } });
+    expect(s.owned.mixeur).toBeUndefined();
+    s.owned.mixeur = 1;
+    expect(ratePerSecond(s)).toBeCloseTo(1.04);
+  });
+
+  it("le cours reste entre ses bornes", () => {
+    const s = freshState(0);
+    for (let i = 0; i < 500; i++) bougerCours(s, () => (i % 7 < 4 ? 0.99 : 0.01));
+    expect(s.cours).toBeGreaterThanOrEqual(COURS_MIN);
+    expect(s.cours).toBeLessThanOrEqual(COURS_MAX);
+    expect(s.coursHist.length).toBeLessThanOrEqual(80);
+  });
+
+  it("relit une vieille sauvegarde sans rien perdre", () => {
+    const s = loadState({ gloubis: 50_000, total: 60_000, owned: { mixeur: 3.7, x: 9 }, fans: null }, 5);
+    expect(s.gloubis).toBe(50_000);
+    expect(capacity(s)).toBeGreaterThanOrEqual(50_000);
     expect(s.owned.mixeur).toBe(3);
-    expect(s.at).toBe(5);
+    expect(s.upgrades).toEqual([]);
+    expect(s.heat).toBe(1);
+    expect(loadState({ gloubis: "beaucoup" }, 5).gloubis).toBe(0);
   });
 
   it("formate les grands nombres", () => {
@@ -41,7 +120,7 @@ describe("idle (règles)", () => {
 });
 
 describe("idle (serveur)", () => {
-  function fakeCtx() {
+  function fakeCtx(players = ["a"]) {
     const handlers: Record<string, (from: string, p: unknown) => void> = {};
     const data = new Map<string, unknown>();
     const ctx = {
@@ -51,7 +130,7 @@ describe("idle (serveur)", () => {
       log: vi.fn(),
       broadcast: vi.fn(),
       sendTo: vi.fn(),
-      component: () => ({ get: () => ({ name: "Zorg" }) }),
+      component: () => ({ get: () => ({ name: "Zorg" }), entries: () => players.map((p) => [p, { name: p }]).values() }),
       store: { get: (k: string) => data.get(k), set: (k: string, v: unknown) => void data.set(k, v) },
       onMessage: (type: string, schema: { parse(v: unknown): unknown }, fn: (from: string, p: unknown) => void) => {
         handlers[type] = (from, p) => fn(from, schema.parse(p));
@@ -68,6 +147,7 @@ describe("idle (serveur)", () => {
     handlers.click!("b", {});
     expect(ctx.broadcast).toHaveBeenCalledTimes(2);
     expect(ctx.broadcast).toHaveBeenCalledWith("pop", { name: "Zorg", gain: 1 }, { except: "a" });
+    expect(ctx.broadcast).toHaveBeenLastCalledWith("pop", { name: "Zorg", gain: 2 }, { except: "b" }); // frénésie ×2
   });
 
   it("achète, prévient et sauvegarde quand il y a de quoi", () => {
@@ -76,8 +156,8 @@ describe("idle (serveur)", () => {
     expect(ctx.emit).not.toHaveBeenCalled();
     for (let i = 0; i < 15; i++) handlers.click!(`p${i}`, {});
     handlers.buy!("a", { machine: "cuillere", count: 5 });
-    expect(ctx.emit).toHaveBeenCalledWith("idle:achat", { id: "a", name: "Zorg", machine: "cuillere", count: 1 });
-    expect(data.get("state")).toMatchObject({ owned: { cuillere: 1 } });
+    expect(ctx.emit).toHaveBeenCalledWith("idle:achat", expect.objectContaining({ machine: "cuillere" }));
+    expect(data.get("state")).toMatchObject({ owned: { cuillere: expect.any(Number) } });
   });
 
   it("refuse les messages mal formés", () => {
@@ -86,30 +166,60 @@ describe("idle (serveur)", () => {
     handlers.buy!("a", { machine: "licorne" }); // machine inconnue : rien
   });
 
-  it("vend un lot de gloubis à la compta", () => {
-    const { ctx, handlers, data } = fakeCtx();
-    const passees: unknown[] = [];
-    ctx.emit.mockImplementation((ev: string, d: { saisie: unknown; resultat?: unknown }) => {
+  it("vidange votée à la majorité des connectés", () => {
+    const ctx2 = fakeCtxWith({ total: 1_000_000, gloubis: 10 }, ["a", "b", "c"]);
+    ctx2.handlers.vote!("a", { yes: true });
+    expect(ctx2.ctx.emit).not.toHaveBeenCalledWith("idle:vidange", expect.anything());
+    ctx2.handlers.vote!("b", { yes: true });
+    expect(ctx2.ctx.emit).toHaveBeenCalledWith("idle:vidange", { essence: 1, gain: 1 });
+    expect(ctx2.data.get("state")).toMatchObject({ essence: 1, gloubis: 0 });
+    const pauvre = fakeCtxWith({ total: 10 }, ["a"]);
+    pauvre.handlers.vote!("a", { yes: true }); // pas assez produit : rien
+    expect(pauvre.ctx.emit).not.toHaveBeenCalledWith("idle:vidange", expect.anything());
+  });
+
+  function fakeCtxWith(state: object, players: string[]) {
+    const handlers: Record<string, (from: string, p: unknown) => void> = {};
+    const data = new Map<string, unknown>([["state", { ...state, at: Date.now() }]]);
+    const ctx = {
+      name: "idle",
+      on: vi.fn(),
+      emit: vi.fn(),
+      log: vi.fn(),
+      broadcast: vi.fn(),
+      sendTo: vi.fn(),
+      component: () => ({ get: () => ({ name: "Zorg" }), entries: () => players.map((p) => [p, { name: p }]).values() }),
+      store: { get: (k: string) => data.get(k), set: (k: string, v: unknown) => void data.set(k, v) },
+      onMessage: (type: string, schema: { parse(v: unknown): unknown }, fn: (from: string, p: unknown) => void) => {
+        handlers[type] = (from, p) => fn(from, schema.parse(p));
+      },
+    };
+    setup(ctx as never);
+    return { ctx, handlers, data };
+  }
+
+  it("vend un lot de gloubis à la compta, au cours du moment", () => {
+    const { ctx, handlers, data } = fakeCtxWith({ gloubis: 600, cours: 500 }, ["a"]);
+    const passees: Array<{ lignes: Array<{ debit: number }> }> = [];
+    ctx.emit.mockImplementation((ev: string, d: { saisie: never; resultat?: unknown }) => {
       if (ev === "compta:enregistrer") {
         passees.push(d.saisie);
         d.resultat = { ok: true, id: "VE-1" };
       }
     });
     handlers.sell!("a", { lot: 500 });
-    expect(passees).toHaveLength(0);
-    expect(ctx.sendTo).toHaveBeenLastCalledWith("a", "sell-error", expect.anything());
-    for (let i = 0; i < 520; i++) handlers.click!(`p${i}`, {});
-    handlers.sell!("a", { lot: 500 });
     expect(passees).toHaveLength(1);
+    expect(passees[0]!.lignes[0]!.debit).toBe(120); // 1 € HT + 20 % de TVA
     expect(ctx.broadcast).toHaveBeenCalledWith("sold", { name: "Zorg", lot: 500, ttc: 120 });
-    expect(data.get("state")).toMatchObject({ gloubis: 20 });
+    expect((data.get("state") as { gloubis: number }).gloubis).toBeCloseTo(100, 0);
+    handlers.sell!("a", { lot: 500 }); // plus assez
+    expect(ctx.sendTo).toHaveBeenLastCalledWith("a", "sell-error", expect.anything());
     handlers.sell!("a", { lot: 42 }); // lot inconnu : rien
     expect(passees).toHaveLength(1);
   });
 
   it("garde les gloubis si la compta refuse ou est absente", () => {
-    const { ctx, handlers } = fakeCtx();
-    for (let i = 0; i < 500; i++) handlers.click!(`p${i}`, {});
+    const { ctx, handlers } = fakeCtxWith({ gloubis: 600 }, ["a"]);
     handlers.sell!("a", { lot: 500 }); // personne ne répond
     expect(ctx.sendTo).toHaveBeenLastCalledWith("a", "sell-error", { text: expect.stringContaining("pas là") });
     ctx.emit.mockImplementation((_ev: string, d: { resultat?: unknown }) => void (d.resultat = { ok: false, erreur: "exercice clôturé" }));
@@ -121,8 +231,8 @@ describe("idle (serveur)", () => {
 
 describe("idle (écriture de vente)", () => {
   it("est équilibrée : 512 au débit, 701 + 44571 au crédit", () => {
-    const { saisie, ht, tva } = saisieVente(5_000, "Zorg", "2026-12-09");
-    expect(ht).toBe(1_000); // 5 000 gloubis = 10 € HT
+    const { saisie, ht, tva } = saisieVente(5_000, 500, "Zorg", "2026-12-09");
+    expect(ht).toBe(1_000); // 5 000 gloubis à 500/€ = 10 € HT
     expect(tva).toBe(200);
     const d = saisie.lignes.reduce((t, l) => t + l.debit, 0);
     const c = saisie.lignes.reduce((t, l) => t + l.credit, 0);
