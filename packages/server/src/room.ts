@@ -1,9 +1,12 @@
 import { Room, type Client } from "@colyseus/core";
-import type { Schema } from "@colyseus/schema";
+import { Encoder, type Schema } from "@colyseus/schema";
 import { CRASH_REPORT_MESSAGE, CRASHES_MESSAGE, describeError } from "@gloubi/shared";
 import type { Runtime } from "./runtime.js";
 
 export const TICK_RATE = 30;
+
+// Un monde riche (des centaines d'entités) dépasse le tampon par défaut (8 Ko) : on le prévoit large.
+Encoder.BUFFER_SIZE = 512 * 1024;
 
 /**
  * La room unique "world" : un monde permanent. Ne contient AUCUNE règle de jeu :

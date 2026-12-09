@@ -1,18 +1,30 @@
 import type { ServerContext } from "@gloubi/server/context";
 
-const SIZE = 40;
+/** Rayon de la Place, l'île centrale (son dessus est à y = 0). Le plugin archipel bâtit autour. */
+const PLACE_RADIUS = 24;
 
 export default function setup(ctx: ServerContext) {
   ctx.on("world:ready", () => {
     const shapes = ctx.component("shape")!;
     const transforms = ctx.component("transform")!;
     const bodies = ctx.component("body"); // undefined si le plugin physics est absent
+    const d = PLACE_RADIUS * 2;
 
-    // Sol : une boîte plate, son dessus à y = 0.
+    // Sol : un disque d'herbe, son dessus à y = 0.
     const ground = ctx.world.create();
     transforms.add(ground, { y: -0.5 });
-    shapes.add(ground, { kind: "box", sx: SIZE, sy: 1, sz: SIZE, color: "#3d4d3d" });
-    bodies?.add(ground, { shape: "box", sx: SIZE, sy: 1, sz: SIZE, mass: 0 });
+    shapes.add(ground, { kind: "cylinder", sx: d, sy: 1, color: "#5e9a48" });
+    bodies?.add(ground, { shape: "cylinder", sx: d, sy: 1, mass: 0 });
+
+    // Dessous de l'île : terre puis roche, en pointe (décor, pas de corps).
+    const under = (y: number, bottom: number, height: number, top: number, color: string) => {
+      const id = ctx.world.create();
+      transforms.add(id, { y });
+      shapes.add(id, { kind: "cone", sx: bottom, sy: height, sz: top, color });
+    };
+    under(-2.5, d * 0.8, 3, d * 0.99, "#7a5534");
+    under(-8, d * 0.35, 8, d * 0.8, "#6b6259");
+    under(-15, 0, 6, d * 0.35, "#4f4842");
 
     // Une pyramide de caisses à pousser.
     let n = 0;
