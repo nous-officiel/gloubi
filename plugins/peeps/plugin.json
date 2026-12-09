@@ -1,0 +1,6 @@
+{
+  "name": "peeps",
+  "description": "Les joueurs deviennent des Wobbly Peeps : ils roulent sur leur grosse tête (une boule physique), le petit corps suit en pantin désarticulé.",
+  "dependsOn": ["avatars", "movement"],
+  "priority": 5
+}
