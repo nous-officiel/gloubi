@@ -8,7 +8,7 @@
  * Tout est fait de formes simples (pas de modèle à télécharger).
  */
 import {
-  Color3, Color4, DynamicTexture, Mesh, MeshBuilder, ParticleSystem, StandardMaterial, TransformNode, Vector3, type Scene,
+  Color3, Color4, DynamicTexture, GlowLayer, Mesh, MeshBuilder, ParticleSystem, StandardMaterial, TransformNode, Vector3, type Scene,
 } from "@babylonjs/core";
 import type { ClientContext } from "@gloubi/client/context";
 import { fmt, type IdleView } from "./game.js";
@@ -53,6 +53,12 @@ export function createScene3d(ctx: ClientContext): Scene3d {
     const n = new TransformNode(name, scene);
     if (parent) n.parent = parent;
     return n;
+  };
+
+  // Les panneaux (texte blanc, auto-éclairés) ne doivent pas baver dans le halo du plugin ciel.
+  const noGlow = new Set<Mesh>();
+  const applyNoGlow = () => {
+    for (const l of scene.effectLayers) if (l instanceof GlowLayer) for (const m of noGlow) if (!m.isDisposed()) l.addExcludedMesh(m);
   };
 
   // Texture ronde et floue pour les particules (vapeur, fumée).
@@ -309,6 +315,8 @@ export function createScene3d(ctx: ClientContext): Scene3d {
       sign.position.y = key === "trou-noir" ? -1.6 : 3.4;
       sign.billboardMode = Mesh.BILLBOARDMODE_Y;
       sign.metadata = { own: [tex, signMat] };
+      noGlow.add(sign);
+      applyNoGlow();
     }
     return { n, anim };
   };
@@ -348,6 +356,8 @@ export function createScene3d(ctx: ClientContext): Scene3d {
   sign.position.set(MARMITE.x, 8.5, MARMITE.z);
   sign.billboardMode = Mesh.BILLBOARDMODE_Y;
   sign.isPickable = false;
+  noGlow.add(sign);
+  applyNoGlow();
   let signAt = 0;
   const drawSign = (v: IdleView, gloubis: number, heat: number) => {
     const g = signTex.getContext() as unknown as CanvasRenderingContext2D;
@@ -362,7 +372,20 @@ export function createScene3d(ctx: ClientContext): Scene3d {
     g.fillStyle = "#fff";
     g.textAlign = "center";
     g.font = "bold 64px sans-serif";
-    g.fillText(`🫧 Île du Gloubi · niveau ${v.level}`, 512, 92);
+    // Bulle dessinée à la main (l'emoji 🫧 manque dans beaucoup de polices).
+    const titre = `Île du Gloubi · niveau ${v.level}`;
+    const w = g.measureText(titre).width;
+    const bx = 512 - w / 2 - 44, by = 70;
+    const grad = g.createRadialGradient(bx - 8, by - 8, 2, bx, by, 28);
+    grad.addColorStop(0, "#ffffff");
+    grad.addColorStop(0.3, "#e3c2ff");
+    grad.addColorStop(1, "#7a2fd0");
+    g.fillStyle = grad;
+    g.beginPath();
+    g.arc(bx, by, 26, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = "#fff";
+    g.fillText(titre, 512 + 20, 92);
     g.font = "bold 56px sans-serif";
     g.fillStyle = "#e3c2ff";
     g.fillText(`${fmt(gloubis)} / ${fmt(v.capacity)} gloubis`, 512, 178);
@@ -409,6 +432,9 @@ export function createScene3d(ctx: ClientContext): Scene3d {
       // Liquide, débordement, bulles.
       const full = fill >= 0.999;
       liquid.position.y = 0.35 + Math.min(1, fill) * 1.8;
+      // La marmite s'évase (2,5 en bas, 3,3 en haut) : le liquide suit sa largeur pour ne pas dépasser.
+      const width = (2.5 + 0.8 * ((liquid.position.y - 0.2) / 2) - 0.12) / 3.0;
+      liquid.scaling.x = liquid.scaling.z = width;
       for (const d of overflow) {
         d.setEnabled(full);
         if (!full) continue;
@@ -420,7 +446,7 @@ export function createScene3d(ctx: ClientContext): Scene3d {
         b.t += dt * b.speed * (0.3 + heat * 1.5);
         if (b.t >= 1) {
           b.t = 0;
-          const a = Math.random() * Math.PI * 2, r = Math.random() * 1.2;
+          const a = Math.random() * Math.PI * 2, r = Math.random() * 1.2 * width;
           b.mesh.position.set(Math.cos(a) * r, 0, Math.sin(a) * r);
         }
         b.mesh.position.y = liquid.position.y + 0.05;
@@ -495,6 +521,8 @@ export function createScene3d(ctx: ClientContext): Scene3d {
       // Panneau : deux fois par seconde.
       if (time - signAt > 0.5) {
         signAt = time;
+        for (const m of noGlow) if (m.isDisposed()) noGlow.delete(m);
+        applyNoGlow(); // au cas où le halo est créé après nous
         drawSign(view, gloubis, heat);
       }
     },
