@@ -14,6 +14,9 @@ tibias) relié par des articulations. Le corps subit les rotations de la tête e
 - `client.ts` : charge `assets/peep.glb` (une copie par joueur, teintée de sa couleur) et, à chaque
   image, place chaque os d'après la partie du pantin qui le porte.
 
+Le corps du modèle est minuscule sous sa tête : vu de la caméra, le pantin passait inaperçu. Il est
+donc grossi (`BODY_SCALE` dans `rig.ts`, autour du cou), dans la physique comme à l'affichage.
+
 Les membres ne se touchent pas entre eux (couche de collision `LIMB_LAYER`), sinon le pantin se
 repousserait lui-même. Ils touchent le décor, les caisses et les têtes.
 

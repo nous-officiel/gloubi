@@ -1,7 +1,10 @@
 declare module "@gloubi/shared" {
   interface Components {
-    /** Le contrôleur fiscal en visite (entité « racine », le corps). `phase` : arrivee | examen | verdict | depart. */
-    controleur: { phase: string; message: string };
+    /**
+     * Le contrôleur fiscal en visite (son `transform` : le centre du corps, 0,7 au-dessus des pieds).
+     * `phase` : arrivee | examen | verdict | depart. `geste` : ce qu'il fait (voir gestes.ts).
+     */
+    controleur: { phase: string; message: string; geste: string };
   }
   interface GameEvents {
     /** Serveur : fait venir le contrôleur tout de suite (s'il n'est pas déjà là). */

@@ -1,10 +1,11 @@
 /**
  * Côté client : une alerte quand le contrôleur arrive, une bulle de dialogue
  * au-dessus de sa tête, et le procès-verbal (verdict) à la fin de l'examen.
- * Le bonhomme lui-même est dessiné par le plugin render (des `shape`).
+ * Le bonhomme lui-même (modèle 3D animé) est dans modele.ts.
  */
 import { Matrix, Vector3 } from "@babylonjs/core";
 import type { ClientContext } from "@gloubi/client/context";
+import { setupModele } from "./modele.js";
 import type { Verdict } from "./server.js";
 import "./types.js";
 
@@ -39,6 +40,7 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className = "", texte
 };
 
 export default function setup(ctx: ClientContext) {
+  setupModele(ctx);
   const style = el("style");
   style.textContent = CSS;
   const alerte = el("div", "cf-alerte");
@@ -100,7 +102,7 @@ export default function setup(ctx: ClientContext) {
     if (suivi !== id) lisse.set(t.x, t.y, t.z);
     suivi = id;
     const k = 1 - Math.exp((-15 * dtMs) / 1000);
-    Vector3.LerpToRef(lisse, proj.set(t.x, t.y + 1.95, t.z), k, lisse);
+    Vector3.LerpToRef(lisse, proj.set(t.x, t.y + 1.4, t.z), k, lisse);
     const w = ctx.engine.getRenderWidth();
     const h = ctx.engine.getRenderHeight();
     const p = Vector3.Project(lisse, Matrix.IdentityReadOnly, ctx.scene.getTransformMatrix(), ctx.camera.viewport.toGlobal(w, h));

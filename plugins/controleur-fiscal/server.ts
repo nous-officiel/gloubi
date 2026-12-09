@@ -4,14 +4,17 @@
  * compta, épluche les comptes (via l'événement `compta:audit` du plugin compta),
  * colle une amende (passée en comptabilité : 6712 / 447), puis repart.
  * Le toucher pendant sa visite, c'est une tentative de corruption : amende en plus.
+ * Ce qu'il fait à chaque instant (entrer en douce, trotter, jubiler, détaler…) est dans
+ * `controleur.geste` : le client joue l'animation correspondante (gestes.ts).
  */
 import type { GameEvents, ServerContext } from "@gloubi/server/context";
+import { DUREE_SCAN, GESTES, GROSSE_AMENDE, type Geste } from "./gestes.js";
 import "./types.js";
 
 export const ENTREE = { x: -19, z: 7 };
 export const BUREAU = { x: 0, z: 7.2 };
 export const SORTIE = { x: 19, z: 7 };
-export const VITESSE = 2.2; // unités par seconde
+export const VITESSE = GESTES.marche.vitesse; // unités par seconde
 export const PREMIERE_VISITE = 90; // secondes après l'arrivée du premier joueur
 export const ENTRE_VISITES: [number, number] = [240, 420];
 const EXAMEN = 7;
@@ -65,19 +68,11 @@ export interface Verdict {
 const euros = (c: number) => `${new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(c / 100)} €`;
 const aujourdhui = () => new Date().toISOString().slice(0, 10);
 
-/** Pièces du bonhomme, relatives à la racine (le corps), dans son repère (+z = devant). */
-const PIECES = [
-  { dx: 0, dy: 0.98, dz: 0, shape: { kind: "sphere", sx: 0.55, sy: 0.55, sz: 0.55, color: "#e8c39e" } }, // tête
-  { dx: 0, dy: 1.33, dz: 0, shape: { kind: "cylinder", sx: 0.62, sy: 0.22, sz: 0.62, color: "#151515" } }, // chapeau
-  { dx: 0, dy: 0.45, dz: 0.41, shape: { kind: "box", sx: 0.12, sy: 0.45, sz: 0.04, color: "#c0182b" } }, // cravate
-  { dx: 0.55, dy: -0.15, dz: 0, shape: { kind: "box", sx: 0.14, sy: 0.34, sz: 0.48, color: "#5a3a1e" } }, // attaché-case
-];
-const CORPS = { kind: "cylinder", sx: 0.8, sy: 1.4, sz: 0.8, color: "#2b2d3a" };
+/** Hauteur du centre du corps : le client pose les pieds du modèle 0,7 plus bas. */
 const HAUTEUR_CORPS = 0.7;
 
 interface Visite {
   racine: string;
-  pieces: string[];
   x: number;
   z: number;
   angle: number;
@@ -91,7 +86,7 @@ interface Visite {
 }
 
 export default function setup(ctx: ServerContext) {
-  const controleurs = ctx.defineComponent("controleur", { phase: { type: "string", default: "arrivee" }, message: "string" });
+  const controleurs = ctx.defineComponent("controleur", { phase: { type: "string", default: "arrivee" }, message: "string", geste: { type: "string", default: "scan" } });
   const stats = ctx.store.get<{ visites: number; amendes: number }>("stats") ?? { visites: 0, amendes: 0 };
   let visite: Visite | undefined;
   let attente = PREMIERE_VISITE;
@@ -103,11 +98,11 @@ export default function setup(ctx: ServerContext) {
     const t = ctx.component("transform")!;
     const [s, c] = [Math.sin(v.angle / 2), Math.cos(v.angle / 2)];
     Object.assign(t.get(v.racine)!, { x: v.x, y: HAUTEUR_CORPS, z: v.z, qx: 0, qy: s, qz: 0, qw: c });
-    const [sin, cos] = [Math.sin(v.angle), Math.cos(v.angle)];
-    PIECES.forEach((p, i) => {
-      // Rotation autour de y : (dx, dz) → monde.
-      Object.assign(t.get(v.pieces[i]!)!, { x: v.x + p.dx * cos + p.dz * sin, y: HAUTEUR_CORPS + p.dy, z: v.z - p.dx * sin + p.dz * cos, qx: 0, qy: s, qz: 0, qw: c });
-    });
+  };
+
+  const geste = (v: Visite, g: Geste) => {
+    const c = controleurs.get(v.racine);
+    if (c && c.geste !== g) c.geste = g;
   };
 
   const dire = (v: Visite, message: string) => {
@@ -123,17 +118,10 @@ export default function setup(ctx: ServerContext) {
   };
 
   function arriver() {
-    const t = ctx.component("transform")!;
-    const shapes = ctx.component("shape");
-    const creer = (shape: (typeof PIECES)[number]["shape"]) => {
-      const id = ctx.world.create();
-      t.add(id, { x: ENTREE.x, y: HAUTEUR_CORPS, z: ENTREE.z });
-      shapes?.add(id, shape);
-      return id;
-    };
-    const racine = creer(CORPS);
-    const v: Visite = { racine, pieces: PIECES.map((p) => creer(p.shape)), x: ENTREE.x, z: ENTREE.z, angle: Math.PI / 2, phase: "arrivee", t: 0, corrompus: new Map(), bloque: 0, sortie: SORTIE };
-    controleurs.add(racine, { phase: "arrivee", message: ARRIVEE[0]! });
+    const racine = ctx.world.create();
+    ctx.component("transform")!.add(racine, { x: ENTREE.x, y: HAUTEUR_CORPS, z: ENTREE.z });
+    const v: Visite = { racine, x: ENTREE.x, z: ENTREE.z, angle: Math.PI / 2, phase: "arrivee", t: 0, corrompus: new Map(), bloque: 0, sortie: SORTIE };
+    controleurs.add(racine, { phase: "arrivee", message: ARRIVEE[0]!, geste: "scan" });
     placer(v);
     visite = v;
     ctx.log("le contrôleur fiscal arrive");
@@ -141,18 +129,19 @@ export default function setup(ctx: ServerContext) {
 
   function partir() {
     if (!visite) return;
-    for (const id of [visite.racine, ...visite.pieces]) ctx.world.destroy(id);
+    ctx.world.destroy(visite.racine);
     visite = undefined;
     attente = tirerAttente();
   }
 
-  /** Avance vers `cible` ; vrai une fois arrivé. */
-  const marcher = (v: Visite, cible: { x: number; z: number }, dt: number) => {
+  /** Avance vers `cible` à l'allure du geste ; vrai une fois arrivé. */
+  const marcher = (v: Visite, cible: { x: number; z: number }, dt: number, g: Geste) => {
+    geste(v, g);
     const dx = cible.x - v.x;
     const dz = cible.z - v.z;
     const d = Math.hypot(dx, dz);
     if (d < 0.05) return true;
-    const pas = Math.min(d, VITESSE * dt);
+    const pas = Math.min(d, GESTES[g].vitesse * dt);
     v.x += (dx / d) * pas;
     v.z += (dz / d) * pas;
     v.angle = Math.atan2(dx, dz);
@@ -215,6 +204,7 @@ export default function setup(ctx: ServerContext) {
     ctx.store.set("stats", stats);
     ctx.emit("controleur-fiscal:verdict", { total, infractions: lignes.map((l) => l.code) });
     ctx.broadcast("verdict", verdict);
+    geste(v, total >= GROSSE_AMENDE ? "triomphe" : total > 0 ? "joie" : "bredouille");
     const n = lignes.filter((l) => l.amende > 0).length;
     dire(v, total > 0 ? `${n} infraction${n > 1 ? "s" : ""}. ${euros(total)} d'amende. Bonne journée !` : lignes.length > 0 ? "Quelques remarques, mais pas d'amende. Pour cette fois." : PROPRE);
     return verdict;
@@ -240,6 +230,7 @@ export default function setup(ctx: ServerContext) {
         const barrage: GameEvents["controleur-fiscal:barrage"] = { x: v.x, z: v.z };
         ctx.emit("controleur-fiscal:barrage", barrage);
         if (barrage.bloque) {
+          geste(v, "palabre");
           if (v.bloque === 0 || Math.floor(v.bloque / 4) !== Math.floor((v.bloque + dt) / 4)) dire(v, barrage.bloque);
           v.bloque += dt;
           if (v.bloque >= PATIENCE_BARRAGE) {
@@ -250,10 +241,12 @@ export default function setup(ctx: ServerContext) {
           break;
         }
         if (Math.floor(v.t / 3.5) !== Math.floor((v.t - dt) / 3.5)) dire(v, ARRIVEE[Math.floor(v.t / 3.5) % ARRIVEE.length]!);
-        if (marcher(v, BUREAU, dt)) {
+        // Il entre en douce, puis trotte (et reprend en trottant après un barrage).
+        if (marcher(v, BUREAU, dt, v.t < DUREE_SCAN && v.bloque === 0 ? "scan" : "marche")) {
           v.angle = 0; // face aux écrans (qui, eux, regardent vers -z)
           placer(v);
           phase(v, "examen");
+          geste(v, "examen");
           dire(v, EXAMEN_TEXTES[0]!);
         }
         break;
@@ -262,6 +255,8 @@ export default function setup(ctx: ServerContext) {
         contacts(v);
         if (Math.floor(v.t / 1.8) !== Math.floor((v.t - dt) / 1.8)) dire(v, EXAMEN_TEXTES[Math.floor(v.t / 1.8) % EXAMEN_TEXTES.length]!);
         if (v.t >= EXAMEN) {
+          v.angle = Math.PI; // il se retourne vers l'arène pour annoncer la nouvelle
+          placer(v);
           phase(v, "verdict");
           rendreVerdict(v);
         }
@@ -270,7 +265,7 @@ export default function setup(ctx: ServerContext) {
         if (v.t >= VERDICT) phase(v, "depart");
         break;
       case "depart":
-        if (marcher(v, v.sortie, dt)) partir();
+        if (marcher(v, v.sortie, dt, v.sortie === ENTREE ? "fuite" : "marche")) partir();
         break;
     }
   });
