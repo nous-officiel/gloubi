@@ -12,18 +12,25 @@
  *   est pas blessé.
  *
  * Pour blesser ou soigner depuis un autre plugin : `ctx.emit("combat:degats", { id, montant })`.
+ * Un monstre ou un boss : donne-lui `vie` (et un `body` pour qu'on puisse le viser) ; les tirs le
+ * touchent, et à 0 pv `combat:ko` te prévient (rien d'autre : à toi de le faire disparaître).
+ * Objets uniques (voir armes.ts) : explosions, série, ralentissement, onde ; atours (cape).
  */
 import type { ServerContext } from "@gloubi/server/context";
 import { z } from "zod";
 import type {} from "../peeps/types.js";
 import type {} from "../physics/types.js";
 import type {} from "../render/types.js";
-import { ARMES, BOITE, PV_MAX, RAMASSE, SOIN, ZONE_SURE_Y } from "./armes.js";
+import { ARMES, ATOURS, BOITE, PV_MAX, RAMASSE, RARETES, SOIN, ZONE_SURE_Y } from "./armes.js";
 import "./types.js";
 
 /** Chute : au-delà de cette vitesse d'impact (m/s), chaque m/s de plus coûte CHUTE_PV pv. */
 const CHUTE_SEUIL = 17;
 const CHUTE_PV = 5;
+/** Vitesse verticale (m/s) au-delà de laquelle un déplacement est une téléportation. */
+const VITESSE_TELEPORT = 80;
+/** Ce qu'une chute peut gagner de vitesse vers le bas en un pas (m/s) ; au-delà (9 g), on a été téléporté. */
+const ACCELERATION_MAX = 3;
 /** Ce que lâche un mort reste tant de secondes par terre. */
 const RESTE = 120;
 
@@ -34,13 +41,21 @@ const VITRINE: Record<string, { echelle: number; dy: number; couleur: string }> 
   arbalete: { echelle: 0.5, dy: -0.15, couleur: "#ffb347" },
   soin: { echelle: 0.6, dy: -0.25, couleur: "#6dff8a" },
   munitions: { echelle: 0.4, dy: -0.3, couleur: "#ffe66d" },
+  baguette: { echelle: 0.9, dy: -0.1, couleur: RARETES.unique.couleur },
+  violon: { echelle: 1.6, dy: -0.4, couleur: RARETES.unique.couleur },
+};
+/** Les objets uniques sans modèle 3D : une forme. */
+const FORMES: Record<string, { kind: string; sx: number; sy: number; sz: number; color: string }> = {
+  diapason: { kind: "cone", sx: 0.25, sy: 0.9, sz: 0.5, color: "#d9d9e6" },
+  cape: { kind: "cone", sx: 0.9, sy: 1, sz: 0.25, color: "#b3122e" },
 };
 
 type Degats = { id: string; montant: number; par?: string; cause?: string; arme?: string };
 
 export default function setup(ctx: ServerContext) {
-  const vies = ctx.defineComponent("vie", { pv: { type: "int16", default: PV_MAX }, max: { type: "int16", default: PV_MAX } });
-  const sacs = ctx.defineComponent("sac", { arme: "string", armes: "string", munitions: "int16" });
+  // int32 : un boss à beaucoup de joueurs dépasse 32 767 pv. `nom` : celui d'une entité qui n'est pas un joueur (un boss…).
+  const vies = ctx.defineComponent("vie", { pv: { type: "int32", default: PV_MAX }, max: { type: "int32", default: PV_MAX }, nom: "string" });
+  const sacs = ctx.defineComponent("sac", { arme: "string", armes: "string", munitions: "int16", atours: "string" });
   const butins = ctx.defineComponent("butin", { sorte: "string", retour: "float32", attente: "float32" });
   ctx.defineInput("tir", { dx: "float32", dy: "float32", dz: "float32", feu: "boolean" });
 
@@ -49,9 +64,13 @@ export default function setup(ctx: ServerContext) {
   const chute = new Map<string, { y: number; vy: number }>();
   const lache = new Map<string, number>(); // butin lâché par un mort -> heure de disparition
   const enAttente: Degats[] = [];
+  /** Tirs réussis d'affilée sans être blessé (armes à `serie`). */
+  const series = new Map<string, number>();
+  /** Atours à rideau : intouchable jusqu'à, et prochain rideau possible à. */
+  const rideaux = new Map<string, { jusqua: number; prochain: number }>();
 
   const T = () => ctx.component("transform")!;
-  const nom = (id?: string) => (id ? (ctx.component("player")!.get(id)?.name ?? "?") : "");
+  const nom = (id?: string) => (id ? (ctx.component("player")!.get(id)?.name ?? (vies.get(id)?.nom || "?")) : "");
 
   function sure(x: number, y: number, z: number): boolean {
     const q = { x, y, z, sure: y > ZONE_SURE_Y };
@@ -65,6 +84,10 @@ export default function setup(ctx: ServerContext) {
     const owner = ctx.component("peepPart")?.get(id)?.owner;
     return owner && ctx.component("player")!.has(owner) ? owner : undefined;
   }
+  /** Ce qui encaisse un coup sur ce corps : un joueur, ou une entité qui porte `vie` (monstre, boss). */
+  function cible(id: string): string | undefined {
+    return proprietaire(id) ?? (vies.has(id) ? id : undefined);
+  }
   function sonGroupe(id: string): string[] {
     const ids = [id];
     for (const [pid, p] of ctx.component("peepPart")?.entries() ?? []) if (p.owner === id) ids.push(pid);
@@ -73,7 +96,9 @@ export default function setup(ctx: ServerContext) {
 
   function spawn(id: string) {
     const t = T().get(id);
-    if (t) Object.assign(t, { x: (Math.random() - 0.5) * 6, y: 3, z: (Math.random() - 0.5) * 6, qx: 0, qy: 0, qz: 0, qw: 1 });
+    const ou = { id, x: (Math.random() - 0.5) * 6, y: 3, z: (Math.random() - 0.5) * 6 };
+    ctx.emit("combat:reapparition", ou);
+    if (t) Object.assign(t, { x: ou.x, y: ou.y, z: ou.z, qx: 0, qy: 0, qz: 0, qw: 1 });
     chute.delete(id);
   }
 
@@ -90,6 +115,7 @@ export default function setup(ctx: ServerContext) {
     // Le sac tombe par terre, en petit tas.
     if (t && sac) {
       const objets = sac.armes ? sac.armes.split(",") : [];
+      if (sac.atours) objets.push(...sac.atours.split(","));
       if (sac.munitions > 0) objets.push("munitions");
       objets.forEach((sorte, i) => {
         const a = (i / Math.max(1, objets.length)) * Math.PI * 2;
@@ -99,7 +125,9 @@ export default function setup(ctx: ServerContext) {
     ctx.emit("player:died", { id, ...(par ? { by: par } : {}) });
     ctx.broadcast("mort", { qui: nom(id), par: par && par !== id ? nom(par) : "", cause: cause ?? "", arme: arme ? ARMES[arme]?.nom ?? arme : "" });
     ctx.sendTo(id, "toi", { par: par && par !== id ? nom(par) : "", cause: cause ?? "" });
-    sacs.add(id, { arme: "", armes: "", munitions: 0 });
+    sacs.add(id, { arme: "", armes: "", munitions: 0, atours: "" });
+    series.delete(id);
+    rideaux.delete(id);
     const v = vies.get(id);
     if (v) v.pv = v.max;
     spawn(id);
@@ -109,15 +137,39 @@ export default function setup(ctx: ServerContext) {
   // que chaque écouteur est passé.
   ctx.on("combat:degats", (d) => void enAttente.push(d));
 
+  /** Ce que les atours (cape…) laissent passer d'un coup. */
+  function protege(id: string, montant: number): number {
+    const sac = sacs.get(id);
+    if (!sac?.atours || montant <= 0) return montant;
+    const r = rideaux.get(id);
+    if (r && r.jusqua > temps) return 0; // le rideau est tombé : on ne nous voit plus
+    for (const nom of sac.atours.split(",")) {
+      const a = ATOURS[nom];
+      if (!a) continue;
+      montant *= 1 - a.protection;
+      if (a.rideau > 0 && (!r || r.prochain <= temps)) rideaux.set(id, { jusqua: temps + a.rideau, prochain: temps + 5 });
+    }
+    return montant;
+  }
+
   function appliquer(d: Degats) {
     const v = vies.get(d.id);
     const t = T().get(d.id);
     if (!v || !t || !Number.isFinite(d.montant) || d.montant === 0) return;
+    if (v.pv <= 0) return; // déjà à terre (un boss que son plugin n'a pas encore relevé)
     if (d.montant > 0 && sure(t.x, t.y, t.z)) return;
-    v.pv = Math.max(0, Math.min(v.max, Math.round(v.pv - d.montant)));
-    if (d.montant > 0) ctx.sendTo(d.id, "aie", { montant: Math.round(d.montant), cause: d.cause ?? "" });
-    if (d.par && d.par !== d.id && d.montant > 0) ctx.sendTo(d.par, "touche", { montant: Math.round(d.montant), mort: v.pv <= 0 });
-    if (v.pv <= 0) mourir(d.id, d.par, d.cause, d.arme);
+    const joueur = ctx.component("player")!.has(d.id);
+    const montant = joueur ? protege(d.id, d.montant) : d.montant;
+    if (montant === 0) return;
+    v.pv = Math.max(0, Math.min(v.max, Math.round(v.pv - montant)));
+    if (montant > 0 && joueur) {
+      series.delete(d.id);
+      ctx.sendTo(d.id, "aie", { montant: Math.round(montant), cause: d.cause ?? "" });
+    }
+    if (d.par && d.par !== d.id && montant > 0) ctx.sendTo(d.par, "touche", { montant: Math.round(montant), mort: v.pv <= 0 });
+    if (v.pv > 0) return;
+    if (joueur) mourir(d.id, d.par, d.cause, d.arme);
+    else ctx.emit("combat:ko", { id: d.id, ...(d.par ? { par: d.par } : {}), ...(d.cause ? { cause: d.cause } : {}), ...(d.arme ? { arme: d.arme } : {}) });
   }
 
   function tirer(id: string, dx: number, dy: number, dz: number) {
@@ -128,13 +180,14 @@ export default function setup(ctx: ServerContext) {
     const arme = ARMES[nomArme]!;
     if ((prochainTir.get(id) ?? 0) > temps) return;
     if (sure(t.x, t.y, t.z)) return;
-    if (nomArme && sac.munitions <= 0) {
+    if (!arme.sansMunitions && sac.munitions <= 0) {
       prochainTir.set(id, temps + 0.4);
       ctx.sendTo(id, "vide", {});
       return;
     }
     prochainTir.set(id, temps + arme.cadence);
-    if (nomArme) sac.munitions--;
+    if (!arme.sansMunitions) sac.munitions--;
+    if (arme.onde) return onde(id, nomArme);
     // Dispersion : on écarte un peu la visée au hasard.
     const ecart = () => (Math.random() * 2 - 1) * arme.dispersion;
     let vx = dx + ecart();
@@ -149,14 +202,60 @@ export default function setup(ctx: ServerContext) {
     const q: { from: typeof from; to: typeof to; ignore: string[]; hit?: { id: string; x: number; y: number; z: number; nx: number; ny: number; nz: number; distance: number } } = { from, to, ignore: sonGroupe(id) };
     ctx.emit("physics:raycast", q);
     const bout = q.hit ?? to;
-    const victime = q.hit?.id ? proprietaire(q.hit.id) : undefined;
+    const victime = q.hit?.id ? cible(q.hit.id) : undefined;
     ctx.broadcast("tir", { de: id, arme: nomArme, x: from.x, y: from.y, z: from.z, hx: bout.x, hy: bout.y, hz: bout.z, touche: victime ? 1 : q.hit ? 0.5 : 0 });
-    if (victime) {
-      ctx.emit("combat:degats", { id: victime, montant: arme.degats, par: id, cause: "tir", arme: nomArme });
+    // Série : chaque tir réussi d'affilée frappe un peu plus fort (jusqu'au prochain coup reçu).
+    let degats = arme.degats;
+    if (arme.serie) {
+      const n = victime ? (series.get(id) ?? 0) + 1 : 0;
+      series.set(id, n);
+      degats *= 1 + arme.serie * Math.min(12, Math.max(0, n - 1));
+    }
+    if (arme.explosion && q.hit) {
+      exploser(id, nomArme, bout, arme.explosion, degats, victime);
+      if (victime) ctx.emit("combat:degats", { id: victime, montant: degats, par: id, cause: "tir", arme: nomArme });
+    } else if (victime) {
+      ctx.emit("combat:degats", { id: victime, montant: degats, par: id, cause: "tir", arme: nomArme });
     } else if (q.hit?.id) {
       // Un objet qui bouge (caisse, balle) : on le pousse un peu.
       const b = ctx.component("body")?.get(q.hit.id);
       if (b && b.mass > 0) ctx.emit("physics:impulse", { id: q.hit.id, x: vx * arme.degats * 0.02, y: vy * arme.degats * 0.02, z: vz * arme.degats * 0.02 });
+    }
+  }
+
+  /** Tout ce qui a des pv autour du point d'impact (sauf le tireur et la cible directe) encaisse. */
+  function exploser(de: string, arme: string, p: { x: number; y: number; z: number }, rayon: number, degats: number, deja?: string) {
+    ctx.broadcast("explosion", { x: p.x, y: p.y, z: p.z, r: rayon, arme });
+    for (const [vid] of vies.entries()) {
+      if (vid === de || vid === deja) continue;
+      const vt = T().get(vid);
+      if (!vt) continue;
+      const d = Math.hypot(vt.x - p.x, vt.y - p.y, vt.z - p.z);
+      if (d > rayon) continue;
+      ctx.emit("combat:degats", { id: vid, montant: degats * (1 - (0.5 * d) / rayon), par: de, cause: "explosion", arme });
+    }
+  }
+
+  /** Une onde autour du porteur : soigne les joueurs, repousse et blesse le reste. */
+  function onde(de: string, nomArme: string) {
+    const arme = ARMES[nomArme]!;
+    const t = T().get(de)!;
+    const r = arme.onde ?? 0;
+    ctx.broadcast("onde", { de, x: t.x, y: t.y, z: t.z, r, arme: nomArme });
+    for (const [vid] of vies.entries()) {
+      const vt = T().get(vid);
+      if (!vt) continue;
+      const dx = vt.x - t.x;
+      const dz = vt.z - t.z;
+      const d = Math.hypot(dx, vt.y - t.y, dz);
+      if (d > r) continue;
+      if (ctx.component("player")!.has(vid)) {
+        if (arme.soigne) ctx.emit("combat:degats", { id: vid, montant: -arme.soigne, par: de, cause: "soin", arme: nomArme });
+        continue;
+      }
+      ctx.emit("combat:degats", { id: vid, montant: arme.degats, par: de, cause: "onde", arme: nomArme });
+      const n = Math.hypot(dx, dz) || 1;
+      ctx.emit("physics:launch", { id: vid, x: (dx / n) * 9, y: 4, z: (dz / n) * 9 });
     }
   }
 
@@ -176,18 +275,29 @@ export default function setup(ctx: ServerContext) {
       sac.armes = armes.join(",");
       sac.munitions = Math.min(999, sac.munitions + ARMES[sorte]!.chargeur);
       if (sac.arme === "") sac.arme = sorte;
-    } else return false;
+    } else if (ATOURS[sorte]) {
+      const atours = sac.atours ? sac.atours.split(",") : [];
+      if (atours.includes(sorte)) return false;
+      atours.push(sorte);
+      sac.atours = atours.join(",");
+    } else {
+      const q = { id, sorte, pris: false };
+      ctx.emit("combat:ramasse", q);
+      if (!q.pris) return false;
+    }
     ctx.sendTo(id, "ramasse", { sorte });
     return true;
   }
 
   ctx.on("player:join", ({ id }) => {
     vies.add(id, { pv: PV_MAX, max: PV_MAX });
-    sacs.add(id, { arme: "", armes: "", munitions: 0 });
+    sacs.add(id, { arme: "", armes: "", munitions: 0, atours: "" });
   });
   ctx.on("player:leave", ({ id }) => {
     prochainTir.delete(id);
     chute.delete(id);
+    series.delete(id);
+    rideaux.delete(id);
   });
 
   ctx.onMessage("choisir", z.object({ arme: z.string().max(32) }), (from, { arme }) => {
@@ -205,7 +315,11 @@ export default function setup(ctx: ServerContext) {
       // 2. Chutes : la vitesse d'impact, mesurée d'un pas à l'autre.
       const c = chute.get(id);
       const vy = c ? (t.y - c.y) / dt : 0;
-      if (c && Math.abs(vy) < 150) {
+      // Au-delà de VITESSE_TELEPORT, ou si l'on descend d'un coup bien plus vite qu'au pas d'avant,
+      // c'est une téléportation (retour sur la Place, salle de boss, gradins…), pas une chute :
+      // on ne tombe jamais aussi vite ici (~55 m/s depuis l'archipel).
+      const teleporte = c && (Math.abs(vy) >= VITESSE_TELEPORT || vy < c.vy - ACCELERATION_MAX);
+      if (c && !teleporte) {
         if (c.vy < -CHUTE_SEUIL && vy > c.vy + CHUTE_SEUIL * 0.6) {
           enAttente.push({ id, montant: (-c.vy - CHUTE_SEUIL) * CHUTE_PV, cause: "chute" });
         }
@@ -250,6 +364,8 @@ export default function setup(ctx: ServerContext) {
         modeles.add(bid, { nom: b.sorte, echelle: vitrine.echelle, dy: vitrine.dy, tourne: 1.6 });
         formes?.add(bid, { kind: "torus", sx: 0.9, sy: 0.05, sz: 0.9, color: vitrine.couleur, glow: 0.9 });
       }
+      const forme = FORMES[b.sorte];
+      if (forme && formes && !formes.has(bid)) formes.add(bid, { ...forme, glow: 0.6 });
     }
     for (const [bid, fin] of lache) {
       if (fin < temps) {

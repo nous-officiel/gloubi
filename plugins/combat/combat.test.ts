@@ -1,6 +1,6 @@
 // Le plugin combat dans un faux monde : composants en Map, bus d'événements, entrées.
 import { describe, expect, it, vi } from "vitest";
-import { ARMES, BOITE, PV_MAX } from "./armes.js";
+import { ARMES, ATOURS, BOITE, PV_MAX } from "./armes.js";
 import setup from "./server.js";
 
 type Row = Record<string, unknown>;
@@ -153,6 +153,18 @@ describe("combat (serveur)", () => {
     expect(pv).toBeGreaterThan(0);
   });
 
+  it("une téléportation vers le bas n'est pas une chute, même courte", () => {
+    const w = monde();
+    w.joueur("a", 0, -100, 0);
+    w.tick(3);
+    for (const d of [2, 5, 30, 400]) {
+      const t = w.store("transform").get("a")!;
+      t.y = (t.y as number) - d; // des gradins vers la salle, de la salle vers la Place…
+      w.tick(3);
+    }
+    expect(w.store("vie").get("a")!.pv).toBe(PV_MAX);
+  });
+
   it("choisir une arme qu'on n'a pas ne fait rien", () => {
     const w = monde();
     w.joueur("a", 0, -140, 0);
@@ -161,5 +173,104 @@ describe("combat (serveur)", () => {
     expect(w.store("sac").get("a")!.arme).toBe("");
     w.handlers.choisir!("a", { arme: "pistolet" });
     expect(w.store("sac").get("a")!.arme).toBe("pistolet");
+  });
+});
+
+describe("combat : points d'accroche (boss, objets uniques)", () => {
+  const monstre = (w: ReturnType<typeof monde>, id: string, x: number, y: number, z: number, pv: number) => {
+    w.store("transform").add(id, { x, y, z, qx: 0, qy: 0, qz: 0, qw: 1 });
+    w.store("vie").add(id, { pv, max: pv });
+  };
+
+  it("un tir touche une entité qui a des pv ; à 0, combat:ko prévient son plugin", () => {
+    const w = monde();
+    w.joueur("a", 0, -140, 0);
+    monstre(w, "boss", 0, -140, 10, 30);
+    const ko = vi.fn();
+    w.ctx.on("combat:ko", ko);
+    w.store("sac").add("a", { arme: "pistolet", armes: "pistolet", munitions: 5 });
+    w.ctx.on("physics:raycast", (q) => void ((q as { hit?: unknown }).hit = { id: "boss", x: 0, y: -140, z: 9, nx: 0, ny: 0, nz: -1, distance: 9 }));
+    w.inputs.set("a", { dx: 0, dy: 0, dz: 1, feu: true });
+    w.tick(2);
+    expect(w.store("vie").get("boss")!.pv).toBe(30 - ARMES.pistolet!.degats);
+    w.tick(12);
+    expect(ko).toHaveBeenCalledOnce();
+    expect(ko).toHaveBeenCalledWith(expect.objectContaining({ id: "boss", par: "a" }));
+    expect(w.store("transform").get("boss")).toBeDefined(); // rien d'autre : c'est au plugin du boss de décider
+  });
+
+  it("combat:reapparition choisit où revient un mort", () => {
+    const w = monde();
+    w.joueur("a", 50, -140, 50);
+    w.ctx.on("combat:reapparition", (r) => Object.assign(r as object, { x: 1000, y: -95, z: 7 }));
+    w.ctx.emit("combat:degats", { id: "a", montant: 500 });
+    w.tick();
+    expect(w.store("transform").get("a")).toMatchObject({ x: 1000, y: -95, z: 7 });
+  });
+
+  it("la Cape du Rideau protège, puis rend intouchable un instant ; elle tombe à la mort", () => {
+    const w = monde();
+    w.joueur("a", 0, -140, 0);
+    w.store("sac").add("a", { atours: "cape" });
+    w.ctx.emit("combat:degats", { id: "a", montant: 20 });
+    w.tick();
+    expect(w.store("vie").get("a")!.pv).toBe(PV_MAX - Math.round(20 * (1 - ATOURS.cape!.protection)));
+    const pv = w.store("vie").get("a")!.pv;
+    w.ctx.emit("combat:degats", { id: "a", montant: 20 }); // pendant le rideau
+    w.tick();
+    expect(w.store("vie").get("a")!.pv).toBe(pv);
+    w.ctx.emit("combat:degats", { id: "a", montant: 999 });
+    w.tick(60);
+    w.ctx.emit("combat:degats", { id: "a", montant: 999 });
+    w.tick();
+    expect(w.store("sac").get("a")!.atours).toBe("");
+    expect([...w.store("butin").entries()].map(([, b]) => b.sorte)).toContain("cape");
+  });
+
+  it("Baguette du Maestro : explosion autour de l'impact, et la série fait monter les dégâts", () => {
+    const w = monde();
+    w.joueur("a", 0, -140, 0);
+    monstre(w, "boss", 0, -140, 10, 10_000);
+    monstre(w, "voisin", 1, -140, 10, 10_000);
+    w.store("sac").add("a", { arme: "baguette", armes: "baguette", munitions: 10 });
+    w.ctx.on("physics:raycast", (q) => void ((q as { hit?: unknown }).hit = { id: "boss", x: 0, y: -140, z: 9.6, nx: 0, ny: 0, nz: -1, distance: 9.6 }));
+    w.inputs.set("a", { dx: 0, dy: 0, dz: 1, feu: true });
+    w.tick(2);
+    const premier = 10_000 - (w.store("vie").get("boss")!.pv as number);
+    expect(premier).toBe(ARMES.baguette!.degats);
+    expect(w.store("vie").get("voisin")!.pv).toBeLessThan(10_000); // pris dans l'explosion
+    w.tick(30 * 3); // quelques tirs de plus, sans être touché
+    const total = 10_000 - (w.store("vie").get("boss")!.pv as number);
+    const tirs = 10 - (w.store("sac").get("a")!.munitions as number);
+    expect(total).toBeGreaterThan(tirs * ARMES.baguette!.degats); // la série a payé
+  });
+
+  it("Diapason Brisé : l'onde soigne les joueurs proches et repousse le reste, sans munitions", () => {
+    const w = monde();
+    w.joueur("a", 0, -140, 0);
+    w.joueur("b", 2, -140, 0);
+    monstre(w, "boss", 0, -140, 4, 500);
+    w.store("vie").get("b")!.pv = 50;
+    w.store("sac").add("a", { arme: "diapason", armes: "diapason", munitions: 0 });
+    const lance = vi.fn();
+    w.ctx.on("physics:launch", lance);
+    w.inputs.set("a", { dx: 0, dy: 0, dz: 1, feu: true });
+    w.tick(2);
+    expect(w.store("vie").get("b")!.pv).toBe(50 + ARMES.diapason!.soigne!);
+    expect(w.store("vie").get("boss")!.pv).toBe(500 - ARMES.diapason!.degats);
+    expect(lance).toHaveBeenCalledWith(expect.objectContaining({ id: "boss" }));
+  });
+
+  it("un objet inconnu se ramasse si un plugin le prend (combat:ramasse)", () => {
+    const w = monde();
+    w.joueur("a", 0, -140, 0);
+    const miettes = w.ctx.world.create();
+    w.store("transform").add(miettes, { x: 0.5, y: -140, z: 0 });
+    w.store("butin").add(miettes, { sorte: "miettes", retour: 0, attente: 0 });
+    w.tick();
+    expect(w.store("butin").has(miettes)).toBe(true); // personne ne s'en occupe
+    w.ctx.on("combat:ramasse", (q) => void ((q as { pris: boolean }).pris = true));
+    w.tick();
+    expect(w.store("butin").has(miettes)).toBe(false);
   });
 });

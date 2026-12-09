@@ -155,6 +155,18 @@ const y = solMonde(120, -40, g);           // le sol à (120, -40), en y du mond
 - Un sol en relief à toi : `ctx.emit("physics:terrain", { id, x, y, z, size, n, heights })` côté
   serveur **et** client (pour la prédiction), puis dessine-le côté client.
 
+## Un boss
+
+Un plugin qui dépend de `boss` et déclare son espèce : `ctx.emit("boss:espece", { id, espece })`.
+Le socle (`plugins/boss/`) construit son bâtiment sur l'Île Sauvage, gère le pupitre, les salles,
+le multiplicateur selon le nombre de joueurs, les morts dans les gradins et le butin. Toi : le
+faire bouger et attaquer (`tick`), le dessiner (client). Mode d'emploi dans
+`plugins/boss/README.md`, exemple complet dans `plugins/maestro/`.
+
+Un objet que ton boss lâche et que le combat ne connaît pas : pose un `butin` de ta sorte, et
+écoute `combat:ramasse` (mets `pris = true`). Un unique : une ligne dans `plugins/combat/armes.ts`
+avec `rarete: "unique"`.
+
 ## Réagir à ce que fait un autre plugin
 
 Écoute ses événements, lis ou modifie ses composants. Pour changer une règle d'un autre plugin,
