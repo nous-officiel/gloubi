@@ -16,4 +16,12 @@ export default function setup(ctx: ServerContext) {
     dy: "float32",
     tourne: "float32",
   });
+  ctx.defineComponent("lumiere", {
+    couleur: { type: "string", default: "#ffd59a" },
+    portee: { type: "float32", default: 10 },
+    intensite: { type: "float32", default: 1 },
+    dy: "float32",
+    nuit: { type: "boolean", default: true },
+    vacille: "boolean",
+  });
 }

@@ -92,6 +92,20 @@ export default function setup(ctx: ServerContext) {
     return id;
   }
 
+  /** Une lampe : une ampoule qui brille (visible de loin) et une vraie lumière (plugin render). */
+  function lampe(o: { x: number; y: number; z: number; rot: number }, x: number, y: number, z: number, l: { couleur?: string; portee?: number; intensite?: number; vacille?: boolean } = {}) {
+    const couleur = l.couleur ?? "#ffd59a";
+    const id = pose(o, { x, y, z, sx: 0.28, sy: 0.28, sz: 0.28, kind: "sphere", color: couleur, glow: 1, solide: false });
+    ctx.component("lumiere")?.add(id, { couleur, portee: l.portee ?? 9, intensite: l.intensite ?? 1.1, vacille: l.vacille ?? false });
+    return id;
+  }
+
+  /** Un lampadaire (modèle) et sa lumière, en haut. */
+  function lampadaire(o: { x: number; y: number; z: number; rot: number }, x: number, z: number) {
+    const id = objet(o, "lampadaire", 5, x, z);
+    ctx.component("lumiere")?.add(id, { couleur: "#ffe2a0", portee: 15, intensite: 1.3, dy: 4.4 });
+  }
+
   function butin(o: { x: number; y: number; z: number; rot: number }, x: number, z: number, table = COMMUN, y = 0) {
     const butins = ctx.component("butin");
     if (!butins) return;
@@ -191,6 +205,7 @@ export default function setup(ctx: ServerContext) {
     }
     const haut = etages * ETAGE;
     toit(o, w, d, haut, toitC);
+    for (let e = 0; e < etages; e++) lampe(o, w * 0.15, e * ETAGE + ETAGE - 0.35, -0.3);
     // Meubles et butin.
     objet(o, "lit", 0.7, w / 2 - 1, -d / 2 + 1.3, 0, [1.1, 0.7, 2.1], etages > 1 ? ETAGE : 0);
     objet(o, "table", 0.8, w * 0.15, -0.3, 0, [1.5, 0.8, 1.5]);
@@ -217,6 +232,8 @@ export default function setup(ctx: ServerContext) {
     mur(o, -w / 2 + EP / 2, -d / 2, -w / 2 + EP / 2, d / 2, 0, h, rouge, [{ t: d / 2, w: 1.4, bas: 2.5, haut: 3.6 }]);
     mur(o, w / 2 - EP / 2, d / 2, w / 2 - EP / 2, -d / 2, 0, h, rouge, [{ t: d / 2, w: 1.4, bas: 2.5, haut: 3.6 }]);
     toit(o, w, d, h, "#5b4a3f", 0.7);
+    lampe(o, -w / 4, h - 0.4, 0, { portee: 10 });
+    lampe(o, w / 4, h - 0.4, 0, { portee: 10 });
     // Bottes de foin en escalier jusqu'à la mezzanine.
     for (let i = 0; i < 4; i++) {
       pose(o, { x: -w / 2 + 1.2 + i * 1.3, y: 0.45 + i * 0.6, z: -d / 2 + 1.2, sx: 1.3, sy: 0.9 + i * 1.2, sz: 1.6, color: "#d8b75a" });
@@ -260,7 +277,7 @@ export default function setup(ctx: ServerContext) {
     pose(o, { x: 0, y: 0.55, z: 0, sx: 1.7, sy: 1, sz: 1.7, color: "#2c4a66", kind: "cylinder", solide: false });
     for (let i = 0; i < 6; i++) {
       const a = (i / 6) * Math.PI * 2 + 0.3;
-      objet(o, "lampadaire", 5, Math.cos(a) * 9, Math.sin(a) * 9);
+      lampadaire(o, Math.cos(a) * 9, Math.sin(a) * 9);
     }
     objet(o, "chateau-d-eau", 18, 26, -22, 0.4);
     // Sept maisons en cercle, porte vers la place.
@@ -293,11 +310,22 @@ export default function setup(ctx: ServerContext) {
     objet(o, "tonneau", 0.55, 2, 8, 0, [1, 1.1, 1]);
     objet(o, "voiture", 4.8, 4, 14, 0.4, [2, 1.8, 4.4]);
     objet(o, "chateau-d-eau", 14, -20, 10);
+    lampadaire(o, -2, 10);
   }
 
   function camp(l: Lieu) {
     const o = { x: l.x, y: MER + l.sol, z: l.z, rot: l.rot };
     tourDeGuet(l.x, l.z, l.rot);
+    // Un feu de camp.
+    for (let i = 0; i < 4; i++) {
+      pose(o, { x: 6 + Math.cos(i * 0.8) * 0.3, y: 0.15, z: 6 + Math.sin(i * 0.8) * 0.3, sx: 0.22, sy: 1.3, sz: 0.22, rot: i * 0.8, pente: Math.PI / 2, color: "#5a3b22", kind: "cylinder", solide: false });
+    }
+    for (let i = 0; i < 7; i++) {
+      const a = (i / 7) * Math.PI * 2;
+      pose(o, { x: 6 + Math.cos(a) * 0.95, y: 0.15, z: 6 + Math.sin(a) * 0.95, sx: 0.45, sy: 0.3, sz: 0.45, color: "#6f6a60", kind: "sphere", solide: false });
+    }
+    const feu = pose(o, { x: 6, y: 0.55, z: 6, sx: 0.8, sy: 1, sz: 0, color: "#ff8a2a", kind: "cone", glow: 1 });
+    ctx.component("lumiere")?.add(feu, { couleur: "#ff9a3c", portee: 16, intensite: 1.7, dy: 0.4, vacille: true });
     for (let i = 0; i < 4; i++) {
       const a = (i / 4) * Math.PI * 2 + 0.4;
       objet(o, "tente", 6, Math.cos(a) * 10, Math.sin(a) * 10, -a, [2.6, 1.8, 2.6]);
@@ -345,6 +373,8 @@ export default function setup(ctx: ServerContext) {
     mur(e, -w / 2 + EP / 2, -d / 2, -w / 2 + EP / 2, d / 2, 0, h, "#6d7a83");
     mur(e, w / 2 - EP / 2, d / 2, w / 2 - EP / 2, -d / 2, 0, h, "#6d7a83", [{ t: d / 2, w: 3, bas: 2.5, haut: 3.6 }]);
     pose(e, { x: 0, y: h + 0.1, z: 0, sx: w + 0.6, sy: 0.25, sz: d + 0.6, color: "#56616a" });
+    lampe(e, -w / 4, h - 0.4, 0, { couleur: "#e6efff", portee: 12 });
+    lampe(e, w / 4, h - 0.4, 0, { couleur: "#e6efff", portee: 12 });
     objet(e, "conteneurs", 12, -4, -1.5, 0, [5.6, 2.4, 5.6]);
     objet(e, "caisses", 0.8, 4, -2, 0.5, [1.7, 1.6, 1.7]);
     objet(e, "caisses", 0.8, 5.5, 2, 0.1, [1.7, 1.6, 1.7]);
@@ -352,6 +382,7 @@ export default function setup(ctx: ServerContext) {
     butin(e, -4, -1.5, COMMUN, 2.4);
     butin(e, 2, 2.5, COMMUN, 0.2);
     butin(e, 6, -3);
+    for (const dx of [-12, 0, 12]) lampadaire({ ...versMer, y: MER + l.sol }, dx, 18);
     for (let i = 0; i < 5; i++) objet(o, "tonneau", 0.55, -12 + (i % 3) * 1.1, 8 + Math.floor(i / 3) * 1.1, i, [1, 1.1, 1]);
     objet(o, "conteneurs", 12, 14, -4, 0.2, [5.6, 2.4, 5.6]);
     butin(o, 14, -4, MILITAIRE, 2.4);
@@ -366,8 +397,10 @@ export default function setup(ctx: ServerContext) {
       pose(o, { x: 0, y: 1.3 + i * 3.5 + 1.75, z: 0, sx: 5 - i * 0.3, sy: 3.5, sz: 5 - i * 0.3, color: i % 2 ? "#c0392b" : "#f4f1ea", kind: "cylinder" });
     }
     const top = 1.3 + 6 * 3.5;
+    lampe(o, 2.75, 1.3 + 2.4, 0, { portee: 8 });
     pose(o, { x: 0, y: top + 0.2, z: 0, sx: 5, sy: 0.4, sz: 5, color: "#333333", kind: "cylinder" });
-    pose(o, { x: 0, y: top + 1.4, z: 0, sx: 2.4, sy: 2, sz: 2.4, color: "#fff3b0", kind: "cylinder", glow: 1, solide: false });
+    const lanterne = pose(o, { x: 0, y: top + 1.4, z: 0, sx: 2.4, sy: 2, sz: 2.4, color: "#fff3b0", kind: "cylinder", glow: 1, solide: false });
+    ctx.component("lumiere")?.add(lanterne, { couleur: "#fff3b0", portee: 40, intensite: 1.4 });
     pose(o, { x: 0, y: top + 3, z: 0, sx: 3, sy: 1.4, sz: 0, color: "#c0392b", kind: "cone" });
     // La maison du gardien, côté terre, porte vers le phare.
     const c = Math.cos(l.rot);
@@ -393,6 +426,7 @@ export default function setup(ctx: ServerContext) {
     mur(o, -w / 2 + EP / 2, -d / 2, -w / 2 + EP / 2, d / 2, 0, 2.6, bois);
     mur(o, w / 2 - EP / 2, d / 2, w / 2 - EP / 2, -d / 2, 0, 2.6, bois);
     toit(o, w, d, 2.6, "#4f4a3f", 0.5);
+    lampe(o, 0, 2.2, 0, { couleur: "#ffc46b", portee: 7, intensite: 1, vacille: true });
     objet(o, "tonneau", 0.55, w / 2 - 0.8, -d / 2 + 0.8, 0, [1, 1.1, 1]);
     butin(o, -0.6, -0.6, alea() < 0.3 ? MILITAIRE : COMMUN);
   }
@@ -438,8 +472,15 @@ export default function setup(ctx: ServerContext) {
   const dansLeRayon = new Map<string, number>();
 
   ctx.on("tick", ({ dt }) => {
+    const lumieres = ctx.component("lumiere");
     for (const id of ctx.world.query("player", "transform")) {
       const t = T().get(id)!;
+      // Sur l'île, chacun porte une petite lanterne la nuit (elle se voit de loin : on est repéré).
+      const enBas = t.y < -60;
+      if (lumieres && enBas !== lumieres.has(id)) {
+        if (enBas) lumieres.add(id, { couleur: "#ffe2b8", portee: 9, intensite: 0.6, dy: 0.9, nuit: true });
+        else lumieres.remove(id);
+      }
       // Noyade : la tête sous l'eau trop longtemps.
       if (t.y < MER - 0.9) {
         const s = (sousLEau.get(id) ?? 0) + dt;
