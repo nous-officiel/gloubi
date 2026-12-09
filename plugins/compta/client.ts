@@ -61,6 +61,9 @@ export default function setup(ctx: ClientContext) {
   // ---------------------------------------------------------------- application
   const style = document.createElement("style");
   style.textContent = CSS;
+  // Chaque plugin a son calque (position:fixed) empilé dans l'ordre de chargement : la fenêtre
+  // GloubiCompta passe au-dessus des étiquettes et annonces des autres plugins.
+  ctx.ui.style.zIndex = "5";
   ctx.ui.append(style);
 
   const app = creerApp({
