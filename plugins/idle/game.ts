@@ -121,3 +121,41 @@ export function view(s: IdleState): IdleView {
     machines: MACHINES.map((m) => ({ key: m.key, label: m.label, rate: m.rate, owned: s.owned[m.key] ?? 0, price: priceOf(s, m) })),
   };
 }
+
+// ---------------------------------------------------------------- ventes à la compta
+
+/** Lots de gloubis qu'on peut vendre d'un coup. */
+export const LOTS = [500, 5_000, 50_000];
+/** Taux de change : combien de gloubis pour 1 € HT. */
+export const GLOUBIS_PAR_EURO = 500;
+
+/** Prix HT d'un lot, en centimes entiers. */
+export function prixHT(lot: number): number {
+  return Math.round((lot * 100) / GLOUBIS_PAR_EURO);
+}
+export const TAUX_TVA = 0.2;
+
+/** Écriture de vente au comptant : 512 Banque / 701 Ventes de produits finis / 44571 TVA collectée. */
+export function saisieVente(lot: number, vendeur: string, date: string) {
+  const ht = prixHT(lot);
+  const tva = Math.round(ht * TAUX_TVA);
+  return {
+    ht,
+    tva,
+    saisie: {
+      journal: "VE",
+      date,
+      libelle: `Vente de ${lot.toLocaleString("fr-FR")} gloubis (${vendeur})`.slice(0, 120),
+      lignes: [
+        { compte: "512", debit: ht + tva, credit: 0 },
+        { compte: "701", debit: 0, credit: ht },
+        { compte: "44571", debit: 0, credit: tva },
+      ],
+    },
+  };
+}
+
+/** 123456 centimes → « 1 234,56 € ». */
+export function euros(centimes: number): string {
+  return `${(centimes / 100).toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
+}

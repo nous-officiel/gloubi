@@ -4,7 +4,7 @@
  */
 import type { ClientContext } from "@gloubi/client/context";
 import type { IdleView } from "./game.js";
-import { fmt } from "./game.js";
+import { euros, fmt, GLOUBIS_PAR_EURO, LOTS, prixHT } from "./game.js";
 
 const isTyping = () => document.activeElement instanceof HTMLInputElement || document.activeElement instanceof HTMLTextAreaElement;
 
@@ -41,14 +41,39 @@ export default function setup(ctx: ClientContext) {
   const pop = el("div", "height:18px;text-align:center;color:#ffd84d;transition:opacity .6s;opacity:0");
   const shop = el("div", "margin-top:6px;display:flex;flex-direction:column;gap:4px");
   const hint = el("div", "margin-top:8px;opacity:.55;font-size:11px;text-align:center", "Marmite commune à tous les joueurs · I pour fermer");
-  panel.append(head, count, rate, stir, pop, shop, hint);
+  // Vendre des gloubis : une vente passe dans le logiciel de compta.
+  const sellTitle = el("div", "margin-top:10px;font-weight:bold", "💶 Vendre à la compta");
+  const sellInfo = el("div", "opacity:.7;font-size:11px", `${fmt(GLOUBIS_PAR_EURO)} gloubis = 1 € HT, + TVA 20 %, encaissé en banque`);
+  const sell = el("div", "margin-top:4px;display:flex;gap:4px");
+  const sellButtons = LOTS.map((lot) => {
+    const b = el(
+      "button",
+      "flex:1;padding:6px 4px;border-radius:6px;border:1px solid #4a8a5a;background:#1f4a2c;color:#fff;font:12px sans-serif;cursor:pointer",
+      `${fmt(lot)} → ${euros(prixHT(lot))}`,
+    );
+    b.title = `Vendre ${fmt(lot)} gloubis : une ligne de vente dans GloubiCompta`;
+    b.addEventListener("click", () => ctx.send("sell", { lot }));
+    sell.appendChild(b);
+    return { lot, b };
+  });
+  panel.append(head, count, rate, stir, pop, shop, sellTitle, sellInfo, sell, hint);
   ctx.ui.appendChild(panel);
 
-  // Petit rappel discret quand la fenêtre est fermée.
+  // Quand la fenêtre est fermée : le compteur et comment l'ouvrir, à droite sous le standard (le bas est pris par les notes des autres plugins).
   const badge = el(
     "div",
-    "position:absolute;top:8px;right:8px;padding:3px 8px;border-radius:6px;background:rgba(25,12,45,.6);color:#fff;font:12px sans-serif",
+    "position:absolute;top:52px;right:8px;padding:6px 10px;border-radius:8px;background:rgba(25,12,45,.75);" +
+      "border:1px solid #b06cff;color:#fff;font:13px/1.5 sans-serif;text-align:right",
   );
+  const badgeCount = el("div", "font-weight:bold");
+  const badgeHint = el("div", "opacity:.9");
+  const key = el(
+    "kbd",
+    "display:inline-block;padding:0 6px;margin:0 3px;border-radius:4px;border:1px solid #e3c2ff;background:#3a2160;font:bold 12px monospace",
+    "I",
+  );
+  badgeHint.append("Appuie sur", key, "pour ouvrir le clicker");
+  badge.append(badgeCount, badgeHint);
   ctx.ui.appendChild(badge);
 
   // Le clavier reste dans la fenêtre (pas de déplacement en cliquant dedans).
@@ -80,7 +105,7 @@ export default function setup(ctx: ClientContext) {
   const showPop = (text: string) => {
     pop.textContent = text;
     pop.style.opacity = "1";
-    popUntil = performance.now() + 1200;
+    popUntil = performance.now() + 2500;
   };
 
   // Une ligne de boutique par machine, créée une fois.
@@ -125,6 +150,11 @@ export default function setup(ctx: ClientContext) {
     showPop(`${name} achète ${count} × ${label}`),
   );
 
+  ctx.onMessage<{ name: string; lot: number; ttc: number }>("sold", ({ name, lot, ttc }) =>
+    showPop(`${name} vend ${fmt(lot)} gloubis : ${euros(ttc)} TTC en compta`),
+  );
+  ctx.onMessage<{ text: string }>("sell-error", ({ text }) => showPop(text));
+
   stir.addEventListener("click", () => {
     ctx.send("click", {});
     // Retour immédiat ; le serveur corrige au prochain état.
@@ -139,7 +169,7 @@ export default function setup(ctx: ClientContext) {
     const now = performance.now();
     // Entre deux états du serveur, on extrapole pour voir le compteur monter.
     const shown = current.gloubis + extra + (current.rate * (now - receivedAt)) / 1000;
-    badge.textContent = `🫧 ${fmt(shown)} · I`;
+    badgeCount.textContent = `🫧 ${fmt(shown)} gloubis`;
     badge.style.display = open ? "none" : "block";
     if (popUntil && now > popUntil) {
       pop.style.opacity = "0";
@@ -149,5 +179,6 @@ export default function setup(ctx: ClientContext) {
     count.textContent = `${fmt(shown)} gloubis`;
     rate.textContent = `+${fmt(current.rate)} / seconde`;
     refreshShop(shown);
+    for (const { lot, b } of sellButtons) b.style.opacity = shown >= lot ? "1" : ".4";
   });
 }
