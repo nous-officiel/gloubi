@@ -67,6 +67,25 @@ declare module "@gloubi/shared" {
      * horizontale, un joueur vole sans contrôle jusqu'à ce qu'il retouche le sol.
      */
     "physics:launch": { id: string; x: number; y: number; z: number };
+    /**
+     * Un sol en relief, immobile (serveur ET client, pour la prédiction : émets-le des deux
+     * côtés avec les mêmes hauteurs). Grille de n × n hauteurs, centrée sur (x, z), de côté
+     * `size` m ; `heights[iz * n + ix]` est la hauteur (ajoutée à y) au point
+     * (x - size/2 + ix·size/(n-1), z - size/2 + iz·size/(n-1)). Même `id` : remplace le précédent.
+     */
+    "physics:terrain": { id: string; x: number; y: number; z: number; size: number; n: number; heights: Float32Array };
+    /**
+     * Lancer de rayon, rempli par le plugin physics pendant l'appel à emit : après
+     * `ctx.emit("physics:raycast", q)`, `q.hit` dit ce qui a été touché en premier (rien :
+     * undefined). `hit.id` : l'entité touchée ("" pour un terrain). `ignore` : entités à traverser.
+     * Côté client, ne voit que ce qui est simulé localement (le décor, et ce qui bouge autour).
+     */
+    "physics:raycast": {
+      from: { x: number; y: number; z: number };
+      to: { x: number; y: number; z: number };
+      ignore?: string[];
+      hit?: { id: string; x: number; y: number; z: number; nx: number; ny: number; nz: number; distance: number };
+    };
   }
 }
 export {};

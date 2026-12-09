@@ -50,7 +50,7 @@ Le cœur (`packages/`) ne contient aucune règle de jeu. Tout ce qui se voit et 
 | une recette (« je veux… ») | `docs/recettes.md` |
 | un modèle 3D, une texture, un son | `pnpm asset cherche <mots>` (voir `docs/recettes.md`) |
 | l'API, les composants et événements existants | `docs/plugins.md`, puis `packages/*/src/context.ts` |
-| un exemple de chaque chose | `plugins/example-hello/` (messages, stockage), `plugins/chat/` (interface, test), `plugins/arena/` (objets), `plugins/archipel/` (le monde, mécaniques), `plugins/ciel/` (ambiance, client seul), `plugins/physics/` (simulation), `plugins/render/` (affichage) |
+| un exemple de chaque chose | `plugins/example-hello/` (messages, stockage), `plugins/chat/` (interface, test), `plugins/arena/` (objets), `plugins/archipel/` (le monde, mécaniques), `plugins/ile-sauvage/` (terrain, bâtiments), `plugins/combat/` (vie, armes), `plugins/ciel/` (ambiance, client seul), `plugins/physics/` (simulation), `plugins/render/` (affichage) |
 | les commandes | `package.json` (`dev`, `check`, `smoke`, `smoke:client`, `new-plugin`, `asset`) |
 | le déploiement | `deploy/README.md` |
 

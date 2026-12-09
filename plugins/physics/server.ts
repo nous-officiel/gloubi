@@ -13,6 +13,8 @@
  * lancer horizontal, une entité pilotée vole librement jusqu'à retoucher le sol.
  * Pour la faire bouger soi-même (plateforme) : `kinematic: true`, puis modifier
  * son transform à chaque tick ; elle pousse et porte ce qu'elle touche.
+ * Un sol en relief : ctx.emit("physics:terrain", …). Un lancer de rayon (tir, ligne de vue) :
+ * ctx.emit("physics:raycast", q), puis lire q.hit. `move.fall` > 0 freine la chute (parachute).
  */
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
@@ -31,7 +33,7 @@ import {
 } from "@babylonjs/core";
 import HavokPhysics from "@babylonjs/havok";
 import type { ServerContext } from "@gloubi/server/context";
-import { bodyKey, type Flight, fly, hasRest, isKinematic, jointKey, makeJoint, makeShape, pilot, restOf, SUB_STEPS } from "./sim.js";
+import { bodyKey, brake, type Flight, fly, hasRest, isKinematic, jointKey, makeJoint, makeShape, makeTerrainShape, pilot, raycast, restOf, SUB_STEPS } from "./sim.js";
 import "./types.js";
 
 const EPSILON = 1e-3;
@@ -160,6 +162,29 @@ export default async function setup(ctx: ServerContext) {
     if (s && s.body.getMotionType() === PhysicsMotionType.DYNAMIC) s.launch = new Vector3(x, y, z);
   });
 
+  // Terrains : des corps immobiles sans entité (rien à synchroniser, chaque côté a ses hauteurs).
+  const terrains = new Map<string, { node: TransformNode; body: PhysicsBody }>();
+  ctx.on("physics:terrain", (t) => {
+    const old = terrains.get(t.id);
+    if (old) {
+      old.body.shape?.dispose();
+      old.body.dispose();
+      old.node.dispose();
+    }
+    const node = new TransformNode(`terrain-${t.id}`, scene);
+    node.position.set(t.x, t.y, t.z);
+    const body = new PhysicsBody(node, PhysicsMotionType.STATIC, false, scene);
+    body.shape = makeTerrainShape(t, scene);
+    terrains.set(t.id, { node, body });
+  });
+
+  ctx.on("physics:raycast", (q) => {
+    raycast(physics as never, (body) => {
+      for (const [id, s] of sims) if (s.body === body) return id;
+      return "";
+    }, q);
+  });
+
   ctx.on("tick", ({ dt }) => {
     const transforms = ctx.component("transform")!;
     const moves = ctx.component("move");
@@ -218,6 +243,16 @@ export default async function setup(ctx: ServerContext) {
       if (m && s.body.getMotionType() === PhysicsMotionType.DYNAMIC) {
         pilot(s.body, m, m.jump, s, dt, vel);
         m.jump = false;
+        // Parachute : ce qui est attaché descend aussi doucement (sinon le pantin tire vers le bas).
+        if (m.fall > 0) {
+          for (const other of connected(id)) {
+            const o = sims.get(other);
+            if (other === id || !o || o.body.getMotionType() !== PhysicsMotionType.DYNAMIC) continue;
+            o.body.getLinearVelocityToRef(vel);
+            brake(vel, m.fall, dt);
+            o.body.setLinearVelocity(vel);
+          }
+        }
       }
     }
 

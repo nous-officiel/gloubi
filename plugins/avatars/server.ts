@@ -1,7 +1,7 @@
 import type { ServerContext } from "@gloubi/server/context";
 
 const SPAWN_HEIGHT = 3;
-const FALL_LIMIT = -20;
+const FALL_LIMIT = -300; // sous la mer de l'Île Sauvage (plugin ile-sauvage, y = -150)
 
 /** Couleur stable dérivée de l'id du joueur. */
 export function colorFor(id: string): string {

@@ -1,0 +1,6 @@
+{
+  "name": "parachute",
+  "description": "Un parachute pour les longues chutes : Espace en tombant pour l'ouvrir (il s'ouvre tout seul près du sol après une grande chute), on plane doucement et on se dirige. Espace à nouveau pour couper les sangles.",
+  "dependsOn": ["movement"],
+  "priority": 7
+}

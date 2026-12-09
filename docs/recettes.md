@@ -96,6 +96,21 @@ animé : garde seulement tes animations avec `--anims Idle,Walking_A` (sinon plu
 Ton propre modèle (Blender, Meshy…) : `pnpm asset optimise mon-modele.glb` réduit textures et
 données inutiles. Chaque joueur télécharge ces fichiers : vise moins de 1,5 Mo chacun.
 
+Pour poser le modèle dans le monde sans écrire de code d'affichage, le composant `modele`
+(plugin render) : le client annonce le fichier, le serveur pose des entités.
+
+```ts
+// client.ts
+import url from "./assets/barrel-large.glb?url";
+ctx.emit("render:modele", { nom: "tonneau", url });
+
+// server.ts : à "world:ready" ; dy décale le modèle (utile si la boîte de collision est centrée)
+const id = ctx.world.create();
+ctx.component("transform")!.add(id, { x: 3, y: 0.55, z: 2 });
+ctx.component("modele")?.add(id, { nom: "tonneau", echelle: 0.55, dy: -0.55 });
+ctx.component("body")?.add(id, { shape: "box", sx: 1, sy: 1.1, sz: 1, mass: 0 });
+```
+
 Un son se joue avec le plugin `son`, sans fichier : `ctx.emit("son:jouer", { son: "choc", sur: id })`
 (sons prêts, ou tes paramètres [ZzFX](https://killedbyapixel.github.io/ZzFX/)), ou avec un
 fichier pris par `pnpm asset` (`son: url`). Le serveur veut un son : il envoie un message à son
@@ -120,6 +135,25 @@ ctx.on("player:join", ({ id }) => score.add(id));
 const el = ctx.ui.appendChild(document.createElement("div"));
 ctx.onFrame(() => { el.textContent = `${ctx.component("score").get(ctx.selfId)?.points ?? 0} pts`; });
 ```
+
+## Sur l'Île Sauvage : un lieu, une arme, un danger
+
+L'île est 150 m sous l'archipel (plugin `ile-sauvage`) ; on y tombe en parachute, on s'y bat
+(plugin `combat`). Son relief se calcule partout pareil, sans réseau :
+
+```ts
+import { grille, LIEUX, solMonde } from "../ile-sauvage/terrain.js";
+const g = grille();                        // une fois (≈ 0,5 s)
+const y = solMonde(120, -40, g);           // le sol à (120, -40), en y du monde
+```
+
+- Un objet à ramasser : une entité avec `transform` + `butin { sorte, retour }` (`sorte` : une
+  arme de `plugins/combat/armes.ts`, `"soin"` ou `"munitions"`). Une nouvelle arme : une ligne
+  dans `armes.ts` et un modèle `assets/<nom>.glb` dans `plugins/combat/`.
+- Blesser ou soigner : `ctx.emit("combat:degats", { id, montant, cause: "lave" })` (négatif = soin).
+- Un abri sûr : écoute `combat:zone` et mets `sure = true` là où tu veux.
+- Un sol en relief à toi : `ctx.emit("physics:terrain", { id, x, y, z, size, n, heights })` côté
+  serveur **et** client (pour la prédiction), puis dessine-le côté client.
 
 ## Réagir à ce que fait un autre plugin
 

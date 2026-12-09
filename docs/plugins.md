@@ -36,7 +36,12 @@ vers tous les clients). Un joueur est une entité dont l'id est son id de sessio
 | `shape` | plugin `render` | `kind` (`box`/`sphere`/`ellipsoid`/`cylinder`/`cone`/`torus`, tailles détaillées dans `plugins/render/types.ts`), `sx sy sz`, `color` (`#rrggbb`), `glow` (0 à 1 : brille, même la nuit) |
 | `body` | plugin `physics` | `shape` (`box`/`sphere`/`capsule`/`cylinder`), `sx sy sz`, `mass` (0 = fixe), `friction`, `restitution`, `lockRotation`, `layers` `collidesWith` (masques de collision), `kinematic` (fixe que tu déplaces toi-même à chaque tick : plateforme, bras tournant) |
 | `joint` | plugin `physics` | `to` (entité à laquelle s'attacher), `px py pz` / `tx ty tz` (pivot dans chaque repère local), `swing` `twist` (angles max, 0 = libre), `rx ry rz rw` (pose de repos ; laissée à 0, le serveur la fixe à la création) |
-| `move` | plugin `movement` | `x z` (direction, longueur ≤ 1), `speed`, `jump`, `jumpSpeed` |
+| `move` | plugin `movement` | `x z` (direction, longueur ≤ 1), `speed`, `jump`, `jumpSpeed`, `fall` (vitesse de chute max, pour planer ; 0 = chute libre) |
+| `modele` | plugin `render` | `nom` (annoncé côté client par `render:modele`), `echelle`, `dy` (décalage vertical), `tourne` (rad/s) : un modèle 3D .glb à la place d'une forme |
+| `parachute` | plugin `parachute` | `ouvert` |
+| `vie` | plugin `combat` | `pv`, `max` |
+| `sac` | plugin `combat` | `arme` (en main, `""` = poings), `armes` (séparées par des virgules), `munitions` |
+| `butin` | plugin `combat` | `sorte` (une arme, `soin`, `munitions`), `retour` (s avant de réapparaître ; 0 = jamais), `attente` : un objet à ramasser en passant dessus |
 | `motion` | plugin `physics` | vitesses (`vx vy vz`, `wx wy wz`) et vol (`fly fvx fvz`) des corps des joueurs : ce qu'il faut au client pour les prédire |
 
 Une entité avec `transform` + `shape` est affichée. Avec `transform` + `body`, elle est simulée.
@@ -111,6 +116,11 @@ des autres plugins (« ce joueur va prendre 10 dégâts, quelqu'un veut changer 
 | `physics:impulse` | `{ id, x, y, z }` | à émettre pour pousser une entité qui a un `body` |
 | `physics:launch` | `{ id, x, y, z }` | à émettre pour imposer une vitesse (tremplin, rebond) ; un joueur lancé à l'horizontale vole sans contrôle jusqu'au sol |
 | `archipel:exploit` | `{ id, name, lieu }` | un joueur a atteint le sommet de la Tour ou l'Île Céleste |
+| `physics:terrain` | `{ id, x, y, z, size, n, heights }` | à émettre (serveur **et** client) pour un sol en relief : `heights[iz * n + ix]`, grille de `size` m centrée en (x, z) |
+| `physics:raycast` | `{ from, to, ignore?, hit? }` | à émettre : remplit `hit` (`id`, point, normale, distance ; `id` = `""` pour un terrain) ; marche aussi côté client |
+| `combat:degats` | `{ id, montant, par?, cause?, arme? }` | à émettre pour blesser (> 0) ou soigner (< 0) ; les écouteurs peuvent changer `montant` |
+| `combat:zone` | `{ x, y, z, sure }` | demandé avant chaque tir et dégât ; `sure = true` les interdit (par défaut : l'archipel, y > -40) |
+| `parachute:change` | `{ id, ouvert }` | une voile s'ouvre ou se replie |
 
 Déclare les tiens dans `types.ts`, préfixés par ton nom de plugin :
 
@@ -125,6 +135,8 @@ Côté client, le bus existe aussi (entre plugins client) mais le cœur n'y éme
 | Événement (client) | Données | Quand |
 |---|---|---|
 | `son:jouer` | `{ son, sur?, volume?, hauteur? }` | à émettre pour jouer un son : un nom (`saut`, `pop`, `piece`, `choc`, `explosion`, `laser`, `bonus`), des paramètres ZzFX ou l'URL d'un fichier ; `sur` = l'entité d'où il vient (plugin `son`) |
+| `render:modele` | `{ nom, url }` | à émettre pour associer un nom de modèle (composant `modele`) à son fichier (`import url from "./assets/x.glb?url"`) |
+| `physics:terrain`, `physics:raycast` | (comme côté serveur) | un sol en relief pour la prédiction ; un rayon dans la simulation locale |
 
 ## Messages (entre le client.ts et le server.ts d'un même plugin)
 

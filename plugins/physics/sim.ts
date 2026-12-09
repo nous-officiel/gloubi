@@ -1,7 +1,7 @@
 /**
  * Ce que le serveur (simulation qui fait foi) et le client (prédiction du joueur
- * local) font À L'IDENTIQUE : formes, articulations, pilotage par `move`, vol après
- * un lancer. Une différence ici = des corrections visibles chez le joueur.
+ * local) font À L'IDENTIQUE : formes, terrains, articulations, pilotage par `move`, vol
+ * après un lancer, chute freinée. Une différence ici = des corrections visibles chez le joueur.
  */
 import {
   Physics6DoFConstraint,
@@ -9,16 +9,18 @@ import {
   PhysicsShapeBox,
   PhysicsShapeCapsule,
   PhysicsShapeCylinder,
+  PhysicsShapeHeightField,
   PhysicsShapeSphere,
   type Physics6DoFLimit,
   type PhysicsBody,
+  type PhysicsEngine,
   type PhysicsShape,
   Quaternion,
   type Scene,
   type TransformNode,
   Vector3,
 } from "@babylonjs/core";
-import type { Components } from "@gloubi/shared";
+import type { Components, GameEvents } from "@gloubi/shared";
 import "./types.js";
 
 /** Sous-pas Havok par pas de jeu (le jeu tourne à 30 pas/s, la physique à 60). */
@@ -114,6 +116,53 @@ export function fly(f: Flight, v: { x: number; z: number }): void {
   f.flyVel = { x: v.x, z: v.z };
 }
 
+/** Un terrain (événement `physics:terrain`), tel que le décrivent les plugins. */
+export type Terrain = GameEvents["physics:terrain"];
+
+/**
+ * Forme Havok d'un terrain. Havok range ses hauteurs par lignes de z décroissant :
+ * on retourne les lignes de `heights` (rangées par z croissant, plus naturel).
+ */
+export function makeTerrainShape(t: Terrain, scene: Scene): PhysicsShape {
+  const { n, size, heights } = t;
+  if (!(n >= 2) || heights.length !== n * n) throw new Error(`terrain ${t.id} : il faut n × n hauteurs (n = ${n})`);
+  const data = new Float32Array(n * n);
+  for (let iz = 0; iz < n; iz++) data.set(heights.subarray(iz * n, iz * n + n), (n - 1 - iz) * n);
+  return new PhysicsShapeHeightField(size, size, n, n, data, scene);
+}
+
+/**
+ * Répond à un `physics:raycast` : premier corps touché entre `from` et `to`, en traversant
+ * ceux de `ignore`. `idOf` donne l'entité d'un corps ("" pour un terrain).
+ */
+export function raycast(physics: PhysicsEngine, idOf: (body: PhysicsBody) => string | undefined, q: GameEvents["physics:raycast"]): void {
+  q.hit = undefined;
+  const from = new Vector3(q.from.x, q.from.y, q.from.z);
+  const to = new Vector3(q.to.x, q.to.y, q.to.z);
+  const dir = to.subtract(from);
+  const total = dir.length();
+  if (!(total > 1e-6) || !Number.isFinite(total)) return;
+  dir.scaleInPlace(1 / total);
+  for (let i = 0; i < 8; i++) {
+    const r = physics.raycast(from, to);
+    if (!r.hasHit || !r.body) return;
+    const id = idOf(r.body) ?? "";
+    if (id && q.ignore?.includes(id)) {
+      from.copyFrom(r.hitPoint).addInPlace(dir.scale(0.05)); // on traverse, et on continue
+      continue;
+    }
+    const p = r.hitPoint;
+    const n = r.hitNormal;
+    q.hit = { id, x: p.x, y: p.y, z: p.z, nx: n.x, ny: n.y, nz: n.z, distance: Vector3.Distance(new Vector3(q.from.x, q.from.y, q.from.z), p) };
+    return;
+  }
+}
+
+/** Chute freinée (parachute, `move.fall` > 0) : la descente tend vers `fall` m/s en un tiers de seconde. */
+export function brake(vel: Vector3, fall: number, dt: number): void {
+  if (fall > 0 && vel.y < -fall) vel.y += (-fall - vel.y) * Math.min(1, dt * 3);
+}
+
 /**
  * Pilotage d'un corps dynamique par une intention de déplacement (`move`) :
  * vitesse horizontale imposée, saut si au sol ; en vol, la trajectoire du lancer
@@ -121,7 +170,7 @@ export function fly(f: Flight, v: { x: number; z: number }): void {
  */
 export function pilot(
   body: PhysicsBody,
-  m: { x: number; z: number; speed: number; jumpSpeed: number },
+  m: { x: number; z: number; speed: number; jumpSpeed: number; fall?: number },
   jump: boolean,
   f: Flight,
   dt: number,
@@ -135,6 +184,7 @@ export function pilot(
     if (f.flying < MIN_FLIGHT || !grounded) {
       vel.x = f.flyVel!.x;
       vel.z = f.flyVel!.z;
+      brake(vel, m.fall ?? 0, dt);
       body.setLinearVelocity(vel);
       return;
     }
@@ -143,5 +193,6 @@ export function pilot(
   vel.x = m.x * m.speed;
   vel.z = m.z * m.speed;
   if (jump && grounded) vel.y = m.jumpSpeed;
+  brake(vel, m.fall ?? 0, dt);
   body.setLinearVelocity(vel);
 }

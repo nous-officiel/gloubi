@@ -23,8 +23,8 @@ import {
 } from "@babylonjs/core";
 import HavokPhysics from "@babylonjs/havok";
 import havokWasm from "@babylonjs/havok/lib/esm/HavokPhysics.wasm?url";
-import type { ClientContext, Predictor } from "@gloubi/client/context";
-import { bodyKey, type Flight, isKinematic, jointKey, makeJoint, makeShape, pilot, SUB_STEPS } from "./sim.js";
+import type { ClientContext, GameEvents, Predictor } from "@gloubi/client/context";
+import { bodyKey, brake, type Flight, isKinematic, jointKey, makeJoint, makeShape, makeTerrainShape, pilot, raycast, SUB_STEPS, type Terrain } from "./sim.js";
 import "./types.js";
 
 /** Ce que devient un corps dans la simulation locale. */
@@ -49,14 +49,24 @@ interface Local extends Flight {
   seen?: { x: number; y: number; z: number; time: number };
 }
 
+/** Ce qui arrive avant que Havok soit chargé : gardé pour plus tard. */
+interface Early {
+  terrains: Map<string, Terrain>;
+  terrain?: (t: Terrain) => void;
+  raycast?: (q: GameEvents["physics:raycast"]) => void;
+}
+
 export default function setup(ctx: ClientContext) {
+  const early: Early = { terrains: new Map() };
+  ctx.on("physics:terrain", (t) => (early.terrain ? early.terrain(t) : void early.terrains.set(t.id, t)));
+  ctx.on("physics:raycast", (q) => early.raycast?.(q));
   // Chargé en arrière-plan : le jeu s'affiche sans attendre les 2 Mo de Havok.
   HavokPhysics({ locateFile: () => havokWasm })
-    .then((havok) => start(ctx, havok))
+    .then((havok) => start(ctx, havok, early))
     .catch((err) => console.warn("[physics] Havok indisponible ici : pas de prédiction", err));
 }
 
-function start(ctx: ClientContext, havok: unknown) {
+function start(ctx: ClientContext, havok: unknown, early: Early) {
   // Une scène à part, jamais affichée : seulement pour Havok. On rend ensuite la main à la
   // scène du jeu comme « scène courante » de Babylon, pour ne rien créer ici par mégarde.
   const scene = new Scene(ctx.engine);
@@ -74,6 +84,28 @@ function start(ctx: ClientContext, havok: unknown) {
   const self = ctx.selfId;
 
   const locals = new Map<string, Local>();
+
+  const terrains = new Map<string, { node: TransformNode; body: PhysicsBody }>();
+  early.terrain = (t) => {
+    const old = terrains.get(t.id);
+    if (old) {
+      old.body.shape?.dispose();
+      old.body.dispose();
+      old.node.dispose();
+    }
+    const node = new TransformNode(`terrain-${t.id}`, scene);
+    node.position.set(t.x, t.y, t.z);
+    const body = new PhysicsBody(node, PhysicsMotionType.STATIC, false, scene);
+    body.shape = makeTerrainShape(t, scene);
+    terrains.set(t.id, { node, body });
+  };
+  for (const t of early.terrains.values()) early.terrain(t);
+  early.terrains.clear();
+  early.raycast = (q) =>
+    raycast(physics as never, (body) => {
+      for (const [id, l] of locals) if (l.body === body) return id;
+      return "";
+    }, q);
   const constraints = new Map<string, { constraint: Physics6DoFConstraint; self: PhysicsBody; to: PhysicsBody; key: string }>();
 
   /**
@@ -245,7 +277,17 @@ function start(ctx: ClientContext, havok: unknown) {
         // Comme le serveur (plugin movement) : jamais plus vite que la vitesse prévue.
         const len = Math.hypot(want.x, want.z);
         const k = len > 1 ? 1 / len : 1;
-        pilot(head.body, { x: want.x * k, z: want.z * k, speed: m.speed, jumpSpeed: m.jumpSpeed }, want.jump, head, dt, vel);
+        pilot(head.body, { x: want.x * k, z: want.z * k, speed: m.speed, jumpSpeed: m.jumpSpeed, fall: m.fall }, want.jump, head, dt, vel);
+        // Parachute : le pantin descend doucement aussi (comme sur le serveur).
+        if (m.fall > 0) {
+          for (const id of predicted) {
+            const l = locals.get(id);
+            if (id === self || !l) continue;
+            l.body.getLinearVelocityToRef(vel);
+            brake(vel, m.fall, dt);
+            l.body.setLinearVelocity(vel);
+          }
+        }
       }
       // Les autres joueurs proches : pilotés par leur dernière intention connue (`move`, synchronisé).
       for (const [id, l] of locals) {
