@@ -1,0 +1,6 @@
+{
+  "name": "interieurs",
+  "description": "Meuble les maisons de l'Île Sauvage avec les meubles du pack Cozy Interiors (SENDU) : cuisine, table, coin salon, chambre, avec un peu de hasard par maison.",
+  "dependsOn": ["render", "physics", "ile-sauvage"],
+  "priority": 25
+}

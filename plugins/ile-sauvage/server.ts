@@ -12,6 +12,7 @@ import type { ServerContext } from "@gloubi/server/context";
 import type {} from "../combat/types.js";
 import type {} from "../physics/types.js";
 import type {} from "../render/types.js";
+import type {} from "./types.js";
 import { arbres, grille, LIEUX, type Lieu, MER, N, rochers, solMonde, TAILLE, hasard } from "./terrain.js";
 
 /** Un morceau de décor, dans le repère d'un bâtiment (origine au sol, au centre ; la porte regarde vers +z). */
@@ -206,13 +207,17 @@ export default function setup(ctx: ServerContext) {
     const haut = etages * ETAGE;
     toit(o, w, d, haut, toitC);
     for (let e = 0; e < etages; e++) lampe(o, w * 0.15, e * ETAGE + ETAGE - 0.35, -0.3);
-    // Meubles et butin.
-    objet(o, "lit", 0.7, w / 2 - 1, -d / 2 + 1.3, 0, [1.1, 0.7, 2.1], etages > 1 ? ETAGE : 0);
-    objet(o, "table", 0.8, w * 0.15, -0.3, 0, [1.5, 0.8, 1.5]);
-    objet(o, "chaise", 0.8, w * 0.15 + 1.1, -0.3, -Math.PI / 2);
-    if (alea() < 0.5) objet(o, "canape", 0.7, w * 0.25, -d / 2 + 0.8, 0, [2.1, 0.85, 1.1]);
-    if (alea() < 0.6) objet(o, "coffre", 0.6, -w / 2 + 0.9, -d / 2 + 0.8, 0, [1, 0.8, 0.85]);
-    butin(o, w * 0.15, -0.3, COMMUN, 0.85);
+    // Meubles : un autre plugin peut s'en charger (voir "ile-sauvage:maison" dans types.ts).
+    const m = { x: o.x, y: o.y, z: o.z, rot: o.rot, w, d, etages, etage: ETAGE, meublee: false, table: { x: w * 0.15, z: -0.3, y: 0.85 } };
+    ctx.emit("ile-sauvage:maison", m);
+    if (!m.meublee) {
+      objet(o, "lit", 0.7, w / 2 - 1, -d / 2 + 1.3, 0, [1.1, 0.7, 2.1], etages > 1 ? ETAGE : 0);
+      objet(o, "table", 0.8, w * 0.15, -0.3, 0, [1.5, 0.8, 1.5]);
+      objet(o, "chaise", 0.8, w * 0.15 + 1.1, -0.3, -Math.PI / 2);
+      if (alea() < 0.5) objet(o, "canape", 0.7, w * 0.25, -d / 2 + 0.8, 0, [2.1, 0.85, 1.1]);
+      if (alea() < 0.6) objet(o, "coffre", 0.6, -w / 2 + 0.9, -d / 2 + 0.8, 0, [1, 0.8, 0.85]);
+    }
+    butin(o, m.table.x, m.table.z, COMMUN, m.table.y);
     butin(o, w / 2 - 1.2, d / 2 - 1.2);
     if (etages > 1) butin(o, w / 2 - 1, -d / 2 + 3, COMMUN, ETAGE);
     return o;
