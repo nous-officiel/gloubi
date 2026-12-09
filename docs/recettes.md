@@ -21,6 +21,9 @@ Pour qu'il bouge tout seul (plateforme, bras qui tourne) : `mass: 0, kinematic: 
 son `transform` à chaque `tick` ; il pousse et porte ce qu'il touche.
 Exemples complets : `plugins/arena/` (simple), `plugins/archipel/` (îles, tremplins, bras tournants).
 
+Pour qu'il éclaire la nuit (lampe, feu, enseigne) : `ctx.component("lumiere")?.add(id, { couleur:
+"#ffd59a", portee: 10, dy: 0.5 })`, et un `glow: 1` sur sa forme pour qu'il se voie de loin.
+
 Le monde est un archipel : la Place (y = 0, rayon 24) au centre, quatre îles autour (nord, est,
 sud, ouest, à 56-58 du centre) et l'Île Céleste en l'air. Les positions sont dans
 `plugins/archipel/lieux.ts` : pose ton idée quelque part de libre, ou bâtis ta propre île plus loin.

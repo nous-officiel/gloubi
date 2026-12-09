@@ -38,6 +38,7 @@ vers tous les clients). Un joueur est une entité dont l'id est son id de sessio
 | `joint` | plugin `physics` | `to` (entité à laquelle s'attacher), `px py pz` / `tx ty tz` (pivot dans chaque repère local), `swing` `twist` (angles max, 0 = libre), `rx ry rz rw` (pose de repos ; laissée à 0, le serveur la fixe à la création) |
 | `move` | plugin `movement` | `x z` (direction, longueur ≤ 1), `speed`, `jump`, `jumpSpeed`, `fall` (vitesse de chute max, pour planer ; 0 = chute libre) |
 | `modele` | plugin `render` | `nom` (annoncé côté client par `render:modele`), `echelle`, `dy` (décalage vertical), `tourne` (rad/s) : un modèle 3D .glb à la place d'une forme |
+| `lumiere` | plugin `render` | `couleur`, `portee` (m), `intensite`, `dy` (hauteur au-dessus de l'entité), `nuit` (ne s'allume que la nuit), `vacille` (flamme) : une vraie lumière ; seules les plus proches de la caméra éclairent (6 à la fois), associe-la à une forme qui brille (`glow`) pour qu'elle se voie de loin |
 | `parachute` | plugin `parachute` | `ouvert` |
 | `vie` | plugin `combat` | `pv`, `max`, `nom` (pour une entité qui n'est pas un joueur : un boss… ; à 0 pv elle déclenche `combat:ko`) |
 | `sac` | plugin `combat` | `arme` (en main, `""` = poings), `armes` (séparées par des virgules), `munitions`, `atours` (ce qu'on porte : `cape`…) |
