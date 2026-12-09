@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
-  advance, bougerCours, buy, buyCapacity, buyUpgrade, capacity, click, COURS_MAX, COURS_MIN, essenceGain, fmt, freshState,
+  advance, bougerCours, buy, buyCapacity, buyUpgrade, capacity, click, COURS_MAX, COURS_MIN, essenceGain, fmt, freshState, HEAT_PER_CLICK,
   levelOf, loadState, MACHINES, nextLevelAt, priceOf, ratePerSecond, saisieVente, vidange,
 } from "./game.js";
 import setup from "./server.js";
@@ -24,7 +24,7 @@ describe("idle (règles)", () => {
     expect(s.heat).toBe(0);
     expect(ratePerSecond(s)).toBeCloseTo(10 * 0.25);
     click(s, "a");
-    expect(s.heat).toBeCloseTo(0.02);
+    expect(s.heat).toBeCloseTo(HEAT_PER_CLICK);
   });
 
   it("plafonne le hors-ligne", () => {
@@ -77,9 +77,13 @@ describe("idle (règles)", () => {
     expect(buyUpgrade(s, "cuillere-titane", "a")).toBeUndefined(); // une seule fois
   });
 
-  it("frénésie : plus de joueurs, plus de gloubis par clic", () => {
-    const s = freshState(0);
-    expect(click(s, "a", 3)).toBe(3);
+  it("frénésie : 1 gloubi par touillage, mais la marmite chauffe plus vite", () => {
+    const seul = freshState(0);
+    const trois = freshState(0);
+    seul.heat = trois.heat = 0.25;
+    expect(click(seul, "a", 1)).toBe(1);
+    expect(click(trois, "a", 3)).toBe(1);
+    expect(trois.heat - 0.25).toBeCloseTo(3 * (seul.heat - 0.25));
   });
 
   it("vidange : remet à zéro mais donne de l'essence, qui booste la production", () => {
@@ -147,7 +151,7 @@ describe("idle (serveur)", () => {
     handlers.click!("b", {});
     expect(ctx.broadcast).toHaveBeenCalledTimes(2);
     expect(ctx.broadcast).toHaveBeenCalledWith("pop", { name: "Zorg", gain: 1 }, { except: "a" });
-    expect(ctx.broadcast).toHaveBeenLastCalledWith("pop", { name: "Zorg", gain: 2 }, { except: "b" }); // frénésie ×2
+    expect(ctx.broadcast).toHaveBeenLastCalledWith("pop", { name: "Zorg", gain: 1 }, { except: "b" }); // à deux : 1 chacun
   });
 
   it("achète, prévient et sauvegarde quand il y a de quoi", () => {
