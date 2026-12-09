@@ -380,6 +380,10 @@ export interface IdleView {
   nextLevel: number;
   clickValue: number;
   frenzy: number;
+  /** Joueurs en train de touiller (une louche chacun dans la scène 3D). */
+  stirrers: string[];
+  /** Agrandissements de la marmite (sa taille dans la scène 3D). */
+  cuve: number;
   essence: number;
   essenceGain: number;
   vidanges: number;
@@ -391,7 +395,7 @@ export interface IdleView {
   upgrades: { key: string; label: string; desc: string; cost: number; level: number; owned: boolean }[];
 }
 
-export function view(s: IdleState, extra: { frenzy: number; votes: number; votesNeeded: number }): IdleView {
+export function view(s: IdleState, extra: { frenzy: number; votes: number; votesNeeded: number; stirrers: string[] }): IdleView {
   const level = levelOf(s.total);
   return {
     gloubis: s.gloubis,
@@ -408,6 +412,7 @@ export function view(s: IdleState, extra: { frenzy: number; votes: number; votes
     essence: s.essence,
     essenceGain: essenceGain(s),
     vidanges: s.vidanges,
+    cuve: s.cuve,
     cours: s.cours,
     coursHist: s.coursHist,
     ...extra,
