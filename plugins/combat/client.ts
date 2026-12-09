@@ -2,12 +2,12 @@
  * Combat, côté client : viser et tirer à la souris, le HUD (vie, arme, munitions), les traçantes,
  * les armes en main, le fil des morts.
  *
- * Hors de la zone sûre, un clic capture la souris (Échap la rend) : la souris tourne la caméra,
- * le clic tire, 1 2 3 4 changent d'arme (molette : zoom). On vise au centre de l'écran : la caméra
- * regarde à travers la tête, le serveur tire depuis la tête dans la même direction.
+ * Hors de la zone sûre, la caméra passe par-dessus l'épaule (plugin camera) et un clic capture la
+ * souris (Échap la rend) : la souris tourne la caméra, le clic tire, le clic droit épaule (zoom),
+ * 1 2 3 4 changent d'arme. On vise le centre de l'écran : le tir part de la tête vers le point
+ * que touche le rayon de la caméra à travers le viseur.
  */
 import {
-  type ArcRotateCameraPointersInput,
   type AssetContainer,
   Color3,
   type InstantiatedEntries,
@@ -21,6 +21,7 @@ import {
 } from "@babylonjs/core";
 import "@babylonjs/loaders/glTF";
 import type { ClientContext, Pose } from "@gloubi/client/context";
+import type {} from "../camera/types.js";
 import type {} from "../peeps/types.js";
 import type {} from "../physics/types.js";
 import type {} from "../render/types.js";
@@ -59,9 +60,21 @@ export default function setup(ctx: ClientContext) {
   const emplacements = document.createElement("div");
   emplacements.style.cssText = "display:flex;gap:6px;font-size:12px";
   hud.append(emplacements, ligne, barre);
+  // Le viseur : un point et quatre traits qui s'écartent avec la dispersion de l'arme et le recul.
   const viseur = document.createElement("div");
-  viseur.style.cssText = "position:absolute;left:50%;top:50%;width:18px;height:18px;margin:-9px 0 0 -9px;display:none;" +
-    "background:radial-gradient(circle,#fff 0 1.5px,transparent 2px),linear-gradient(#fff,#fff) center/2px 6px no-repeat;border:2px solid #fffa;border-radius:50%;box-shadow:0 0 3px #000";
+  viseur.style.cssText = "position:absolute;left:50%;top:50%;width:0;height:0;display:none;--ecart:6px;--teinte:#fff";
+  {
+    const trait = (css: string) => {
+      const t = document.createElement("div");
+      t.style.cssText = `position:absolute;background:var(--teinte);box-shadow:0 0 2px #000c;transition:transform .05s;${css}`;
+      viseur.appendChild(t);
+    };
+    trait("left:-1px;top:-1px;width:2px;height:2px;border-radius:1px");
+    trait("left:-1px;top:calc(-1 * var(--ecart) - 7px);width:2px;height:7px");
+    trait("left:-1px;top:var(--ecart);width:2px;height:7px");
+    trait("top:-1px;left:calc(-1 * var(--ecart) - 7px);height:2px;width:7px");
+    trait("top:-1px;left:var(--ecart);height:2px;width:7px");
+  }
   const rouge = document.createElement("div");
   rouge.style.cssText = "position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity .35s;box-shadow:inset 0 0 160px 40px #d00";
   const fil = document.createElement("div");
@@ -102,42 +115,76 @@ export default function setup(ctx: ClientContext) {
     const p = ctx.selfId ? ctx.pose(ctx.selfId) : undefined;
     return !!p && p.y < ZONE_SURE_Y;
   };
-  const pointeurs = () => camera.inputs.attached.pointers as ArcRotateCameraPointersInput | undefined;
-  let sensibilite: [number, number] | undefined;
+  let epaule = false; // clic droit tenu : on épaule (zoom, souris plus lente)
   document.addEventListener("pointerlockchange", () => {
-    const p = pointeurs();
-    if (capture()) {
-      // La souris tourne la caméra nous-mêmes : on coupe la rotation au glisser de la caméra.
-      if (p && !sensibilite) {
-        sensibilite = [p.angularSensibilityX, p.angularSensibilityY];
-        p.angularSensibilityX = p.angularSensibilityY = Number.POSITIVE_INFINITY;
-      }
-    } else {
-      if (p && sensibilite) [p.angularSensibilityX, p.angularSensibilityY] = sensibilite;
-      sensibilite = undefined;
-      tenu = false;
-    }
-  });
-  canvas.addEventListener("pointermove", (e) => {
-    if (!capture()) return;
-    camera.alpha -= e.movementX * 0.0025;
-    camera.beta = Math.min(Math.PI * 0.92, Math.max(0.15, camera.beta - e.movementY * 0.0025));
+    if (!capture()) tenu = epaule = false;
   });
   canvas.addEventListener("pointerdown", (e) => {
-    if (e.button !== 0 || isTyping()) return;
+    if (isTyping()) return;
     if (!capture()) {
-      if (exterieur()) void Promise.resolve(canvas.requestPointerLock()).catch(() => {});
+      if (e.button === 0 && exterieur()) void Promise.resolve(canvas.requestPointerLock()).catch(() => {});
       return;
     }
+    if (e.button === 2) epaule = true;
+    if (e.button !== 0) return;
     tenu = true;
     tirer();
   });
   window.addEventListener("pointerup", (e) => {
     if (e.button === 0) tenu = false;
+    if (e.button === 2) epaule = false;
+  });
+  canvas.addEventListener("contextmenu", (e) => {
+    if (capture() || exterieur()) e.preventDefault();
   });
 
+  // Hors de la zone sûre : caméra par-dessus l'épaule (plugin camera), plus près en épaulant.
+  ctx.on("camera:reglage", (r) => {
+    if (!exterieur()) return;
+    r.epaule = 1;
+    r.distance = epaule ? 2.2 : 4.2;
+    if (epaule) {
+      r.fov = 0.5;
+      r.sensibilite = 0.55;
+    }
+  });
+
+  /**
+   * Visée : le centre de l'écran. On lance un rayon depuis la caméra à travers le viseur ; ce
+   * qu'il touche (ou un point très loin) est ce qu'on vise, et le tir part de la tête vers ce
+   * point. La caméra étant à côté de la tête, sans ça les balles passeraient à côté du viseur.
+   */
   const direction = new Vector3();
-  const visee = () => camera.target.subtractToRef(camera.position, direction).normalize();
+  const tete = new Vector3();
+  const vise = new Vector3();
+  const regard = new Vector3();
+  const sonGroupe = () => {
+    const ids = [ctx.selfId];
+    for (const [pid, part] of ctx.component("peepPart").entries()) if (part.owner === ctx.selfId) ids.push(pid);
+    return ids;
+  };
+  function visee(): Vector3 {
+    const p = ctx.pose(ctx.selfId);
+    camera.target.subtractToRef(camera.position, regard).normalize();
+    if (!p) return direction.copyFrom(regard);
+    tete.set(p.x, p.y, p.z);
+    // Depuis le point regardé (juste à côté de la tête), pas depuis la caméra : ce qui est entre
+    // la caméra et le joueur ne compte pas.
+    const de = camera.target;
+    const loin = 400;
+    const q: { from: Vector3Like; to: Vector3Like; ignore: string[]; hit?: Vector3Like } = {
+      from: { x: de.x, y: de.y, z: de.z },
+      to: { x: de.x + regard.x * loin, y: de.y + regard.y * loin, z: de.z + regard.z * loin },
+      ignore: sonGroupe(),
+    };
+    ctx.emit("physics:raycast", q as never);
+    vise.set(q.to.x, q.to.y, q.to.z);
+    if (q.hit) vise.set(q.hit.x, q.hit.y, q.hit.z);
+    vise.subtractToRef(tete, direction);
+    // Cible collée à la tête (ou derrière) : on tire tout droit dans l'axe de la caméra.
+    if (direction.lengthSquared() < 1 || Vector3.Dot(direction, regard) <= 0) direction.copyFrom(regard);
+    return direction.normalize();
+  }
 
   /** Tir local : son et traçante tout de suite (le serveur décide de ce qui est touché). */
   function tirer() {
@@ -165,16 +212,16 @@ export default function setup(ctx: ClientContext) {
     tir.dy = direction.y;
     tir.dz = direction.z;
     tir.feu = true;
+    recul = Math.min(1, recul + 0.35 + arme.dispersion * 8);
     const p = ctx.pose(ctx.selfId);
     if (!p) return;
-    const ignore = [ctx.selfId];
-    for (const [pid, part] of ctx.component("peepPart").entries()) if (part.owner === ctx.selfId) ignore.push(pid);
     const fin = { x: p.x + direction.x * arme.portee, y: p.y + direction.y * arme.portee, z: p.z + direction.z * arme.portee };
-    const q: { from: Vector3Like; to: Vector3Like; ignore: string[]; hit?: Vector3Like & { id: string } } = { from: { x: p.x, y: p.y, z: p.z }, to: fin, ignore };
+    const q: { from: Vector3Like; to: Vector3Like; ignore: string[]; hit?: Vector3Like & { id: string } } = { from: { x: p.x, y: p.y, z: p.z }, to: fin, ignore: sonGroupe() };
     ctx.emit("physics:raycast", q as never);
     trace(ctx.selfId, sac.arme, q.hit ?? fin, !!q.hit);
   }
-  ctx.onFrame(() => {
+  let recul = 0; // le viseur s'écarte à chaque tir, puis se resserre
+  ctx.onFrame((dtMs) => {
     // Tir continu (mitraillette), visée tenue à jour.
     const sac = ctx.component("sac").get(ctx.selfId);
     if (tenu && capture() && sac && ARMES[sac.arme]?.auto) tirer();
@@ -184,6 +231,9 @@ export default function setup(ctx: ClientContext) {
       tir.dy = direction.y;
       tir.dz = direction.z;
     }
+    recul = Math.max(0, recul - dtMs / 250);
+    const arme = ARMES[sac?.arme ?? ""] ?? ARMES[""]!;
+    viseur.style.setProperty("--ecart", `${4 + arme.dispersion * 260 * (epaule ? 0.5 : 1) + recul * 9}px`);
   });
 
   window.addEventListener("keydown", (e) => {
@@ -289,8 +339,8 @@ export default function setup(ctx: ClientContext) {
     ctx.emit("son:jouer", { son: [1, 0.1, 180, 0, 0.02, 0.12, 2, 1, -6, 0, 0, 0, 0, 0.6], volume: 0.8 });
   });
   ctx.onMessage<{ montant: number; mort: boolean }>("touche", ({ mort }) => {
-    viseur.style.borderColor = mort ? "#ff4d4d" : "#ffe66d";
-    setTimeout(() => (viseur.style.borderColor = "#fffa"), 150);
+    viseur.style.setProperty("--teinte", mort ? "#ff4d4d" : "#ffe66d");
+    setTimeout(() => viseur.style.setProperty("--teinte", "#fff"), 160);
     ctx.emit("son:jouer", { son: mort ? "bonus" : [0.4, 0, 1200, 0, 0.01, 0.03, 0, 1, 0, 0, 0, 0, 0, 0], volume: 0.6 });
   });
   ctx.onMessage<{ sorte: string }>("ramasse", ({ sorte }) => {
@@ -426,7 +476,7 @@ export default function setup(ctx: ClientContext) {
     const vie = ctx.component("vie").get(ctx.selfId);
     const dehors = exterieur();
     hud.style.display = dehors && sac && vie ? "flex" : "none";
-    viseur.style.display = capture() ? "block" : "none";
+    viseur.style.display = dehors ? "block" : "none";
     if (capture() && !dehors) void document.exitPointerLock();
     if (!sac || !vie) return;
     if (vie.pv !== dernierPv) {
@@ -453,7 +503,7 @@ export default function setup(ctx: ClientContext) {
       );
     }
     if (!capture() && dehors && aide.style.display === "none") {
-      aide.textContent = "Clic : viser et tirer · Échap : libérer la souris";
+      aide.textContent = "Clic : prendre la souris et tirer · clic droit : épauler · Échap : libérer la souris";
       aide.style.display = "block";
       setTimeout(() => (aide.style.display = "none"), 2500);
     }
