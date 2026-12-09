@@ -173,7 +173,7 @@ export default function setup(ctx: ClientContext) {
     const vue = ctx.camera.viewport.toGlobal(w, h);
     let n = 0;
     for (const [id, p] of ctx.component("pancarte").entries()) {
-      const t = transforms.get(id);
+      const t = ctx.pose(id) ?? transforms.get(id); // là où elle est dessinée
       if (!t) continue;
       const s = Vector3.Project(proj.set(t.x, t.y, t.z), Matrix.IdentityReadOnly, ctx.scene.getTransformMatrix(), vue);
       if (s.z < 0 || s.z > 1) continue;

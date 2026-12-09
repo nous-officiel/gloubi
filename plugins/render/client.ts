@@ -1,8 +1,6 @@
-import { Color3, MeshBuilder, Quaternion, StandardMaterial, Vector3, type Mesh } from "@babylonjs/core";
-import type { ClientContext } from "@gloubi/client/context";
+import { Color3, MeshBuilder, Quaternion, StandardMaterial, type Mesh } from "@babylonjs/core";
+import type { ClientContext, Pose } from "@gloubi/client/context";
 import "./types.js";
-
-const SMOOTHING = 15; // plus grand = rattrape plus vite la position serveur
 
 type Shape = { kind: string; sx: number; sy: number; sz: number; color: string; glow: number };
 
@@ -49,10 +47,10 @@ export default function setup(ctx: ClientContext) {
   };
   shapes.onRemove((_s, id) => drop(id));
 
-  const target = new Vector3();
-  const q = new Quaternion();
-  ctx.onFrame((dt) => {
-    const t = 1 - Math.exp((-SMOOTHING * dt) / 1000);
+  // Chaque mesh est à la pose donnée par le cœur : prédite pour le joueur local,
+  // interpolée entre deux états serveur pour tout le reste.
+  const pose: Pose = { x: 0, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 1 };
+  ctx.onFrame(() => {
     for (const [id, s] of shapes.entries()) {
       const tr = transforms.get(id);
       if (!tr) continue;
@@ -62,18 +60,16 @@ export default function setup(ctx: ClientContext) {
         entry?.mesh.material?.dispose();
         entry?.mesh.dispose();
         entry = { mesh: createMesh(ctx, id, s), key: keyOf(s) };
-        entry.mesh.position.set(tr.x, tr.y, tr.z);
         meshes.set(id, entry);
       }
-      target.set(tr.x, tr.y, tr.z);
-      Vector3.LerpToRef(entry.mesh.position, target, t, entry.mesh.position);
-      q.set(tr.qx, tr.qy, tr.qz, tr.qw);
-      Quaternion.SlerpToRef(entry.mesh.rotationQuaternion!, q, t, entry.mesh.rotationQuaternion!);
+      const p = ctx.pose(id, pose) ?? tr;
+      entry.mesh.position.set(p.x, p.y, p.z);
+      entry.mesh.rotationQuaternion!.set(p.qx, p.qy, p.qz, p.qw);
     }
     // Filet de sécurité : rien ne doit survivre à son entité.
     for (const id of meshes.keys()) if (!shapes.get(id) || !transforms.get(id)) drop(id);
-    // La caméra suit le joueur local.
+    // La caméra suit le joueur local, sans retard : sa pose est prédite.
     const self = meshes.get(ctx.selfId);
-    if (self) Vector3.LerpToRef(ctx.camera.target, self.mesh.position, t, ctx.camera.target);
+    if (self) ctx.camera.target.copyFrom(self.mesh.position);
   });
 }

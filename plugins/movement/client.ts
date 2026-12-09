@@ -1,8 +1,6 @@
 import type { ClientContext } from "@gloubi/client/context";
 import "./types.js";
 
-const SEND_EVERY_MS = 50;
-
 // e.key en minuscules -> direction. ZQSD (AZERTY), WASD (QWERTY) et flèches.
 const KEYS: Record<string, [x: number, z: number]> = {
   z: [0, 1], w: [0, 1], arrowup: [0, 1],
@@ -19,36 +17,43 @@ const isTyping = () => {
 
 export default function setup(ctx: ClientContext) {
   const pressed = new Set<string>();
-  let jump = false;
+  // L'entrée « move » part au serveur à chaque pas (le cœur s'en charge) : on la tient à jour
+  // dès qu'une touche change (pas d'image de retard) et à chaque image (la caméra tourne).
+  const input = ctx.input("move");
+
+  /** Direction voulue, relative à la caméra : « haut » = s'éloigner d'elle. */
+  const refresh = () => {
+    let right = 0;
+    let fwd = 0;
+    if (!isTyping()) for (const k of pressed) [right, fwd] = [right + KEYS[k]![0], fwd + KEYS[k]![1]];
+    const a = ctx.camera.alpha; // angle de la caméra autour de la cible
+    const fx = -Math.cos(a), fz = -Math.sin(a); // vers l'avant (de la caméra vers la cible)
+    const rx = -Math.sin(a), rz = Math.cos(a); // vers la droite
+    let x = fx * fwd + rx * right;
+    let z = fz * fwd + rz * right;
+    const len = Math.hypot(x, z);
+    if (len > 1) [x, z] = [x / len, z / len]; // en diagonale, pas plus vite (le serveur le vérifie aussi)
+    input.x = x;
+    input.z = z;
+  };
 
   window.addEventListener("keydown", (e) => {
     if (isTyping()) return;
     const k = e.key.toLowerCase();
     if (k in KEYS) pressed.add(k);
-    else if (k === " ") jump = true;
+    // Un appui = un saut : le booléen part avec la prochaine entrée puis retombe à false.
+    else if (k === " ") input.jump = true;
     else return;
     e.preventDefault();
+    refresh();
   });
-  window.addEventListener("keyup", (e) => pressed.delete(e.key.toLowerCase()));
-  window.addEventListener("blur", () => pressed.clear());
-
-  // Les directions sont relatives à la caméra : « haut » = s'éloigner de la caméra.
-  let sinceLast = 0;
-  let wasIdle = true;
-  ctx.onFrame((dt) => {
-    sinceLast += dt;
-    if (sinceLast < SEND_EVERY_MS) return;
-    sinceLast = 0;
-    let right = 0;
-    let fwd = 0;
-    if (!isTyping()) for (const k of pressed) [right, fwd] = [right + KEYS[k]![0], fwd + KEYS[k]![1]];
-    const idle = right === 0 && fwd === 0 && !jump;
-    if (idle && wasIdle) return; // rien à dire
-    wasIdle = idle;
-    const a = ctx.camera.alpha; // angle de la caméra autour de la cible
-    const fx = -Math.cos(a), fz = -Math.sin(a); // vers l'avant (de la caméra vers la cible)
-    const rx = -Math.sin(a), rz = Math.cos(a); // vers la droite
-    ctx.send("dir", { x: fx * fwd + rx * right, z: fz * fwd + rz * right, jump }, { reliability: "unreliable" });
-    jump = false;
+  window.addEventListener("keyup", (e) => {
+    pressed.delete(e.key.toLowerCase());
+    refresh();
   });
+  window.addEventListener("blur", () => {
+    pressed.clear();
+    refresh();
+  });
+  ctx.onFrame(refresh);
 }

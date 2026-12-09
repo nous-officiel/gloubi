@@ -1,6 +1,6 @@
 {
   "name": "movement",
-  "description": "Déplacement au clavier (ZQSD / WASD / flèches, Espace pour sauter). Le serveur reçoit des directions, jamais des positions.",
+  "description": "Déplacement au clavier (ZQSD / WASD / flèches, Espace pour sauter). Le client envoie une entrée (direction, saut) à chaque pas, jamais une position ; la physique la prédit chez lui.",
   "dependsOn": [],
   "priority": 0
 }

@@ -27,9 +27,11 @@ Le cœur (`packages/`) ne contient aucune règle de jeu. Tout ce qui se voit et 
 - **Entités et composants.** Le monde est fait d'entités (un id) qui portent des composants : des
   données plates que le serveur synchronise vers tous les clients (`transform`, `shape`, `body`,
   `move`… et les tiens). Une idée = souvent un composant + du code qui le fait vivre.
-- **Le serveur décide.** Le client envoie des intentions (« je vais à gauche », « je tire »), le
-  serveur vérifie, modifie les composants, et les clients affichent ce qu'ils reçoivent. La physique
-  (Havok) tourne sur le serveur.
+- **Le serveur décide, le client prédit.** Le client envoie des intentions (« je vais à gauche »,
+  « je tire »), le serveur vérifie, modifie les composants, et les clients affichent ce qu'ils
+  reçoivent. La physique (Havok) tourne sur le serveur ; le client la refait pour son propre joueur
+  (prédiction) afin de réagir sans attendre le réseau. Pour dessiner, `ctx.pose(id)` ; pour une
+  commande qui doit répondre tout de suite, une entrée (`defineInput`) plutôt qu'un message.
 - **Les plugins coopèrent par le monde et les événements.** Pour réagir à un autre plugin, lis ses
   composants ou écoute ses événements. Pour changer son comportement, charge-toi après lui
   (`dependsOn`, `priority`) et modifie ce qu'il expose. Modifier son dossier se fait pour l'améliorer

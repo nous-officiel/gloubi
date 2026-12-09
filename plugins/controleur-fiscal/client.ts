@@ -86,7 +86,7 @@ export default function setup(ctx: ClientContext) {
       trouve = e;
       break;
     }
-    const t = trouve ? ctx.component("transform").get(trouve[0]) : undefined;
+    const t = trouve ? (ctx.pose(trouve[0]) ?? ctx.component("transform").get(trouve[0])) : undefined; // là où il est dessiné
     if (!trouve || !t) {
       alerte.hidden = bulle.hidden = true;
       suivi = undefined;

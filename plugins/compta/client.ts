@@ -210,7 +210,7 @@ export default function setup(ctx: ClientContext) {
         dessiner(e, false);
       }
       if (!saisi) enMarche++;
-      const t = transforms.get(id);
+      const t = ctx.pose(id) ?? transforms.get(id); // là où l'ordinateur est dessiné
       if (!t) continue;
       // L'écran est collé sur la face -z locale de l'entité (et suit sa rotation).
       const q = e.plan.rotationQuaternion!;

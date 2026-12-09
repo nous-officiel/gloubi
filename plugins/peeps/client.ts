@@ -5,12 +5,11 @@
  */
 import { Color3, LoadAssetContainerAsync, Matrix, Quaternion, Vector3, type AssetContainer, type InstantiatedEntries, type TransformNode } from "@babylonjs/core";
 import "@babylonjs/loaders/glTF";
-import type { ClientContext } from "@gloubi/client/context";
+import type { ClientContext, Pose as NetPose } from "@gloubi/client/context";
 import modelUrl from "./assets/peep.glb?url";
 import { BODY_SCALE, HEAD, NECK, PARTS, restPoses, SCALE, type Pose } from "./rig.js";
 import "./types.js";
 
-const SMOOTHING = 15; // comme render : plus grand = rattrape plus vite la position serveur
 /** Part de la couleur du joueur sur le modèle blanc (le reste : blanc, pour garder les détails). */
 const TINT = 0.65;
 
@@ -28,7 +27,7 @@ interface Peep {
   root: TransformNode;
   armature: TransformNode;
   bones: BoneLink[];
-  /** Pose affichée (lissée) de chaque partie. */
+  /** Pose affichée de chaque partie (prédite pour le joueur local, interpolée sinon). */
   shown: Map<string, Pose>;
 }
 
@@ -111,8 +110,7 @@ export default function setup(ctx: ClientContext) {
   const inv = new Matrix();
   const local = new Matrix();
 
-  ctx.onFrame((dt) => {
-    const k = 1 - Math.exp((-SMOOTHING * dt) / 1000);
+  ctx.onFrame(() => {
     const transforms = ctx.component("transform");
     for (const [id, info] of ctx.component("peep").entries()) {
       const head = transforms.get(id);
@@ -121,13 +119,14 @@ export default function setup(ctx: ClientContext) {
       if (!p) peeps.set(id, (p = create(container, id, info.color)));
       const rig = rigs.get(id);
 
-      // 1. Pose de chaque partie : celle de son entité (lissée), ou à défaut collée à la tête.
-      const headPose = smooth(p, "head", head, k);
+      // 1. Pose de chaque partie : celle de son entité, ou à défaut collée à la tête.
+      const headPose = follow(p, "head", id, head);
       for (const [name, r] of rest) {
         if (name === "head") continue;
-        const t = rig?.get(name) !== undefined ? transforms.get(rig.get(name)!) : undefined;
+        const e = rig?.get(name);
+        const t = e !== undefined ? transforms.get(e) : undefined;
         const pose = t
-          ? smooth(p, name, t, k)
+          ? follow(p, name, e!, t)
           : set(p, name, r.pos.subtract(headRest.pos).applyRotationQuaternionInPlace(headPose.rot).addInPlace(headPose.pos), headPose.rot.multiply(r.rot));
         let m = partMatrices.get(name);
         if (!m) partMatrices.set(name, (m = new Matrix()));
@@ -160,16 +159,19 @@ export default function setup(ctx: ClientContext) {
 
     // La caméra suit le joueur local (render ne le fait plus : il n'a plus de `shape`).
     const self = peeps.get(ctx.selfId)?.shown.get("head");
-    if (self && !ctx.component("shape").get(ctx.selfId)) Vector3.LerpToRef(ctx.camera.target, self.pos, k, ctx.camera.target);
+    if (self && !ctx.component("shape").get(ctx.selfId)) ctx.camera.target.copyFrom(self.pos);
   });
 
-  function smooth(p: Peep, name: string, t: { x: number; y: number; z: number; qx: number; qy: number; qz: number; qw: number }, k: number): Pose {
+  /** Pose d'affichage de l'entité (donnée par le cœur), ou à défaut son transform brut. */
+  const net: NetPose = { x: 0, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 1 };
+  function follow(p: Peep, name: string, entity: string, raw: NetPose): Pose {
+    const t = ctx.pose(entity, net) ?? raw;
     target.pos.set(t.x, t.y, t.z);
     target.rot.set(t.qx, t.qy, t.qz, t.qw);
     const shown = p.shown.get(name);
     if (!shown) return set(p, name, target.pos.clone(), target.rot.clone());
-    Vector3.LerpToRef(shown.pos, target.pos, k, shown.pos);
-    Quaternion.SlerpToRef(shown.rot, target.rot, k, shown.rot);
+    shown.pos.copyFrom(target.pos);
+    shown.rot.copyFrom(target.rot);
     return shown;
   }
 

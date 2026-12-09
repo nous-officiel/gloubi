@@ -4,6 +4,9 @@ import type {
   ComponentOptions,
   Components,
   InferOutput,
+  InputName,
+  Inputs,
+  InputSpecFor,
   SpecFor,
   StandardSchemaV1,
 } from "@gloubi/shared";
@@ -54,6 +57,19 @@ export interface ServerContext extends BaseContext {
   defineComponent<K extends ComponentName>(name: K, spec: SpecFor<Components[K]>, options?: ComponentOptions): ComponentStore<Components[K]>;
   /** Accède à un composant défini par n'importe quel plugin (ou par le cœur). `undefined` s'il n'existe pas. */
   component<K extends ComponentName>(name: K): ComponentStore<Components[K]> | undefined;
+  /**
+   * Déclare une entrée : ce que le client.ts du joueur envoie à chaque pas (directions,
+   * boutons). Uniquement pendant le setup. Les entrées voyagent avec un numéro d'ordre :
+   * c'est ce qui permet au client de prédire (voir docs/plugins.md, « Prédiction »).
+   * Nombres tenus d'un pas à l'autre, booléens valables un seul pas.
+   */
+  defineInput<K extends InputName>(name: K, spec: InputSpecFor<Inputs[K]>): void;
+  /**
+   * Entrée du joueur POUR LE PAS EN COURS (à lire dans "tick"). Valeurs par défaut
+   * (0, false) tant que le joueur n'a rien envoyé. `undefined` si l'entrée n'existe pas.
+   * Vient d'un client : les valeurs sont des nombres finis, à toi d'en borner le sens.
+   */
+  input<K extends InputName>(name: K, player: string): Readonly<Inputs[K]> | undefined;
   /** Création / destruction d'entités. Utilisable à partir de l'événement "world:ready". */
   readonly world: World;
   /**
@@ -70,4 +86,4 @@ export interface ServerContext extends BaseContext {
   readonly store: Store;
 }
 
-export type { BaseContext, ComponentName, Components, GameEvents } from "@gloubi/shared";
+export type { BaseContext, ComponentName, Components, GameEvents, InputName, Inputs } from "@gloubi/shared";

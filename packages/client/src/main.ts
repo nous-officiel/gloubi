@@ -17,6 +17,7 @@ import {
 import pluginsConfig from "../../../plugins.config.json";
 import type { ClientContext, ComponentView } from "./context.js";
 import { createCrashBanner, createHud } from "./hud.js";
+import { Netcode } from "./netcode.js";
 
 type ClientSetup = (ctx: ClientContext) => unknown;
 type AnyFn = (...args: never[]) => unknown;
@@ -24,6 +25,7 @@ type AnyFn = (...args: never[]) => unknown;
 // En dev, Vite (5173) et le serveur (2567) sont séparés ; en prod, tout est sur le même port.
 const SERVER_URL = import.meta.env.DEV ? `${location.protocol}//${location.hostname}:2567` : location.origin;
 
+const NET_DEBUG = new URLSearchParams(location.search).has("net");
 const host = new PluginHost();
 let loaded: string[] = [];
 const hud = createHud(host, () => loaded);
@@ -118,6 +120,9 @@ async function start() {
   new HemisphericLight("light", new Vector3(0.3, 1, 0.2), scene);
   window.addEventListener("resize", () => engine.resize());
 
+  // `?net` dans l'URL : panneau réseau de Colyseus (prédiction, latence simulée…), chargé à la demande.
+  // Il active aussi la mesure des corrections (gloubi.net.stats()).
+  if (NET_DEBUG) await import("@colyseus/sdk/debug").catch((err) => console.warn("[gloubi] panneau réseau indisponible :", err));
   const name = pseudo();
   const [entries, version, room] = await Promise.all([
     discover(),
@@ -141,6 +146,15 @@ async function start() {
   const callbacks = Callbacks.get(room);
   const state = room.state as Record<string, Map<string, unknown> | undefined>;
   const frameFns = new Set<(dt: number) => void>();
+  const net = new Netcode(room, state, host);
+  const netView = {
+    get rtt() {
+      return net.rtt();
+    },
+    get predicting() {
+      return net.predicting;
+    },
+  };
 
   const componentView = (plugin: string, name: string): ComponentView<never> => ({
     get: (id) => state[name]?.get(id) as never,
@@ -173,7 +187,11 @@ async function start() {
         camera,
         selfId: room.sessionId,
         ui,
+        net: netView,
         component: (name) => componentView(plugin, name) as never,
+        input: (name) => net.stage(name) as never,
+        predict: (predictor) => net.register(plugin, predictor),
+        pose: (entity, out) => net.pose(entity, out),
         onFrame: (fn) => {
           const g = host.guard(plugin, "onFrame", fn);
           frameFns.add(g);
@@ -196,12 +214,18 @@ async function start() {
   );
   loaded = report.loaded;
   hud.render();
-  // Pour déboguer depuis la console du navigateur : gloubi.scene, gloubi.room.state, gloubi.plugins…
-  Object.assign(globalThis, { gloubi: { scene, engine, room, plugins: host, report } });
+  // Pour déboguer depuis la console du navigateur : gloubi.scene, gloubi.room.state, gloubi.plugins, gloubi.net.stats()…
+  Object.assign(globalThis, { gloubi: { scene, engine, room, plugins: host, report, net } });
   console.log("[gloubi] plugins chargés :", report.loaded, "désactivés :", report.disabled);
 
   engine.runRenderLoop(() => {
     const dt = engine.getDeltaTime();
+    // D'abord le réseau (recalage, entrées dues, pas prédits), puis les plugins lisent des poses fraîches.
+    try {
+      net.frame(performance.now());
+    } catch (err) {
+      console.error("[gloubi] réseau :", err);
+    }
     for (const fn of frameFns) fn(dt);
     scene.render();
   });

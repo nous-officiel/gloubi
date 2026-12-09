@@ -43,6 +43,14 @@ declare module "@gloubi/shared" {
       swing: number;
       twist: number;
     };
+    /**
+     * Mouvement d'un corps du joueur (et de ce qui lui est articulé), pour que son client
+     * puisse reprendre la simulation exactement là où en est le serveur (prédiction).
+     * Vitesse linéaire (vx vy vz, m/s), angulaire (wx wy wz, rad/s), et vol après un
+     * lancer : `fly` = secondes écoulées (-1 = pas en vol), `fvx fvz` = vitesse tenue.
+     * Posé et lu par le plugin physics seulement.
+     */
+    motion: { vx: number; vy: number; vz: number; wx: number; wy: number; wz: number; fly: number; fvx: number; fvz: number };
   }
   interface GameEvents {
     /** Demande d'impulsion (ex. explosion, saut). Ignoré si l'entité n'a pas de corps. */

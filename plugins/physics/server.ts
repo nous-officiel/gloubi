@@ -1,6 +1,7 @@
 /**
- * Physique autoritaire : Havok tourne sur le serveur, les clients ne font
- * qu'afficher les `transform` (lissés par le plugin render).
+ * Physique autoritaire : Havok tourne sur le serveur, et c'est lui qui fait foi.
+ * Le client.ts refait la même simulation pour le joueur local (prédiction, voir sim.ts) ;
+ * les autres clients affichent les `transform` interpolés.
  *
  * Pour qu'une entité soit simulée : lui donner `transform` + `body`.
  * Pour la téléporter : modifier son `transform`, ce plugin le détecte.
@@ -19,16 +20,10 @@ import {
   FreeCamera,
   HavokPlugin,
   NullEngine,
-  Physics6DoFConstraint,
+  type Physics6DoFConstraint,
   PhysicsBody,
-  PhysicsConstraintAxis,
   PhysicsMotionType,
   PhysicsPrestepType,
-  PhysicsShapeBox,
-  PhysicsShapeCapsule,
-  PhysicsShapeCylinder,
-  PhysicsShapeSphere,
-  type Physics6DoFLimit,
   Quaternion,
   Scene,
   TransformNode,
@@ -36,12 +31,10 @@ import {
 } from "@babylonjs/core";
 import HavokPhysics from "@babylonjs/havok";
 import type { ServerContext } from "@gloubi/server/context";
+import { bodyKey, type Flight, fly, isKinematic, jointKey, makeJoint, makeShape, pilot, SUB_STEPS } from "./sim.js";
 import "./types.js";
 
-const SUB_STEPS = 2;
 const EPSILON = 1e-3;
-/** Vol libre minimum après un lancer, avant de pouvoir « retoucher le sol » (s). */
-const MIN_FLIGHT = 0.25;
 
 export default async function setup(ctx: ServerContext) {
   // En Node, le module WASM ne peut pas être téléchargé : on lui donne le fichier.
@@ -81,24 +74,23 @@ export default async function setup(ctx: ServerContext) {
     twist: "float32",
   });
 
-  interface Sim {
+  const motions = ctx.defineComponent(
+    "motion",
+    { vx: "float32", vy: "float32", vz: "float32", wx: "float32", wy: "float32", wz: "float32", fly: { type: "float32", default: -1 }, fvx: "float32", fvz: "float32" },
+    { ephemeral: true },
+  );
+
+  interface Sim extends Flight {
     node: TransformNode;
     body: PhysicsBody;
     key: string;
     last: { x: number; y: number; z: number };
     /** Pour un corps cinématique : transform au tick précédent (interpolé pendant les sous-pas). */
     from?: { p: Vector3; q: Quaternion };
-    /** Secondes de vol libre écoulées (piloté par `move` seulement quand undefined). */
-    flying?: number;
-    /** Vitesse horizontale tenue pendant le vol (rien ne freine un lancer, pas même un pantin). */
-    flyVel?: { x: number; z: number };
     /** Lancer demandé, appliqué au prochain tick (après une éventuelle téléportation). */
     launch?: Vector3;
   }
   const sims = new Map<string, Sim>();
-  const keyOf = (b: { shape: string; sx: number; sy: number; sz: number; mass: number; lockRotation: boolean; layers: number; collidesWith: number; kinematic: boolean }) =>
-    `${b.shape}|${b.sx}|${b.sy}|${b.sz}|${b.mass}|${b.lockRotation}|${b.layers}|${b.collidesWith}|${b.kinematic}`;
-  const isKinematic = (b: { mass: number; kinematic: boolean }) => b.kinematic && b.mass <= 0;
 
   /** Articulations créées, rangées par entité porteuse du composant `joint`. */
   interface JointSim {
@@ -108,8 +100,6 @@ export default async function setup(ctx: ServerContext) {
     key: string;
   }
   const jointSims = new Map<string, JointSim>();
-  const jointKeyOf = (j: { to: string; px: number; py: number; pz: number; tx: number; ty: number; tz: number; swing: number; twist: number }) =>
-    `${j.to}|${j.px}|${j.py}|${j.pz}|${j.tx}|${j.ty}|${j.tz}|${j.swing}|${j.twist}`;
 
   function destroyJoint(id: string) {
     const js = jointSims.get(id);
@@ -118,38 +108,11 @@ export default async function setup(ctx: ServerContext) {
     jointSims.delete(id);
   }
 
-  function createJoint(id: string, j: { to: string; px: number; py: number; pz: number; tx: number; ty: number; tz: number; swing: number; twist: number }) {
+  function createJoint(id: string, j: Parameters<typeof jointKey>[0]) {
     const self = sims.get(id);
     const to = sims.get(j.to);
     if (!self || !to || id === j.to) return;
-    // Repère de l'articulation : l'axe Y local de cette entité (torsion) et son X,
-    // exprimés aussi dans le repère de `to` tels qu'ils sont maintenant (pose de repos).
-    const toLocal = (v: Vector3) => v.applyRotationQuaternion(self.node.rotationQuaternion!).applyRotationQuaternion(Quaternion.Inverse(to.node.rotationQuaternion!));
-    const limits: Physics6DoFLimit[] = [
-      { axis: PhysicsConstraintAxis.LINEAR_X, minLimit: 0, maxLimit: 0 },
-      { axis: PhysicsConstraintAxis.LINEAR_Y, minLimit: 0, maxLimit: 0 },
-      { axis: PhysicsConstraintAxis.LINEAR_Z, minLimit: 0, maxLimit: 0 },
-    ];
-    if (j.twist > 0) limits.push({ axis: PhysicsConstraintAxis.ANGULAR_X, minLimit: -j.twist, maxLimit: j.twist });
-    if (j.swing > 0) {
-      limits.push({ axis: PhysicsConstraintAxis.ANGULAR_Y, minLimit: -j.swing, maxLimit: j.swing });
-      limits.push({ axis: PhysicsConstraintAxis.ANGULAR_Z, minLimit: -j.swing, maxLimit: j.swing });
-    }
-    const constraint = new Physics6DoFConstraint(
-      {
-        pivotA: new Vector3(j.tx, j.ty, j.tz),
-        pivotB: new Vector3(j.px, j.py, j.pz),
-        axisA: toLocal(new Vector3(0, 1, 0)),
-        axisB: new Vector3(0, 1, 0),
-        perpAxisA: toLocal(new Vector3(1, 0, 0)),
-        perpAxisB: new Vector3(1, 0, 0),
-      },
-      limits,
-      scene,
-    );
-    to.body.addConstraint(self.body, constraint);
-    constraint.isCollisionsEnabled = false;
-    jointSims.set(id, { constraint, self: self.body, to: to.body, key: jointKeyOf(j) });
+    jointSims.set(id, { constraint: makeJoint(scene, self, to, j), self: self.body, to: to.body, key: jointKey(j) });
   }
 
   function destroy(id: string) {
@@ -179,11 +142,6 @@ export default async function setup(ctx: ServerContext) {
     }
     return seen;
   }
-  const fly = (s: Sim, v: { x: number; z: number }) => {
-    if (Math.hypot(v.x, v.z) <= 0.5) return;
-    s.flying = 0;
-    s.flyVel = { x: v.x, z: v.z };
-  };
   ctx.on("physics:impulse", ({ id, x, y, z }) => {
     const s = sims.get(id);
     if (!s || s.body.getMotionType() !== PhysicsMotionType.DYNAMIC) return;
@@ -206,27 +164,16 @@ export default async function setup(ctx: ServerContext) {
       const t = transforms.get(id);
       if (!t) continue;
       const existing = sims.get(id);
-      if (existing && existing.key === keyOf(b)) continue;
+      if (existing && existing.key === bodyKey(b)) continue;
       destroy(id);
       const node = new TransformNode(`body-${id}`, scene);
       node.position.set(t.x, t.y, t.z);
       node.rotationQuaternion = new Quaternion(t.qx, t.qy, t.qz, t.qw);
       const motion = b.mass > 0 ? PhysicsMotionType.DYNAMIC : isKinematic(b) ? PhysicsMotionType.ANIMATED : PhysicsMotionType.STATIC;
       const body = new PhysicsBody(node, motion, false, scene);
-      const half = Math.max(0, b.sy / 2 - b.sx / 2); // demi-segment d'une capsule
-      body.shape =
-        b.shape === "sphere"
-          ? new PhysicsShapeSphere(Vector3.Zero(), b.sx / 2, scene)
-          : b.shape === "capsule"
-            ? new PhysicsShapeCapsule(new Vector3(0, -half, 0), new Vector3(0, half, 0), b.sx / 2, scene)
-            : b.shape === "cylinder"
-              ? new PhysicsShapeCylinder(new Vector3(0, -b.sy / 2, 0), new Vector3(0, b.sy / 2, 0), b.sx / 2, scene)
-              : new PhysicsShapeBox(Vector3.Zero(), Quaternion.Identity(), new Vector3(b.sx, b.sy, b.sz), scene);
-      body.shape.material = { friction: b.friction, restitution: b.restitution };
-      body.shape.filterMembershipMask = b.layers;
-      body.shape.filterCollideMask = b.collidesWith;
+      body.shape = makeShape(b, scene);
       if (b.mass > 0) body.setMassProperties({ mass: b.mass, ...(b.lockRotation ? { inertia: Vector3.Zero() } : {}) });
-      const sim: Sim = { node, body, key: keyOf(b), last: { x: t.x, y: t.y, z: t.z } };
+      const sim: Sim = { node, body, key: bodyKey(b), last: { x: t.x, y: t.y, z: t.z } };
       if (motion === PhysicsMotionType.ANIMATED) {
         body.setPrestepType(PhysicsPrestepType.ACTION);
         body.disablePreStep = false;
@@ -238,7 +185,7 @@ export default async function setup(ctx: ServerContext) {
     // 1 bis. Articulations : à (re)créer quand le composant ou l'un des deux corps change.
     for (const [id, js] of jointSims) {
       const j = joints.get(id);
-      if (!j || jointKeyOf(j) !== js.key || sims.get(id)?.body !== js.self || sims.get(j.to)?.body !== js.to) destroyJoint(id);
+      if (!j || jointKey(j) !== js.key || sims.get(id)?.body !== js.self || sims.get(j.to)?.body !== js.to) destroyJoint(id);
     }
     for (const [id, j] of joints.entries()) if (!jointSims.has(id)) createJoint(id, j);
 
@@ -263,25 +210,8 @@ export default async function setup(ctx: ServerContext) {
       }
       const m = moves?.get(id);
       if (m && s.body.getMotionType() === PhysicsMotionType.DYNAMIC) {
-        s.body.getLinearVelocityToRef(vel);
-        const grounded = Math.abs(vel.y) < 0.05;
-        if (s.flying !== undefined) {
-          // Lancé : la trajectoire n'appartient plus au joueur jusqu'à l'atterrissage.
-          s.flying += dt;
-          m.jump = false;
-          if (s.flying < MIN_FLIGHT || !grounded) {
-            vel.x = s.flyVel!.x;
-            vel.z = s.flyVel!.z;
-            s.body.setLinearVelocity(vel);
-            continue;
-          }
-          s.flying = undefined;
-        }
-        vel.x = m.x * m.speed;
-        vel.z = m.z * m.speed;
-        if (m.jump && grounded) vel.y = m.jumpSpeed;
+        pilot(s.body, m, m.jump, s, dt, vel);
         m.jump = false;
-        s.body.setLinearVelocity(vel);
       }
     }
 
@@ -314,14 +244,39 @@ export default async function setup(ctx: ServerContext) {
       const t = transforms.get(id)!;
       const p = s.node.position;
       const r = s.node.rotationQuaternion!;
+      // q et -q sont la même rotation : on garde le signe du pas précédent, sinon les
+      // clients, qui interpolent composante par composante, passeraient par zéro.
+      const sign = r.x * t.qx + r.y * t.qy + r.z * t.qz + r.w * t.qw < 0 ? -1 : 1;
       t.x = p.x;
       t.y = p.y;
       t.z = p.z;
-      t.qx = r.x;
-      t.qy = r.y;
-      t.qz = r.z;
-      t.qw = r.w;
+      t.qx = sign * r.x;
+      t.qy = sign * r.y;
+      t.qz = sign * r.z;
+      t.qw = sign * r.w;
       s.last = { x: t.x, y: t.y, z: t.z };
+    }
+
+    // 5. Mouvement des corps des joueurs (et de leurs articulés) : de quoi les prédire côté client.
+    const players = ctx.component("player")!;
+    const predicted = new Set<string>();
+    if (moves) for (const [id] of moves.entries()) if (players.has(id) && sims.has(id)) for (const o of connected(id)) predicted.add(o);
+    for (const [id] of motions.entries()) if (!predicted.has(id)) motions.remove(id);
+    for (const id of predicted) {
+      const s = sims.get(id);
+      if (!s || s.body.getMotionType() !== PhysicsMotionType.DYNAMIC) continue;
+      const mo = motions.get(id) ?? motions.add(id);
+      s.body.getLinearVelocityToRef(vel);
+      mo.vx = vel.x;
+      mo.vy = vel.y;
+      mo.vz = vel.z;
+      s.body.getAngularVelocityToRef(vel);
+      mo.wx = vel.x;
+      mo.wy = vel.y;
+      mo.wz = vel.z;
+      mo.fly = s.flying ?? -1;
+      mo.fvx = s.flyVel?.x ?? 0;
+      mo.fvz = s.flyVel?.z ?? 0;
     }
   });
 }
