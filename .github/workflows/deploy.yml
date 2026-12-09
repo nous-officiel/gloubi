@@ -1,5 +1,5 @@
 # À chaque fusion sur main : CI, puis image ghcr.io/<dépôt>:latest, puis appel du webhook
-# du VPS (seulement si les secrets DEPLOY_WEBHOOK_URL et DEPLOY_WEBHOOK_SECRET existent).
+# du VPS (seulement si le secret DEPLOY_WEBHOOK_URL existe, ex. un webhook Arcane).
 # L'instance « stable » n'est jamais touchée ici : voir deploy/README.md.
 name: Deploy latest
 
@@ -52,12 +52,17 @@ jobs:
           URL: ${{ secrets.DEPLOY_WEBHOOK_URL }}
           SECRET: ${{ secrets.DEPLOY_WEBHOOK_SECRET }}
         run: |
-          if [ -z "$URL" ] || [ -z "$SECRET" ]; then
-            echo "::notice::Secrets DEPLOY_WEBHOOK_URL / DEPLOY_WEBHOOK_SECRET absents : pas de déploiement automatique."
+          if [ -z "$URL" ]; then
+            echo "::notice::Secret DEPLOY_WEBHOOK_URL absent : pas de déploiement automatique."
             exit 0
           fi
           body=$(printf '{"sha":"%s","ref":"%s"}' "$GITHUB_SHA" "$GITHUB_REF")
-          sig=$(printf '%s' "$body" | openssl dgst -sha256 -hmac "$SECRET" | awk '{print $2}')
-          curl --fail-with-body --silent --show-error --max-time 20 --retry 3 \
-            -H "Content-Type: application/json" -H "X-Gloubi-Signature: sha256=$sig" \
+          # Avec Arcane, le jeton est dans l'URL et la signature est inutile (ignorée).
+          # DEPLOY_WEBHOOK_SECRET sert si tu mets ton propre récepteur devant.
+          sig=""
+          if [ -n "$SECRET" ]; then
+            sig="sha256=$(printf '%s' "$body" | openssl dgst -sha256 -hmac "$SECRET" | awk '{print $2}')"
+          fi
+          curl --fail-with-body --silent --show-error --max-time 20 --retry 3 -X POST \
+            -H "Content-Type: application/json" ${sig:+-H "X-Gloubi-Signature: $sig"} \
             --data "$body" "$URL"

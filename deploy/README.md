@@ -1,78 +1,49 @@
-# Déployer gloubi sur un VPS
+# Déployer gloubi avec Arcane
 
-Deux instances, chacune avec sa propre base de données :
+Deux projets Arcane indépendants, chacun avec ses propres données :
 
-| Instance | Image | Quand elle change |
-|---|---|---|
-| **latest** | `ghcr.io/nous-officiel/gloubi:latest` | toute seule, à chaque fusion sur `main` (via le webhook) |
-| **stable** | une image figée par son digest (`…@sha256:…`) | quand **tu** lances `./promote.sh` |
+| Projet | Fichier | Port | Quand il change |
+|---|---|---|---|
+| **gloubi-latest** | [`latest/compose.yaml`](latest/compose.yaml) | 2567 | tout seul, après chaque fusion sur `main` (webhook Arcane) |
+| **gloubi-stable** | [`stable/compose.yaml`](stable/compose.yaml) | 2568 | quand **tu** changes l'image dans son `.env` |
 
-Pas d'étiquette à gérer : GitHub ne pousse que `latest`. Le digest sert d'identifiant
-exact d'une image. `stable` en garde un, et le précédent pour revenir en arrière.
+Une seule image (`ghcr.io/nous-officiel/gloubi`) sert le jeu et la page web sur le même port.
+Quand le conteneur redémarre, les joueurs voient leur page se recharger toute seule.
 
-```
-GitHub (fusion sur main)
-  └─ Actions : tests → build → push ghcr.io/…/gloubi:latest → POST signé vers le webhook
-VPS (docker compose, ce dossier)
-  caddy   :80/:443   HTTPS auto ; latest.<domaine> → latest, <domaine> → stable, /hooks/* → webhook
-  latest             tire la nouvelle image et redémarre à chaque appel du webhook
-  stable             ne bouge pas tant que tu ne lances pas ./promote.sh
-  webhook            vérifie la signature HMAC puis lance « docker compose pull/up latest »
-```
+## Installation
 
-Quand une instance redémarre, les joueurs connectés voient la page se recharger toute seule.
+1. **latest** : *Projects → New*, nom `gloubi-latest`, colle `latest/compose.yaml`, déploie.
+   Le jeu répond sur `http://<ip-du-vps>:2567`.
+2. **Webhook** : dans Arcane, crée un webhook entrant, cible le conteneur `gloubi-latest`
+   (ou le projet `gloubi-latest`), action **update**. Copie l'URL complète
+   (`https://<arcane>/api/webhooks/trigger/<jeton>` : le jeton n'est affiché qu'une fois).
+3. **GitHub** : *Settings → Secrets and variables → Actions*, secret `DEPLOY_WEBHOOK_URL` = cette URL.
+   Le jeton est le seul mot de passe : garde l'URL secrète.
+4. **stable** : *Projects → New*, nom `gloubi-stable`, colle `stable/compose.yaml`, et dans son
+   `.env` (voir `stable/.env.example`) mets `GLOUBI_IMAGE` = une image figée par son digest.
 
-## Installation (une fois)
+Si le paquet ghcr.io est privé, ajoute le registre dans Arcane (*Registries*, type générique,
+hôte `ghcr.io`, ton login GitHub et un jeton qui a le droit `read:packages`). Plus simple :
+rends le paquet public (*nous-officiel → Packages → gloubi → Package settings*).
 
-Prérequis : Docker et le plugin compose sur le VPS, deux noms de domaine (ou sous-domaines)
-qui pointent vers son IP, ports 80 et 443 ouverts.
+## Passer une version en stable
 
-```bash
-git clone https://github.com/nous-officiel/gloubi.git && cd gloubi/deploy
-cp .env.example .env
-openssl rand -hex 32          # → colle-le dans .env (DEPLOY_WEBHOOK_SECRET) et dans GitHub
-nano .env                     # domaines
-docker compose up -d
-./promote.sh                  # fige stable sur l'image actuelle de latest
-```
+1. Récupère le digest de la version qui tourne sur latest : *Images* dans Arcane, ou la page du
+   paquet sur GitHub (chaque version y a son `sha256:…`). Le commit correspondant est donné par
+   `http://<ip-du-vps>:2567/version`.
+2. Dans le `.env` de `gloubi-stable` :
+   `GLOUBI_IMAGE=ghcr.io/nous-officiel/gloubi@sha256:…`
+3. *Redeploy*. Pour revenir en arrière, remets l'ancien digest (garde-le en commentaire dans le `.env`).
 
-Si le paquet ghcr.io est privé (page *Packages* du dépôt), connecte d'abord le VPS
-avec un jeton GitHub qui a le droit `read:packages` :
-`docker login ghcr.io -u <ton-login>`. Le webhook réutilise ces identifiants.
+Un digest ne change jamais : l'auto-update d'Arcane ne touche pas à stable, même s'il est activé.
 
-Côté GitHub (*Settings → Secrets and variables → Actions*) :
+## HTTPS et noms de domaine
 
-- `DEPLOY_WEBHOOK_URL` = `https://latest.<ton-domaine>/hooks/deploy`
-- `DEPLOY_WEBHOOK_SECRET` = le même secret que dans `.env`
-
-Sans ces deux secrets, la CI pousse l'image et s'arrête là (rien n'échoue).
-
-## Au quotidien
-
-```bash
-./promote.sh              # stable ← ce qui tourne sur latest en ce moment
-./promote.sh previous     # retour à la version stable d'avant
-./promote.sh ghcr.io/nous-officiel/gloubi@sha256:…   # une image précise
-docker compose logs -f webhook latest                # suivre un déploiement
-curl https://latest.<ton-domaine>/version            # le commit qui tourne
-```
-
-Redéployer latest à la main : `docker compose pull latest && docker compose up -d latest`.
+Les compose exposent des ports bruts. Pour `https://gloubi.ton-domaine`, branche ton reverse proxy
+(celui d'Arcane, Traefik, Caddy, Nginx Proxy Manager…) sur les ports 2567 et 2568. Le jeu
+utilise des WebSocket sur le même port : la plupart des proxys les laissent passer sans réglage.
 
 ## Sauvegardes
 
-Les données des plugins (`ctx.store`) sont dans les volumes `gloubi_latest-data` et
-`gloubi_stable-data` (un fichier SQLite chacun). Pour copier celle de stable :
-
-```bash
-docker compose cp stable:/data/gloubi.sqlite ./stable-$(date +%F).sqlite
-```
-
-## Sécurité
-
-Le conteneur `webhook` a accès au socket Docker : il a donc la main sur tout le VPS.
-Il ne fait qu'une chose : vérifier la signature HMAC-SHA256 du corps de la requête avec
-ton secret, puis lancer une commande fixe. Personne ne peut lui passer de commande.
-Si tu as déjà un reverse proxy sur le VPS (Traefik, nginx…), retire le service
-`caddy` et route les deux domaines vers les ports 2567 de `latest` et `stable`, ainsi que
-`/hooks/` vers le port 9000 de `webhook`.
+Les données des plugins (`ctx.store`) sont un fichier SQLite par instance, dans le volume `data`
+de chaque projet (`/data/gloubi.sqlite` dans le conteneur).

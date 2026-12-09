@@ -1,0 +1,16 @@
+# gloubi « latest » : suit main. À coller dans Arcane comme un projet à part.
+# GitHub appelle un webhook Arcane (action « update » sur ce conteneur) après chaque
+# fusion : Arcane tire la nouvelle image et recrée le conteneur.
+services:
+  gloubi:
+    image: ghcr.io/nous-officiel/gloubi:latest
+    container_name: gloubi-latest
+    pull_policy: always
+    restart: unless-stopped
+    ports:
+      - "${GLOUBI_PORT:-2567}:2567"
+    volumes:
+      - data:/data
+
+volumes:
+  data:

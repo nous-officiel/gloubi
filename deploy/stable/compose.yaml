@@ -1,0 +1,15 @@
+# gloubi « stable » : ne bouge que quand tu changes GLOUBI_IMAGE dans le .env du projet
+# (une image figée par son digest), puis « Redeploy » dans Arcane.
+# Un digest ne change jamais : l'auto-update d'Arcane ne touchera pas à ce conteneur.
+services:
+  gloubi:
+    image: ${GLOUBI_IMAGE:?mets dans le .env une image figée, ex. ghcr.io/nous-officiel/gloubi@sha256:…}
+    container_name: gloubi-stable
+    restart: unless-stopped
+    ports:
+      - "${GLOUBI_PORT:-2568}:2567"
+    volumes:
+      - data:/data
+
+volumes:
+  data:
