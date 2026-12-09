@@ -6,6 +6,8 @@
  */
 import type { ClientContext } from "@gloubi/client/context";
 import type { IdleView } from "./game.js";
+import { distXZ, MARMITE, STIR_RADIUS } from "./lieu.js";
+import { createScene3d } from "./scene3d.js";
 import { CAPACITY_GROWTH, COURS_MAX, COURS_MIN, COURS_MOYEN, ESSENCE_BONUS, euros, fmt, LEVEL_GROWTH, LOTS, prixHT } from "./game.js";
 
 const isTyping = () => document.activeElement instanceof HTMLInputElement || document.activeElement instanceof HTMLTextAreaElement;
@@ -68,7 +70,7 @@ export default function setup(ctx: ClientContext) {
       "background:radial-gradient(circle at 35% 30%,#d79bff,#7a2fd0);font-size:42px;transition:transform .06s",
     "🫧",
   );
-  stir.title = "Touiller la marmite : des gloubis, et la marmite se réchauffe";
+  stir.title = "Touiller la marmite : des gloubis, et la marmite se réchauffe (à côté de la marmite)";
   const clickInfo = el("div", "text-align:center;font-size:11px;opacity:.8");
   const pop = el("div", "min-height:18px;text-align:center;color:#ffd84d;transition:opacity .6s;opacity:0");
 
@@ -240,7 +242,9 @@ export default function setup(ctx: ClientContext) {
     const prev = v.level > 1 ? v.nextLevel / LEVEL_GROWTH : 0;
     levelLabel.textContent = `Niveau ${v.level + 1} à ${fmt(v.nextLevel)}`;
     lvlFill.style.width = `${Math.min(100, Math.max(0, ((v.total - prev) / (v.nextLevel - prev)) * 100))}%`;
-    clickInfo.textContent = `+${fmt(v.clickValue * v.frenzy)} par touillage${v.frenzy > 1 ? ` · 🌪️ frénésie ×${v.frenzy}` : ""}`;
+    clickInfo.textContent = near
+      ? `+${fmt(v.clickValue * v.frenzy)} par touillage${v.frenzy > 1 ? ` · 🌪️ frénésie ×${v.frenzy}` : ""} · ou maintiens E`
+      : "Pour touiller, va sur l'Île du Gloubi (passerelle au nord-ouest de la Place)";
 
     if (currentTab === "machines") {
       capName.textContent = `🍲 Agrandir la marmite (→ ${fmt(v.capacity * CAPACITY_GROWTH)})`;
@@ -294,6 +298,7 @@ export default function setup(ctx: ClientContext) {
     extra = 0;
     if (coursChanged) drawCours(s.coursHist);
     if (s.votes === 0) myVote = false; // après une vidange, les votes repartent de zéro
+    scene3d.update(s);
   });
   ctx.onMessage<{ name: string; gain: number }>("pop", ({ name, gain }) => showPop(`${name} touille : +${fmt(gain)}`));
   ctx.onMessage<{ name: string; label: string; count: number }>("bought", ({ name, label, count }) => showPop(`${name} achète ${count} × ${label}`));
@@ -301,16 +306,50 @@ export default function setup(ctx: ClientContext) {
   ctx.onMessage<{ text: string }>("sell-error", ({ text }) => showPop(text));
   ctx.onMessage<{ text: string }>("news", ({ text }) => showPop(text));
 
-  stir.addEventListener("click", () => {
+  // ---------------------------------------------------------------- touiller (près de la marmite seulement)
+  const scene3d = createScene3d(ctx);
+  ctx.onMessage<{ gain: number }>("vidange-fx", () => scene3d.vidange());
+
+  let near = false;
+  let holdingE = false;
+  let lastStir = 0;
+  const stirOnce = () => {
+    if (!near) return;
     ctx.send("click", {});
     // Retour immédiat ; le serveur corrige au prochain état.
     if (v) extra += v.clickValue * v.frenzy;
+    lastStir = performance.now();
     stir.style.transform = "scale(.92)";
     setTimeout(() => (stir.style.transform = ""), 70);
+  };
+  stir.addEventListener("click", stirOnce);
+  window.addEventListener("keydown", (e) => {
+    if (e.code === "KeyE" && !isTyping()) holdingE = true;
   });
+  window.addEventListener("keyup", (e) => {
+    if (e.code === "KeyE") holdingE = false;
+  });
+  window.addEventListener("blur", () => (holdingE = false));
+
+  // Indice au sol : « Maintiens E pour touiller ».
+  const stirHint = el(
+    "div",
+    "position:absolute;left:50%;bottom:22%;transform:translateX(-50%);padding:6px 12px;border-radius:8px;display:none;" +
+      "background:rgba(25,12,45,.8);border:1px solid #b06cff;color:#fff;font:14px sans-serif",
+  );
+  const eKey = el("kbd", "display:inline-block;padding:0 6px;margin:0 4px;border-radius:4px;border:1px solid #e3c2ff;background:#3a2160;font:bold 13px monospace", "E");
+  stirHint.append("Maintiens", eKey, "pour touiller la marmite");
+  ctx.ui.appendChild(stirHint);
 
   // ---------------------------------------------------------------- chaque image
-  ctx.onFrame(() => {
+  ctx.onFrame((dtMs) => {
+    const me = ctx.pose(ctx.selfId);
+    near = !!me && distXZ(me, MARMITE) <= STIR_RADIUS && Math.abs(me.y - MARMITE.y) < 4;
+    stirHint.style.display = near && !open ? "block" : "none";
+    stir.disabled = !near;
+    stir.style.filter = near ? "" : "grayscale(1) opacity(.5)";
+    stir.style.cursor = near ? "pointer" : "not-allowed";
+    if (near && holdingE && performance.now() - lastStir > 110) stirOnce();
     if (!v) return;
     const now = performance.now();
     const dt = (now - receivedAt) / 1000;
@@ -324,5 +363,6 @@ export default function setup(ctx: ClientContext) {
       popUntil = 0;
     }
     if (open) render(shown, heat);
+    scene3d.frame(dtMs, heat, shown / v.capacity, shown, near && now - lastStir < 400);
   });
 }

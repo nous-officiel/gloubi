@@ -8,10 +8,16 @@ import {
   advance, bougerCours, buy, buyCapacity, buyUpgrade, capacity, click, COURS_PERIODE_S, essenceGain, FRENZY_MAX, FRENZY_WINDOW_MS,
   fmt, levelOf, loadState, LOTS, MACHINES, OFFLINE_CAP_S, saisieVente, vidange, view,
 } from "./game.js";
+import { distXZ, ILE, MARMITE, PASSERELLE, STIR_RADIUS_SERVER } from "./lieu.js";
 
 const CLICK_COOLDOWN_MS = 80; // ~12 clics/s max par joueur
 const SAVE_EVERY_S = 10;
 const MAX_BUY = 100;
+/**
+ * Clé de sauvegarde. Changer de clé repart d'une marmite neuve (remise à zéro voulue à l'arrivée
+ * de l'Île du Gloubi) ; l'ancienne partie reste en base sous "state", rien n'est effacé.
+ */
+const SAVE_KEY = "state-v2";
 
 declare module "@gloubi/shared" {
   interface GameEvents {
@@ -29,7 +35,7 @@ declare module "@gloubi/shared" {
 const Buy = z.object({ machine: z.string().max(40), count: z.number().int().min(1).max(MAX_BUY).optional() });
 
 export default function setup(ctx: ServerContext) {
-  const state = loadState(ctx.store.get("state"), Date.now());
+  const state = loadState(ctx.store.get(SAVE_KEY), Date.now());
   // Ce qui a été produit pendant que le serveur était éteint (plafonné, et la marmite refroidit).
   const offline = advance(state, Date.now(), OFFLINE_CAP_S);
   if (offline >= 1) ctx.log(`${fmt(offline)} gloubis produits hors ligne`);
@@ -52,8 +58,17 @@ export default function setup(ctx: ServerContext) {
     return Math.min(FRENZY_MAX, Math.max(1, n));
   };
 
-  const save = () => ctx.store.set("state", state);
-  const snapshot = () => view(state, { frenzy: frenzy(), votes: votes.size, votesNeeded: votesNeeded() });
+  const save = () => ctx.store.set(SAVE_KEY, state);
+  /** Joueurs qui touillent en ce moment (un clic il y a moins de 0,6 s). */
+  const stirrers = () => {
+    const now = Date.now();
+    return [...lastClick].filter(([, t]) => now - t < 600).map(([id]) => id);
+  };
+  const snapshot = () => view(state, { frenzy: frenzy(), votes: votes.size, votesNeeded: votesNeeded(), stirrers: stirrers() });
+  const nearPot = (id: string) => {
+    const t = ctx.component("transform")?.get(id);
+    return !!t && distXZ(t, MARMITE) <= STIR_RADIUS_SERVER && Math.abs(t.y - MARMITE.y) < 4;
+  };
   const sync = () => ctx.broadcast("state", snapshot());
   const announce = (text: string) => ctx.broadcast("news", { text });
 
@@ -77,11 +92,45 @@ export default function setup(ctx: ServerContext) {
     const gain = vidange(state, Date.now()); // garde l'essence, les fans et le cours
     votes.clear();
     level = 1;
+    ctx.broadcast("vidange-fx", { gain });
     ctx.emit("idle:vidange", { essence: state.essence, gain });
     sync();
     save();
     return gain;
   };
+
+  // L'Île du Gloubi : un disque d'herbe solide, son dessous de roche, une passerelle depuis la Place,
+  // et un corps invisible pour la marmite (qui elle-même est dessinée par scene3d.ts).
+  ctx.on("world:ready", () => {
+    const put = (p: { x: number; y: number; z: number; kind: string; sx: number; sy: number; sz?: number; color: string; rot?: number; body?: boolean; glow?: number; invisible?: boolean }) => {
+      const id = ctx.world.create();
+      const q = p.rot ? { qx: 0, qy: Math.sin(p.rot / 2), qz: 0, qw: Math.cos(p.rot / 2) } : {};
+      ctx.component("transform")!.add(id, { x: p.x, y: p.y, z: p.z, ...q });
+      const sz = p.sz ?? p.sx;
+      if (!p.invisible) ctx.component("shape")?.add(id, { kind: p.kind, sx: p.sx, sy: p.sy, sz, color: p.color, glow: p.glow ?? 0 });
+      if (p.body !== false && (p.kind === "box" || p.kind === "cylinder")) {
+        ctx.component("body")?.add(id, { shape: p.kind, sx: p.sx, sy: p.sy, sz, mass: 0 });
+      }
+    };
+    const d = ILE.r * 2;
+    put({ x: ILE.x, y: ILE.y - 0.5, z: ILE.z, kind: "cylinder", sx: d, sy: 1, color: "#7d5fa8" });
+    put({ x: ILE.x, y: ILE.y - 0.97, z: ILE.z, kind: "cylinder", sx: d * 0.92, sy: 0.08, color: "#5e8a4f", body: false });
+    put({ x: ILE.x, y: ILE.y - 1 - ILE.r * 0.3, z: ILE.z, kind: "cone", sx: d * 0.85, sy: ILE.r * 0.6, sz: d, color: "#5b4a6e", body: false });
+    put({ x: ILE.x, y: ILE.y - 1 - ILE.r * 0.95, z: ILE.z, kind: "cone", sx: 0, sy: ILE.r * 0.7, sz: d * 0.8, color: "#3e3350", body: false });
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2;
+      put({ x: ILE.x + Math.cos(a) * ILE.r * 0.7, y: ILE.y - 1 - ILE.r * 0.45, z: ILE.z + Math.sin(a) * ILE.r * 0.7, kind: "cone", sx: 0, sy: 2.6, sz: 0.9, color: "#c77dff", glow: 0.9, body: false });
+    }
+    // Passerelle en bois avec garde-corps.
+    const P = PASSERELLE;
+    put({ x: P.x, y: -0.2, z: P.z, kind: "box", sx: P.largeur, sy: 0.4, sz: P.longueur, color: "#8a5a33", rot: P.rot });
+    for (const side of [-1, 1]) {
+      const ox = Math.cos(P.rot) * side * (P.largeur / 2), oz = -Math.sin(P.rot) * side * (P.largeur / 2);
+      put({ x: P.x + ox, y: 0.45, z: P.z + oz, kind: "box", sx: 0.15, sy: 0.9, sz: P.longueur, color: "#6b4426", rot: P.rot });
+    }
+    // Corps de la marmite (invisible) : on ne traverse pas la marmite.
+    put({ x: MARMITE.x, y: MARMITE.y + 1, z: MARMITE.z, kind: "cylinder", sx: 3.4, sy: 2, color: "#000000", invisible: true });
+  });
 
   ctx.on("player:join", ({ id }) => ctx.sendTo(id, "state", snapshot()));
   ctx.on("player:leave", ({ id }) => {
@@ -113,6 +162,7 @@ export default function setup(ctx: ServerContext) {
   ctx.onMessage("click", z.object({}), (from) => {
     const now = Date.now();
     if (now - (lastClick.get(from) ?? 0) < CLICK_COOLDOWN_MS) return;
+    if (!nearPot(from)) return; // on touille sur l'Île du Gloubi, pas à distance
     lastClick.set(from, now);
     const name = nameOf(from);
     const gain = click(state, name, frenzy());

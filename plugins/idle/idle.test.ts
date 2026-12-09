@@ -130,7 +130,7 @@ describe("idle (serveur)", () => {
       log: vi.fn(),
       broadcast: vi.fn(),
       sendTo: vi.fn(),
-      component: () => ({ get: () => ({ name: "Zorg" }), entries: () => players.map((p) => [p, { name: p }]).values() }),
+      component: () => ({ get: () => ({ name: "Zorg", x: -44, y: 0, z: 44 }), entries: () => players.map((p) => [p, { name: p }]).values() }),
       store: { get: (k: string) => data.get(k), set: (k: string, v: unknown) => void data.set(k, v) },
       onMessage: (type: string, schema: { parse(v: unknown): unknown }, fn: (from: string, p: unknown) => void) => {
         handlers[type] = (from, p) => fn(from, schema.parse(p));
@@ -157,7 +157,7 @@ describe("idle (serveur)", () => {
     for (let i = 0; i < 15; i++) handlers.click!(`p${i}`, {});
     handlers.buy!("a", { machine: "cuillere", count: 5 });
     expect(ctx.emit).toHaveBeenCalledWith("idle:achat", expect.objectContaining({ machine: "cuillere" }));
-    expect(data.get("state")).toMatchObject({ owned: { cuillere: expect.any(Number) } });
+    expect(data.get("state-v2")).toMatchObject({ owned: { cuillere: expect.any(Number) } });
   });
 
   it("refuse les messages mal formés", () => {
@@ -172,7 +172,7 @@ describe("idle (serveur)", () => {
     expect(ctx2.ctx.emit).not.toHaveBeenCalledWith("idle:vidange", expect.anything());
     ctx2.handlers.vote!("b", { yes: true });
     expect(ctx2.ctx.emit).toHaveBeenCalledWith("idle:vidange", { essence: 1, gain: 1 });
-    expect(ctx2.data.get("state")).toMatchObject({ essence: 1, gloubis: 0 });
+    expect(ctx2.data.get("state-v2")).toMatchObject({ essence: 1, gloubis: 0 });
     const pauvre = fakeCtxWith({ total: 10 }, ["a"]);
     pauvre.handlers.vote!("a", { yes: true }); // pas assez produit : rien
     expect(pauvre.ctx.emit).not.toHaveBeenCalledWith("idle:vidange", expect.anything());
@@ -180,7 +180,7 @@ describe("idle (serveur)", () => {
 
   function fakeCtxWith(state: object, players: string[]) {
     const handlers: Record<string, (from: string, p: unknown) => void> = {};
-    const data = new Map<string, unknown>([["state", { ...state, at: Date.now() }]]);
+    const data = new Map<string, unknown>([["state-v2", { ...state, at: Date.now() }]]);
     const ctx = {
       name: "idle",
       on: vi.fn(),
@@ -188,7 +188,7 @@ describe("idle (serveur)", () => {
       log: vi.fn(),
       broadcast: vi.fn(),
       sendTo: vi.fn(),
-      component: () => ({ get: () => ({ name: "Zorg" }), entries: () => players.map((p) => [p, { name: p }]).values() }),
+      component: () => ({ get: () => ({ name: "Zorg", x: -44, y: 0, z: 44 }), entries: () => players.map((p) => [p, { name: p }]).values() }),
       store: { get: (k: string) => data.get(k), set: (k: string, v: unknown) => void data.set(k, v) },
       onMessage: (type: string, schema: { parse(v: unknown): unknown }, fn: (from: string, p: unknown) => void) => {
         handlers[type] = (from, p) => fn(from, schema.parse(p));
@@ -211,7 +211,7 @@ describe("idle (serveur)", () => {
     expect(passees).toHaveLength(1);
     expect(passees[0]!.lignes[0]!.debit).toBe(120); // 1 € HT + 20 % de TVA
     expect(ctx.broadcast).toHaveBeenCalledWith("sold", { name: "Zorg", lot: 500, ttc: 120 });
-    expect((data.get("state") as { gloubis: number }).gloubis).toBeCloseTo(100, 0);
+    expect((data.get("state-v2") as { gloubis: number }).gloubis).toBeCloseTo(100, 0);
     handlers.sell!("a", { lot: 500 }); // plus assez
     expect(ctx.sendTo).toHaveBeenLastCalledWith("a", "sell-error", expect.anything());
     handlers.sell!("a", { lot: 42 }); // lot inconnu : rien
@@ -238,5 +238,34 @@ describe("idle (écriture de vente)", () => {
     const c = saisie.lignes.reduce((t, l) => t + l.credit, 0);
     expect(d).toBe(c);
     expect(saisie.lignes.map((l) => l.compte)).toEqual(["512", "701", "44571"]);
+  });
+});
+
+describe("idle (Île du Gloubi)", () => {
+  it("toutes les machines tiennent sur l'île, hors du couloir de la passerelle", async () => {
+    const { ANNEAUX, ENTREE, ILE, MARMITE, slot, distXZ } = await import("./lieu.js");
+    for (const [key, ring] of Object.entries(ANNEAUX)) {
+      for (let i = 0; i < ring.max; i++) {
+        const s = slot(key, i);
+        expect(distXZ(s, ILE)).toBeLessThan(ILE.r - 1.5);
+        if (key === "trou-noir") continue;
+        const d = Math.abs(((s.a - ENTREE + Math.PI * 3) % (Math.PI * 2)) - Math.PI);
+        expect(d).toBeGreaterThan(0.4); // le couloir reste libre
+        expect(distXZ(s, MARMITE)).toBeGreaterThan(4.5); // et la zone pour touiller aussi
+      }
+    }
+  });
+
+  it("on ne touille pas loin de la marmite", () => {
+    const handlers: Record<string, (from: string, p: unknown) => void> = {};
+    const ctx = {
+      name: "idle", on: vi.fn(), emit: vi.fn(), log: vi.fn(), broadcast: vi.fn(), sendTo: vi.fn(),
+      component: () => ({ get: () => ({ name: "Loin", x: 0, y: 0, z: 0 }), entries: () => [].values() }),
+      store: { get: () => undefined, set: () => {} },
+      onMessage: (type: string, _s: unknown, fn: (from: string, p: unknown) => void) => void (handlers[type] = fn),
+    };
+    setup(ctx as never);
+    handlers.click!("a", {});
+    expect(ctx.broadcast).not.toHaveBeenCalled();
   });
 });
