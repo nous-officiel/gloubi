@@ -123,7 +123,7 @@ export default function setup(ctx: ClientContext) {
     const transforms = ctx.component("transform");
     let n = 0;
     for (const [id, s] of salaries.entries()) {
-      const tr = transforms.get(id);
+      const tr = ctx.pose(id) ?? transforms.get(id); // là où il est dessiné
       if (!s.greve || !tr) continue;
       const p = Vector3.Project(proj.set(tr.x, tr.y + 1.1, tr.z), Matrix.IdentityReadOnly, ctx.scene.getTransformMatrix(), vue);
       if (p.z < 0 || p.z > 1) continue;

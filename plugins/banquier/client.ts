@@ -153,7 +153,7 @@ export default function setup(ctx: ClientContext) {
     let trouve: [string, { phase: string; message: string; offre: number }] | undefined;
     for (const e of ctx.component("banquier").entries()) trouve = e;
     const transforms = ctx.component("transform");
-    const t = trouve ? transforms.get(trouve[0]) : undefined;
+    const t = trouve ? (ctx.pose(trouve[0]) ?? transforms.get(trouve[0])) : undefined; // là où il est dessiné
     if (!trouve || !t) {
       bulle.hidden = indice.hidden = true;
       attente = undefined;

@@ -50,6 +50,36 @@ ctx.onMessage("boum", z.object({}), (from) => {
 
 Exemple complet : `plugins/example-hello/` (touche H).
 
+Le message part à l'appui et l'effet revient après un aller-retour réseau : parfait pour une action
+ponctuelle. Pour ce qui doit répondre **à l'instant** (bouger, viser, tirer), voir la recette suivante.
+
+## Une commande qui répond tout de suite (déplacement, visée, tir)
+
+Une **entrée** (envoyée à chaque pas, dans l'ordre) plutôt qu'un message, et, si l'effet doit se voir
+sans attendre le serveur, une **prédiction** côté client. Le modèle : `plugins/movement/` (l'entrée
+`move`) et `plugins/physics/client.ts` (qui prédit le joueur avec Havok). Le détail est dans
+[`plugins.md`](plugins.md#entrées--ce-que-le-joueur-veut-faire-à-chaque-pas).
+
+```ts
+// types.ts : declare module "@gloubi/shared" { interface Inputs { dash: { go: boolean } } }
+
+// server.ts : un dash. Le client dit seulement « dash ! », le serveur décide de l'effet.
+ctx.defineInput("dash", { go: "boolean" });
+ctx.on("tick", () => {
+  for (const [id] of ctx.component("player")!.entries()) {
+    if (ctx.input("dash", id)?.go) ctx.emit("physics:impulse", { id, x: 0, y: 2, z: 6 });
+  }
+});
+
+// client.ts
+const dash = ctx.input("dash");
+addEventListener("keydown", (e) => { if (e.code === "KeyE" && !e.repeat) dash.go = true; });
+```
+
+Sans prédiction, ce dash se voit après un aller-retour. Pour qu'il parte tout de suite, rejoue-le
+dans un `ctx.predict` (même effet que le serveur, sur la simulation locale) ou demande au plugin
+`physics` un point d'accroche pour les impulsions prédites.
+
 ## Une donnée sur les joueurs (pv, score, équipe…)
 
 Définis un composant, ajoute-le à l'arrivée : tous les clients le voient.

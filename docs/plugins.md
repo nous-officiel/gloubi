@@ -37,6 +37,7 @@ vers tous les clients). Un joueur est une entité dont l'id est son id de sessio
 | `body` | plugin `physics` | `shape` (`box`/`sphere`/`capsule`/`cylinder`), `sx sy sz`, `mass` (0 = fixe), `friction`, `restitution`, `lockRotation`, `layers` `collidesWith` (masques de collision), `kinematic` (fixe que tu déplaces toi-même à chaque tick : plateforme, bras tournant) |
 | `joint` | plugin `physics` | `to` (entité à laquelle s'attacher), `px py pz` / `tx ty tz` (pivot dans chaque repère local), `swing` `twist` (angles max, 0 = libre) |
 | `move` | plugin `movement` | `x z` (direction, longueur ≤ 1), `speed`, `jump`, `jumpSpeed` |
+| `motion` | plugin `physics` | vitesses (`vx vy vz`, `wx wy wz`) et vol (`fly fvx fvz`) des corps des joueurs : ce qu'il faut au client pour les prédire |
 
 Une entité avec `transform` + `shape` est affichée. Avec `transform` + `body`, elle est simulée.
 Avec `move` en plus, elle se déplace. Combine-les librement, et ajoute les tiens.
@@ -90,6 +91,10 @@ shapes.onRemove((_shape, id) => { /* nettoie ce que tu as créé pour id */ });
 ctx.onFrame(() => { const me = ctx.component("transform").get(ctx.selfId); });
 ```
 
+`transform` est le **dernier état reçu**, brut : bien pour la logique (« suis-je près de l'écran ? »).
+Pour **dessiner** quelque chose qui suit une entité (mesh, bulle, étiquette), lis plutôt
+`ctx.pose(id)` : la position prédite pour le joueur local, interpolée pour le reste (voir « Réseau »).
+
 ## Événements (entre plugins, dans un même processus)
 
 `ctx.on(nom, fn)` / `ctx.emit(nom, data)`. `emit` est **synchrone** : quand il rend la main,
@@ -101,7 +106,7 @@ des autres plugins (« ce joueur va prendre 10 dégâts, quelqu'un veut changer 
 | `world:ready` | `{}` | une fois, le monde existe |
 | `player:join` | `{ id, name }` | un joueur arrive ; son entité a `player` et `transform` |
 | `player:leave` | `{ id, name }` | un joueur part ; son entité est détruite juste après |
-| `tick` | `{ dt, tick }` | 30 fois par seconde, `dt` en secondes |
+| `tick` | `{ dt, tick }` | 30 fois par seconde, `dt` en secondes ; `ctx.input(…)` donne l'entrée de chaque joueur pour ce pas |
 | `player:died` | `{ id, by? }` | libre : à émettre par qui gère la vie |
 | `physics:impulse` | `{ id, x, y, z }` | à émettre pour pousser une entité qui a un `body` |
 | `physics:launch` | `{ id, x, y, z }` | à émettre pour imposer une vitesse (tremplin, rebond) ; un joueur lancé à l'horizontale vole sans contrôle jusqu'au sol |
@@ -158,15 +163,82 @@ Ce qui doit persister ou non (un monde, des scores) est le choix de chaque plugi
   `plugins/movement/client.ts`), sinon taper dans le chat déclenche ton action.
 - `ctx.onFrame(dtMs)` : chaque image, avant le rendu.
 
-## Réseau : le serveur décide
+## Réseau : le serveur décide, le client prédit
 
 - Le client envoie des **intentions** (« je vais à gauche », « je tire »). Le serveur vérifie et
   modifie les composants. Les clients affichent ce qu'ils reçoivent.
+- Le serveur fait 30 pas par seconde et envoie l'état juste après chaque pas.
 - **Éphémère** (`{ ephemeral: true }`, `reliability: "unreliable"`) : ce qui est renvoyé en continu
   (position, direction, visée). Toujours la valeur complète, jamais un delta, pour qu'un paquet perdu
   ne casse rien. **Durable** (défaut) : ce qui a une conséquence (pv, score, mort, inventaire).
   Aujourd'hui tout passe en WebSocket fiable ; le marquage prépare le passage à WebTransport.
-- Le serveur simule à 30 Hz. Le client lisse l'affichage (voir `plugins/render/client.ts`).
+
+### Entrées : ce que le joueur veut faire, à chaque pas
+
+Pour ce qui part **en continu** et doit réagir **tout de suite** (déplacement, visée, tir), une
+**entrée** plutôt qu'un message : le cœur en envoie une par pas (30/s), numérotée, et le serveur
+les applique une par une, dans l'ordre. C'est ce qui rend la prédiction possible.
+
+```ts
+// types.ts
+declare module "@gloubi/shared" {
+  interface Inputs { tir: { visee: number; feu: boolean } }
+}
+
+// server.ts
+ctx.defineInput("tir", { visee: "float32", feu: "boolean" });
+ctx.on("tick", () => {
+  for (const [id] of ctx.component("player")!.entries()) {
+    const i = ctx.input("tir", id)!;   // l'entrée de CE pas pour ce joueur
+    if (i.feu) tirer(id, i.visee);
+  }
+});
+
+// client.ts
+const tir = ctx.input("tir");          // objet vivant : modifie ses champs quand tu veux
+ctx.onFrame(() => { tir.visee = ctx.camera.alpha; });
+window.addEventListener("mousedown", () => { tir.feu = true; });
+```
+
+- **Nombres tenus** : la dernière valeur vaut jusqu'à ce que tu la changes. **Booléens d'un seul
+  pas** : remis à `false` après chaque envoi (un clic = un tir ; pour un bouton tenu, remets `true`
+  à chaque image).
+- Côté serveur, valeurs par défaut (0, `false`) tant que le joueur n'a rien envoyé ; un joueur
+  muet plus d'une demi-seconde (onglet en arrière-plan) retombe à 0. Les valeurs viennent d'un
+  client : ce sont des nombres finis, mais à toi d'en borner le sens (longueur ≤ 1, cadence de tir…).
+- Les messages (`ctx.send`) restent faits pour le ponctuel : une commande, un choix dans un menu.
+
+### Prédiction : réagir sans attendre le serveur
+
+Sans rien faire, un joueur voit le résultat de son action après un aller-retour réseau. Pour
+qu'il la voie **tout de suite**, un plugin client refait chez lui ce que le serveur va faire :
+
+```ts
+ctx.predict({
+  entities: () => [ctx.selfId],          // ce que tu prédis
+  adopt() { /* repars de l'état serveur : lis les composants (transform…) */ },
+  step(input, { dt }) { /* applique input.move, input.tir… et avance de dt, comme le serveur */ },
+  read(id, out) { /* écris la pose simulée de id dans out (x y z qx qy qz qw) */ },
+});
+```
+
+Le cœur appelle `step` à chaque entrée envoyée. Quand un état serveur arrive, il appelle
+`adopt` puis rejoue `step` pour les entrées que le serveur n'a pas encore prises en compte ;
+l'écart éventuel (le serveur a vu autre chose : une collision, un tremplin) est absorbé en
+douceur. Tout repose sur `Predict` / `SimReconciler` de `@colyseus/sdk`.
+
+**Aujourd'hui, le plugin `physics` prédit le joueur local** (sa boule et son pantin) avec Havok,
+et simule avec lui ce qui bouge tout près (caisses, balles, autres joueurs) pour qu'on puisse
+les pousser. Ce qu'il ne prédit pas, et que tu verras donc arriver avec un aller-retour de
+retard puis corrigé en douceur : les effets décidés par d'autres plugins côté serveur
+(`physics:launch` d'un champignon, `physics:impulse` d'un bumper, une téléportation). Un plugin
+qui veut les rendre instantanés peut les rejouer dans son propre `ctx.predict`.
+
+### Afficher : `ctx.pose`
+
+`ctx.pose(id)` donne où **dessiner** une entité maintenant : prédite si un plugin la prédit
+(le joueur local), sinon **interpolée** entre deux états serveur, environ 80 ms dans le passé.
+C'est ce qu'utilisent `render` et `peeps`. `ctx.net.rtt` donne l'aller-retour mesuré (ms).
 
 ## Plantages
 
@@ -184,6 +256,9 @@ entités).
 ## Déboguer
 
 - Serveur : le terminal de `pnpm dev` (`ctx.log`, erreurs). Client : la console du navigateur.
-- `window.gloubi` dans la console : `scene`, `engine`, `room` (état brut), `plugins`, `report`.
+- `window.gloubi` dans la console : `scene`, `engine`, `room` (état brut), `plugins`, `report`,
+  `net` (`gloubi.net.stats()` : aller-retour, entrées en vol, dernière correction de la prédiction).
+- `http://localhost:5173/?net` : panneau réseau de Colyseus (prédiction en direct, **latence
+  simulée** pour tester ton plugin comme sur un vrai réseau) et mesure des corrections.
 - `http://localhost:5173/?webgpu` : essaie WebGPU (WebGL par défaut).
 - `pnpm dev` redémarre le serveur à chaque modification de `plugins/` : les pages se rechargent seules.

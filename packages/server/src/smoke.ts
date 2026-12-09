@@ -1,7 +1,7 @@
 /**
  * Smoke test (CI) : démarre le vrai serveur (base en mémoire), connecte des
- * joueurs simulés qui envoient des messages valides ET absurdes à tous les
- * plugins pendant quelques secondes, puis vérifie :
+ * joueurs simulés qui envoient des messages et des entrées (déplacement…) valides
+ * ET absurdes à tous les plugins pendant quelques secondes, puis vérifie :
  *   - qu'aucun plugin n'a été désactivé (au chargement ou en cours de jeu) ;
  *   - que chaque joueur voit les autres ;
  *   - que les joueurs partis disparaissent de l'état.
@@ -42,14 +42,40 @@ const messageTypes = [...gloubi.runtime.messages.keys()];
 console.log(`[smoke] ${messageTypes.length} type(s) de message à tester : ${messageTypes.join(", ") || "aucun"}`);
 
 const bots: Room[] = [];
+const inputs: { data: Record<string, unknown>; send(): number }[] = [];
+const INPUT_VALUES: unknown[] = [0, 1, -1, 0.5, 1e9, -1e9, Number.NaN, Number.POSITIVE_INFINITY, true, false];
 for (let i = 0; i < BOTS; i++) {
   const room = await new Client(`http://localhost:${port}`).joinOrCreate("world", { name: `bot${i}` });
   room.onMessage("*", () => {});
   bots.push(room);
+  try {
+    inputs.push(room.input({ mode: "reliable" }) as never);
+  } catch {
+    // aucun plugin ne déclare d'entrée
+  }
 }
+const inputFields = inputs[0] ? Object.values((inputs[0].data.constructor as unknown as Record<symbol, Record<string, { name: string }>>)[Symbol.metadata] ?? {}).map((f) => f.name) : [];
+console.log(`[smoke] ${inputFields.length} champ(s) d'entrée à tester : ${inputFields.join(", ") || "aucun"}`);
 
 const started = Date.now();
 while (Date.now() - started < SECONDS * 1000) {
+  for (const input of inputs) {
+    // Entrées : n'importe quoi, plusieurs fois par tour (comme un client trop rapide).
+    for (let k = 0; k < 2; k++) {
+      for (const f of inputFields) {
+        try {
+          input.data[f] = INPUT_VALUES[Math.floor(Math.random() * INPUT_VALUES.length)];
+        } catch {
+          // valeur refusée par le schéma : sans intérêt
+        }
+      }
+      try {
+        input.send();
+      } catch {
+        // valeur non encodable : sans intérêt
+      }
+    }
+  }
   for (const bot of bots) {
     for (const type of messageTypes) {
       const payload = PAYLOADS[Math.floor(Math.random() * PAYLOADS.length)];

@@ -72,6 +72,12 @@ export async function loadPlugins(rt: Runtime): Promise<LoadReport> {
         component(component) {
           return world.has(component) ? world.store(component) : undefined;
         },
+        defineInput(input, spec) {
+          rt.inputs.define(name, input, spec as never);
+        },
+        input(input, player) {
+          return rt.inputs.get(input, player) as never;
+        },
         world: {
           create: () => world.create(),
           destroy: (id) => world.destroy(id),

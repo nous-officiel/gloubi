@@ -31,8 +31,21 @@ export class WorldRoom extends Room<{ state: Schema }> {
       const by = rt.world.store<{ name: string }>("player").get(client.sessionId)?.name ?? "quelqu'un";
       rt.reportCrash({ plugin, side: "client", reason: reason.slice(0, 300), by });
     });
+    // Entrées des joueurs (déclarées par les plugins) : une par joueur et par pas, numérotées,
+    // ce qui permet aux clients de prédire puis de se recaler (accusé de réception dans chaque patch).
+    const Input = rt.inputs.buildClass();
+    const inputs = Input ? this.defineInput(Input as never) : undefined;
+    if (inputs) (this as { inputs?: unknown }).inputs = inputs;
+    const players = () => this.clients.map((c) => c.sessionId);
     rt.host.emit("world:ready", {});
-    this.setFixedTimestep((step) => rt.host.emit("tick", { dt: step.dt, tick: step.tick }), TICK_RATE);
+    this.setFixedTimestep((step) => {
+      rt.inputs.consume(players(), (id) => inputs?.get(id) as never);
+      rt.host.emit("tick", { dt: step.dt, tick: step.tick });
+      this.broadcastPatch();
+    }, TICK_RATE);
+    // Un patch juste après chaque pas (au lieu d'une horloge à part, 20 par seconde par défaut) :
+    // les clients voient chaque pas dès qu'il est calculé, avec l'accusé des entrées qu'il a appliquées.
+    this.patchRate = null;
   }
 
   onJoin(client: Client, options?: { name?: unknown }) {
@@ -51,6 +64,7 @@ export class WorldRoom extends Room<{ state: Schema }> {
     const player = rt.world.store<{ name: string }>("player").get(client.sessionId);
     rt.host.emit("player:leave", { id: client.sessionId, name: player?.name ?? "" });
     rt.world.destroy(client.sessionId);
+    rt.inputs.forget(client.sessionId);
   }
 
   onUncaughtException(error: unknown, methodName: string) {

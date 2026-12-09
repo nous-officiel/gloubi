@@ -2,6 +2,7 @@ import type { Client, Room } from "@colyseus/core";
 import { CONFIG_DISABLED_REASON, CRASHES_MESSAGE, MAX_CRASHES, PluginHost, validateSync, type Crash, type StandardSchemaV1 } from "@gloubi/shared";
 import type { MessageHandler } from "./context.js";
 import type { Database } from "./store.js";
+import { InputRegistry } from "./inputs.js";
 import { WorldRegistry } from "./world.js";
 
 interface MessageEntry {
@@ -14,6 +15,7 @@ interface MessageEntry {
 export class Runtime {
   readonly host = new PluginHost();
   readonly world = new WorldRegistry();
+  readonly inputs = new InputRegistry();
   readonly messages = new Map<string, MessageEntry>();
   /** Pannes serveur et client, clé "<side>:<plugin>". Envoyées à chaque joueur qui arrive. */
   readonly crashes = new Map<string, Crash>();
@@ -25,6 +27,7 @@ export class Runtime {
     this.host.onDisable = (plugin, reason) => {
       // Un plugin désactivé pendant le chargement ne laisse pas de composants orphelins.
       this.world.forgetOwner(plugin);
+      this.inputs.forgetOwner(plugin);
       if (!reason.includes(CONFIG_DISABLED_REASON)) this.reportCrash({ plugin, side: "serveur", reason });
     };
   }
