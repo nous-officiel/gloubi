@@ -4,7 +4,7 @@
  */
 import type { ClientContext } from "@gloubi/client/context";
 import type { IdleView } from "./game.js";
-import { euros, fmt, LOTS, PRIX_GLOUBI_HT } from "./game.js";
+import { euros, fmt, GLOUBIS_PAR_EURO, LOTS, prixHT } from "./game.js";
 
 const isTyping = () => document.activeElement instanceof HTMLInputElement || document.activeElement instanceof HTMLTextAreaElement;
 
@@ -43,13 +43,13 @@ export default function setup(ctx: ClientContext) {
   const hint = el("div", "margin-top:8px;opacity:.55;font-size:11px;text-align:center", "Marmite commune à tous les joueurs · I pour fermer");
   // Vendre des gloubis : une vente passe dans le logiciel de compta.
   const sellTitle = el("div", "margin-top:10px;font-weight:bold", "💶 Vendre à la compta");
-  const sellInfo = el("div", "opacity:.7;font-size:11px", `1 gloubi = ${euros(PRIX_GLOUBI_HT)} HT, + TVA 20 %, encaissé en banque`);
+  const sellInfo = el("div", "opacity:.7;font-size:11px", `${fmt(GLOUBIS_PAR_EURO)} gloubis = 1 € HT, + TVA 20 %, encaissé en banque`);
   const sell = el("div", "margin-top:4px;display:flex;gap:4px");
   const sellButtons = LOTS.map((lot) => {
     const b = el(
       "button",
       "flex:1;padding:6px 4px;border-radius:6px;border:1px solid #4a8a5a;background:#1f4a2c;color:#fff;font:12px sans-serif;cursor:pointer",
-      `${fmt(lot)} → ${euros(lot * PRIX_GLOUBI_HT)}`,
+      `${fmt(lot)} → ${euros(prixHT(lot))}`,
     );
     b.title = `Vendre ${fmt(lot)} gloubis : une ligne de vente dans GloubiCompta`;
     b.addEventListener("click", () => ctx.send("sell", { lot }));

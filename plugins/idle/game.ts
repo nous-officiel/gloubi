@@ -125,14 +125,19 @@ export function view(s: IdleState): IdleView {
 // ---------------------------------------------------------------- ventes à la compta
 
 /** Lots de gloubis qu'on peut vendre d'un coup. */
-export const LOTS = [100, 1_000, 10_000];
-/** Prix HT d'un gloubi, en centimes (1 gloubi = 1 €). */
-export const PRIX_GLOUBI_HT = 100;
+export const LOTS = [500, 5_000, 50_000];
+/** Taux de change : combien de gloubis pour 1 € HT. */
+export const GLOUBIS_PAR_EURO = 500;
+
+/** Prix HT d'un lot, en centimes entiers. */
+export function prixHT(lot: number): number {
+  return Math.round((lot * 100) / GLOUBIS_PAR_EURO);
+}
 export const TAUX_TVA = 0.2;
 
 /** Écriture de vente au comptant : 512 Banque / 701 Ventes de produits finis / 44571 TVA collectée. */
 export function saisieVente(lot: number, vendeur: string, date: string) {
-  const ht = lot * PRIX_GLOUBI_HT;
+  const ht = prixHT(lot);
   const tva = Math.round(ht * TAUX_TVA);
   return {
     ht,
