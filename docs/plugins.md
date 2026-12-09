@@ -144,13 +144,15 @@ Payload : quelques Ko maximum.
 ## Stockage persistant (serveur)
 
 ```ts
-ctx.store.set("record", { name, score });   // JSON, écrit tout de suite (SQLite)
+ctx.store.set("record", { name, score });   // JSON, gardé en mémoire, sauvegardé en base toutes les 30 s et à l'arrêt
 ctx.store.get<{ name: string; score: number }>("record");
 ctx.store.delete("record");
 ctx.store.keys("joueur:");                  // clés de ton plugin, filtrées par préfixe
 ```
 
 Chaque plugin a son espace. Les données survivent aux redémarrages et aux redéploiements.
+`set` ne touche pas au disque : appelle-le aussi souvent que tu veux, même à chaque tick. C'est
+l'état de la valeur au moment de la sauvegarde qui part en base (un crash brutal perd au plus 30 s).
 Ce qui doit persister ou non (un monde, des scores) est le choix de chaque plugin.
 
 ## Client : scène, caméra, interface
