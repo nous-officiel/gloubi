@@ -110,12 +110,31 @@ export default function setup(ctx: ClientContext) {
     texture: DynamicTexture;
     mat: StandardMaterial;
     allume: boolean | undefined;
+    /** Saisi par la banque (logiciel « saisi ») : écran rouge, inutilisable. */
+    saisi: boolean;
   }
   const ecrans = new Map<string, Ecran>();
 
   const dessiner = (e: Ecran, allume: boolean) => {
     e.allume = allume;
     const g = e.texture.getContext() as unknown as CanvasRenderingContext2D;
+    if (e.saisi) {
+      g.fillStyle = "#3a0606";
+      g.fillRect(0, 0, TEX_L, TEX_H);
+      g.strokeStyle = "#ff3b3b";
+      g.lineWidth = 10;
+      g.strokeRect(14, 14, TEX_L - 28, TEX_H - 28);
+      g.fillStyle = "#ff3b3b";
+      g.font = "bold 76px sans-serif";
+      g.textAlign = "center";
+      g.fillText("SAISI", TEX_L / 2, TEX_H / 2 + 6);
+      g.font = "bold 22px sans-serif";
+      g.fillStyle = "#ffd0d0";
+      g.fillText("par la Banque gloubique", TEX_L / 2, TEX_H / 2 + 48);
+      g.textAlign = "left";
+      e.texture.update();
+      return;
+    }
     g.fillStyle = "#0c1a33";
     g.fillRect(0, 0, TEX_L, TEX_H);
     g.fillStyle = "#21427a";
@@ -156,7 +175,7 @@ export default function setup(ctx: ClientContext) {
     plan.material = mat;
     plan.rotationQuaternion = new Quaternion();
     plan.isPickable = false;
-    const e: Ecran = { plan, texture, mat, allume: undefined };
+    const e: Ecran = { plan, texture, mat, allume: undefined, saisi: ctx.component("ordinateur").get(id)?.logiciel === "saisi" };
     dessiner(e, false);
     return e;
   };
@@ -179,9 +198,18 @@ export default function setup(ctx: ClientContext) {
     let meilleur: string | undefined;
     let dMin = PORTEE;
     const ordinateurs = ctx.component("ordinateur");
-    for (const [id, o] of ordinateurs.entries()) if (o.logiciel === "compta" && !ecrans.has(id)) ecrans.set(id, creerEcran(id));
-    for (const id of ecrans.keys()) if (ordinateurs.get(id)?.logiciel !== "compta") detruireEcran(id);
+    const affiche = (l: string | undefined) => l === "compta" || l === "saisi";
+    for (const [id, o] of ordinateurs.entries()) if (affiche(o.logiciel) && !ecrans.has(id)) ecrans.set(id, creerEcran(id));
+    for (const id of ecrans.keys()) if (!affiche(ordinateurs.get(id)?.logiciel)) detruireEcran(id);
+    let saisiProche = false;
+    let enMarche = 0;
     for (const [id, e] of ecrans) {
+      const saisi = ordinateurs.get(id)?.logiciel === "saisi";
+      if (saisi !== e.saisi) {
+        e.saisi = saisi;
+        dessiner(e, false);
+      }
+      if (!saisi) enMarche++;
       const t = transforms.get(id);
       if (!t) continue;
       // L'écran est collé sur la face -z locale de l'entité (et suit sa rotation).
@@ -192,9 +220,12 @@ export default function setup(ctx: ClientContext) {
       e.plan.position.set(t.x + decalage.x, t.y + decalage.y, t.z + decalage.z);
       if (moi) {
         const d = Math.hypot(moi.x - t.x, moi.z - t.z);
-        if (d < dMin) [dMin, meilleur] = [d, id];
+        if (saisi) saisiProche ||= d < PORTEE;
+        else if (d < dMin) [dMin, meilleur] = [d, id];
       }
     }
+    // Tout est saisi pendant qu'on travaille : la fenêtre se ferme.
+    if (app.ouvert && enMarche === 0 && ecrans.size > 0) fermer();
     if (meilleur !== proche) {
       for (const id of [proche, meilleur]) {
         const e = id ? ecrans.get(id) : undefined;
@@ -202,7 +233,8 @@ export default function setup(ctx: ClientContext) {
       }
       proche = meilleur;
     }
-    indice.hidden = !proche || app.ouvert;
+    indice.textContent = proche ? "E : allumer GloubiCompta 3000" : "🔒 Ordinateur saisi par la banque";
+    indice.hidden = (!proche && !saisiProche) || app.ouvert;
   });
 
   /** Le livre a changé : écrans et application se mettent à jour. */
