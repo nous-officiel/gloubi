@@ -21,7 +21,11 @@ export default function setup(ctx: ClientContext) {
 
   // Messages envoyés par le server.ts de ce plugin (callbacks protégés).
   ctx.onMessage<{ text: string }>("welcome", ({ text }) => show(text));
-  ctx.onMessage<{ text: string }>("waved", ({ text }) => show(text));
+  ctx.onMessage<{ text: string }>("waved", ({ text }) => {
+    show(text);
+    // Un son : le plugin `son` le joue s'il est là (sinon l'événement ne fait rien).
+    ctx.emit("son:jouer", { son: "pop" });
+  });
 
   // onFrame : appelé à chaque image (protégé). Ici, on masque le toast.
   ctx.onFrame(() => {

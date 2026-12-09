@@ -122,6 +122,10 @@ declare module "@gloubi/shared" {
 
 Côté client, le bus existe aussi (entre plugins client) mais le cœur n'y émet rien.
 
+| Événement (client) | Données | Quand |
+|---|---|---|
+| `son:jouer` | `{ son, sur?, volume?, hauteur? }` | à émettre pour jouer un son : un nom (`saut`, `pop`, `piece`, `choc`, `explosion`, `laser`, `bonus`), des paramètres ZzFX ou l'URL d'un fichier ; `sur` = l'entité d'où il vient (plugin `son`) |
+
 ## Messages (entre le client.ts et le server.ts d'un même plugin)
 
 ```ts
