@@ -25,7 +25,7 @@ import type {} from "../peeps/types.js";
 import type {} from "../physics/types.js";
 import type {} from "../render/types.js";
 import type {} from "../son/types.js";
-import { ARMES, ORDRE, ZONE_SURE_Y } from "./armes.js";
+import { ARMES, ATOURS, ORDRE, RARETES, ZONE_SURE_Y } from "./armes.js";
 import "./types.js";
 
 const modeles = import.meta.glob("./assets/*.glb", { eager: true, query: "?url", import: "default" }) as Record<string, string>;
@@ -36,12 +36,13 @@ const isTyping = () => {
   return el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || (el as HTMLElement | null)?.isContentEditable === true;
 };
 
-/** Taille des armes en main (le modèle est long de ~1,6 à 1,9 m). */
-const EN_MAIN: Record<string, number> = { pistolet: 0.32, mitraillette: 0.34, arbalete: 0.42 };
+/** Taille des armes en main (le modèle est long de ~1,6 à 1,9 m), et bascule (rad, autour de x) des modèles debout. */
+const EN_MAIN: Record<string, number> = { pistolet: 0.32, mitraillette: 0.34, arbalete: 0.42, baguette: 0.75, violon: 1.5 };
+const BASCULE: Record<string, number> = { baguette: Math.PI / 2, violon: Math.PI / 2 };
 
 export default function setup(ctx: ClientContext) {
   const { scene, camera, canvas } = ctx;
-  for (const nom of ["pistolet", "mitraillette", "arbalete", "soin", "munitions"]) {
+  for (const nom of ["pistolet", "mitraillette", "arbalete", "soin", "munitions", "baguette", "violon"]) {
     const u = url(nom);
     if (u) ctx.emit("render:modele", { nom, url: u });
   }
@@ -145,13 +146,21 @@ export default function setup(ctx: ClientContext) {
     const arme = ARMES[sac.arme] ?? ARMES[""]!;
     const now = performance.now() / 1000;
     if (now < prochain) return;
-    if (sac.arme && sac.munitions <= 0) {
+    if (!arme.sansMunitions && sac.munitions <= 0) {
       prochain = now + 0.4;
       ctx.emit("son:jouer", { son: [0.6, 0, 1800, 0, 0.01, 0.02, 0, 1, 0, 0, 0, 0, 0, 0.3], volume: 0.6 });
       return;
     }
     prochain = now + arme.cadence;
     visee();
+    if (arme.onde) {
+      // Pas de rayon : le serveur répond par une onde (message « onde »).
+      tir.dx = direction.x;
+      tir.dy = direction.y;
+      tir.dz = direction.z;
+      tir.feu = true;
+      return;
+    }
     tir.dx = direction.x;
     tir.dy = direction.y;
     tir.dz = direction.z;
@@ -211,9 +220,9 @@ export default function setup(ctx: ClientContext) {
     dir.normalize();
     a.addInPlace(dir.scale(0.7)).addInPlace(new Vector3(dir.z, 0, -dir.x).scale(0.35));
     armes.get(de)?.vise(dir);
-    if (arme !== "") {
+    if (arme !== "" && (ARMES[arme]?.portee ?? 0) > 5) {
       const ligne = MeshBuilder.CreateLines("combat-trait", { points: [a, b] }, scene);
-      ligne.color = arme === "arbalete" ? new Color3(1, 0.7, 0.3) : new Color3(1, 0.95, 0.6);
+      ligne.color = arme === "arbalete" ? new Color3(1, 0.7, 0.3) : arme === "baguette" ? new Color3(1, 0.75, 0.1) : new Color3(1, 0.95, 0.6);
       ligne.isPickable = false;
       traits.push({ ligne, fin: performance.now() + (arme === "arbalete" ? 220 : 70) });
     }
@@ -229,6 +238,44 @@ export default function setup(ctx: ClientContext) {
   ctx.onMessage<{ de: string; arme: string; x: number; y: number; z: number; hx: number; hy: number; hz: number; touche: number }>("tir", (m) => {
     if (m.de === ctx.selfId) return; // déjà tracé en local
     trace(m.de, m.arme, { x: m.hx, y: m.hy, z: m.hz }, m.touche > 0);
+  });
+
+  // Explosions (Baguette du Maestro) et ondes (Diapason Brisé) : une sphère qui gonfle et s'efface.
+  const bulles: Array<{ m: ReturnType<typeof MeshBuilder.CreateSphere>; debut: number; duree: number; r: number; aplatie: boolean }> = [];
+  const bulle = (x: number, y: number, z: number, r: number, couleur: Color3, duree: number, aplatie = false) => {
+    const m = MeshBuilder.CreateSphere("combat-bulle", { diameter: 2, segments: 12 }, scene);
+    const mat = new StandardMaterial("combat-bulle-mat", scene);
+    mat.emissiveColor = couleur;
+    mat.disableLighting = true;
+    mat.alpha = 0.55;
+    m.material = mat;
+    m.isPickable = false;
+    m.position.set(x, y, z);
+    bulles.push({ m, debut: performance.now(), duree, r, aplatie });
+  };
+  ctx.onMessage<{ x: number; y: number; z: number; r: number }>("explosion", ({ x, y, z, r }) => {
+    bulle(x, y, z, r, new Color3(1, 0.7, 0.15), 380);
+    ctx.emit("son:jouer", { son: [1.4, 0.1, 90, 0.01, 0.1, 0.5, 4, 1.5, 0, 0, 0, 0, 0, 1.2, 0, 0.4, 0, 0.5, 0.1], volume: 0.8 });
+  });
+  ctx.onMessage<{ de: string; x: number; y: number; z: number; r: number }>("onde", ({ de, x, y, z, r }) => {
+    bulle(x, y, z, r, new Color3(0.6, 0.85, 1), 700, true);
+    ctx.emit("son:jouer", { son: ARMES.diapason!.son, sur: de, volume: 1 });
+  });
+  ctx.onFrame(() => {
+    const now = performance.now();
+    for (let i = bulles.length - 1; i >= 0; i--) {
+      const b = bulles[i]!;
+      const k = (now - b.debut) / b.duree;
+      if (k >= 1) {
+        b.m.material?.dispose();
+        b.m.dispose();
+        bulles.splice(i, 1);
+        continue;
+      }
+      const e = b.r * (0.3 + 0.7 * Math.sqrt(k));
+      b.m.scaling.set(e, b.aplatie ? 0.25 * e : e, e);
+      (b.m.material as StandardMaterial).alpha = 0.55 * (1 - k);
+    }
   });
 
   // --- Ce qui arrive au joueur ------------------------------------------------------------------
@@ -248,7 +295,7 @@ export default function setup(ctx: ClientContext) {
   });
   ctx.onMessage<{ sorte: string }>("ramasse", ({ sorte }) => {
     ctx.emit("son:jouer", { son: sorte === "soin" ? "bonus" : "piece", volume: 0.7 });
-    aide.textContent = `+ ${ARMES[sorte]?.nom ?? (sorte === "soin" ? "Soin" : "Munitions")}`;
+    aide.textContent = `+ ${ARMES[sorte]?.nom ?? ATOURS[sorte]?.nom ?? (sorte === "soin" ? "Soin" : sorte === "munitions" ? "Munitions" : sorte)}`;
     aide.style.display = "block";
     setTimeout(() => (aide.style.display = "none"), 1500);
   });
@@ -313,6 +360,10 @@ export default function setup(ctx: ClientContext) {
         const racine = new TransformNode(`combat-main-${id}`, scene);
         racine.rotationQuaternion = new Quaternion();
         racine.scaling.setAll(EN_MAIN[nom]!);
+        // Modèles debout (baguette, violon) : couchés dans l'axe de la visée.
+        const bascule = new TransformNode(`combat-main-bascule-${id}`, scene);
+        bascule.parent = racine;
+        bascule.rotation.x = BASCULE[nom] ?? 0;
         const neuf: EnMain = {
           nom,
           racine,
@@ -330,7 +381,7 @@ export default function setup(ctx: ClientContext) {
         void charge(nom).then((ct) => {
           if (!ct || armes.get(id) !== neuf) return;
           neuf.copie = ct.instantiateModelsToScene((n) => `${n}-main-${id}`, false, { doNotInstantiate: false });
-          for (const n of neuf.copie.rootNodes) n.parent = racine;
+          for (const n of neuf.copie.rootNodes) n.parent = bascule;
         });
       }
       if (id === ctx.selfId) {
@@ -383,18 +434,21 @@ export default function setup(ctx: ClientContext) {
       dernierPv = vie.pv;
     }
     const arme = ARMES[sac.arme] ?? ARMES[""]!;
-    ligne.textContent = `${vie.pv} pv · ${arme.nom}${sac.arme ? ` · ${sac.munitions} munitions` : ""}`;
+    const atours = sac.atours ? sac.atours.split(",").map((a) => ATOURS[a]?.nom ?? a) : [];
+    ligne.textContent = `${vie.pv} pv · ${arme.nom}${arme.sansMunitions ? "" : ` · ${sac.munitions} munitions`}${atours.length ? ` · ${atours.join(", ")}` : ""}`;
     const possede = new Set(sac.armes ? sac.armes.split(",") : []);
     const cle = ORDRE.map((n) => `${n}:${possede.has(n) || n === ""}:${n === sac.arme}`).join("|");
     if (emplacements.dataset.cle !== cle) {
       emplacements.dataset.cle = cle;
       emplacements.replaceChildren(
-        ...ORDRE.map((n, i) => {
-          const s = document.createElement("span");
+        ...ORDRE.flatMap((n, i) => {
           const a = possede.has(n) || n === "";
+          const unique = ARMES[n]!.rarete === "unique";
+          if (unique && !a) return []; // un objet unique ne se montre que si on l'a
+          const s = document.createElement("span");
           s.textContent = `${i + 1} ${ARMES[n]!.nom}`;
-          s.style.cssText = `padding:2px 7px;border-radius:4px;background:${n === sac.arme ? "#ffffffd0;color:#222" : "#0007"};opacity:${a ? 1 : 0.35}`;
-          return s;
+          s.style.cssText = `padding:2px 7px;border-radius:4px;background:${n === sac.arme ? "#ffffffd0;color:#222" : "#0007"};opacity:${a ? 1 : 0.35}${unique ? `;border:1px solid ${RARETES.unique.couleur}` : ""}`;
+          return [s];
         }),
       );
     }

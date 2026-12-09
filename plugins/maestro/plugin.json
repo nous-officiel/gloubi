@@ -1,0 +1,6 @@
+{
+  "name": "maestro",
+  "description": "Le Maestro Baguette, premier boss : une baguette de pain de trois étages qui se prend pour un chef d'orchestre. À l'Opéra de l'Île Sauvage. Il fait danser les pantins, lance des notes, change la pesanteur, et se relève une fois (« c'était une répétition »).",
+  "dependsOn": ["boss"],
+  "priority": 15
+}

@@ -1,0 +1,6 @@
+{
+  "name": "boss",
+  "description": "Le socle des boss : un hall sur l'Île Sauvage avec un pupitre (maintenir E pour lancer), des salles fermées instanciées, une puissance fixée par le nombre de joueurs, des fantômes dans les gradins, des miettes qui ressuscitent, un butin proportionnel. Les boss eux-mêmes sont dans leurs plugins (maestro).",
+  "dependsOn": ["combat", "physics", "render"],
+  "priority": 14
+}

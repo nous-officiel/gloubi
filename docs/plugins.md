@@ -34,14 +34,19 @@ vers tous les clients). Un joueur est une entité dont l'id est son id de sessio
 | `player` | cœur | `name` |
 | `transform` | cœur | `x y z` (position), `qx qy qz qw` (rotation, quaternion) — éphémère |
 | `shape` | plugin `render` | `kind` (`box`/`sphere`/`ellipsoid`/`cylinder`/`cone`/`torus`, tailles détaillées dans `plugins/render/types.ts`), `sx sy sz`, `color` (`#rrggbb`), `glow` (0 à 1 : brille, même la nuit) |
-| `body` | plugin `physics` | `shape` (`box`/`sphere`/`capsule`/`cylinder`), `sx sy sz`, `mass` (0 = fixe), `friction`, `restitution`, `lockRotation`, `layers` `collidesWith` (masques de collision), `kinematic` (fixe que tu déplaces toi-même à chaque tick : plateforme, bras tournant) |
+| `body` | plugin `physics` | `shape` (`box`/`sphere`/`capsule`/`cylinder`), `sx sy sz`, `mass` (0 = fixe), `friction`, `restitution`, `lockRotation`, `layers` `collidesWith` (masques de collision), `kinematic` (fixe que tu déplaces toi-même à chaque tick : plateforme, bras tournant), `gravity` (pesanteur du corps : 1 normal, 0 flotte, -1 tombe vers le haut) |
 | `joint` | plugin `physics` | `to` (entité à laquelle s'attacher), `px py pz` / `tx ty tz` (pivot dans chaque repère local), `swing` `twist` (angles max, 0 = libre), `rx ry rz rw` (pose de repos ; laissée à 0, le serveur la fixe à la création) |
 | `move` | plugin `movement` | `x z` (direction, longueur ≤ 1), `speed`, `jump`, `jumpSpeed`, `fall` (vitesse de chute max, pour planer ; 0 = chute libre) |
 | `modele` | plugin `render` | `nom` (annoncé côté client par `render:modele`), `echelle`, `dy` (décalage vertical), `tourne` (rad/s) : un modèle 3D .glb à la place d'une forme |
 | `parachute` | plugin `parachute` | `ouvert` |
-| `vie` | plugin `combat` | `pv`, `max` |
-| `sac` | plugin `combat` | `arme` (en main, `""` = poings), `armes` (séparées par des virgules), `munitions` |
+| `vie` | plugin `combat` | `pv`, `max`, `nom` (pour une entité qui n'est pas un joueur : un boss… ; à 0 pv elle déclenche `combat:ko`) |
+| `sac` | plugin `combat` | `arme` (en main, `""` = poings), `armes` (séparées par des virgules), `munitions`, `atours` (ce qu'on porte : `cape`…) |
 | `butin` | plugin `combat` | `sorte` (une arme, `soin`, `munitions`), `retour` (s avant de réapparaître ; 0 = jamais), `attente` : un objet à ramasser en passant dessus |
+| `boss` | plugin `boss` | `espece`, `nom`, `mult` (multiplicateur), `phase`, `message` (ce qu'il dit), `teinte`, `haut`, `salle` : un boss en combat (il porte aussi `vie`) |
+| `enSalle` | plugin `boss` | `salle`, `fantome` : un joueur enfermé avec un boss (mort : dans les gradins) |
+| `pupitre` | plugin `boss` | `espece`, `nom`, `chef`, `jauge`, `joueurs`, `mult`, `message`, `rayon`, `record` : le pupitre d'un hall de boss |
+| `sortie` | plugin `boss` | `salle`, `rayon` : une sortie de secours |
+| `etiquette` | plugin `boss` | `texte`, `taille`, `couleur` : un texte qui flotte, tourné vers la caméra (enseigne, panneau) |
 | `motion` | plugin `physics` | vitesses (`vx vy vz`, `wx wy wz`) et vol (`fly fvx fvz`) des corps des joueurs : ce qu'il faut au client pour les prédire |
 
 Une entité avec `transform` + `shape` est affichée. Avec `transform` + `body`, elle est simulée.
@@ -120,6 +125,11 @@ des autres plugins (« ce joueur va prendre 10 dégâts, quelqu'un veut changer 
 | `physics:raycast` | `{ from, to, ignore?, hit? }` | à émettre : remplit `hit` (`id`, point, normale, distance ; `id` = `""` pour un terrain) ; marche aussi côté client |
 | `combat:degats` | `{ id, montant, par?, cause?, arme? }` | à émettre pour blesser (> 0) ou soigner (< 0) ; les écouteurs peuvent changer `montant` |
 | `combat:zone` | `{ x, y, z, sure }` | demandé avant chaque tir et dégât ; `sure = true` les interdit (par défaut : l'archipel, y > -40) |
+| `combat:ko` | `{ id, par?, cause?, arme? }` | une entité qui n'est pas un joueur tombe à 0 pv ; c'est à son plugin de décider (la détruire, la relever) |
+| `combat:reapparition` | `{ id, x, y, z }` | un joueur mort réapparaît ; modifie `x y z` pour l'envoyer ailleurs |
+| `combat:ramasse` | `{ id, sorte, pris }` | un joueur passe sur un `butin` d'une sorte que le combat ne connaît pas ; mets `pris = true` si tu l'as pris en charge (il disparaît) |
+| `boss:espece` | `{ id, espece }` | à émettre au setup pour déclarer un boss (voir `plugins/boss/README.md`) |
+| `boss:vaincu` | `{ espece, mult, joueurs }` | un boss vient d'être vaincu |
 | `parachute:change` | `{ id, ouvert }` | une voile s'ouvre ou se replie |
 
 Déclare les tiens dans `types.ts`, préfixés par ton nom de plugin :

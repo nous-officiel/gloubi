@@ -33,7 +33,7 @@ import {
 } from "@babylonjs/core";
 import HavokPhysics from "@babylonjs/havok";
 import type { ServerContext } from "@gloubi/server/context";
-import { bodyKey, brake, type Flight, fly, hasRest, isKinematic, jointKey, makeJoint, makeShape, makeTerrainShape, pilot, raycast, restOf, SUB_STEPS } from "./sim.js";
+import { applyGravity, bodyKey, brake, type Flight, fly, hasRest, isKinematic, jointKey, makeJoint, makeShape, makeTerrainShape, pilot, raycast, restOf, SUB_STEPS } from "./sim.js";
 import "./types.js";
 
 const EPSILON = 1e-3;
@@ -62,6 +62,7 @@ export default async function setup(ctx: ServerContext) {
     layers: { type: "uint32", default: 1 },
     collidesWith: { type: "uint32", default: 0xffffffff },
     kinematic: "boolean",
+    gravity: { type: "float32", default: 1 },
   });
 
   const joints = ctx.defineComponent("joint", {
@@ -95,6 +96,8 @@ export default async function setup(ctx: ServerContext) {
     from?: { p: Vector3; q: Quaternion };
     /** Lancer demandé, appliqué au prochain tick (après une éventuelle téléportation). */
     launch?: Vector3;
+    /** Facteur de pesanteur appliqué (voir `body.gravity`). */
+    gravity?: number;
   }
   const sims = new Map<string, Sim>();
 
@@ -225,6 +228,8 @@ export default async function setup(ctx: ServerContext) {
     for (const [id, s] of sims) {
       const t = transforms.get(id)!;
       if (s.from) continue; // cinématique : voir l'étape 3
+      const b = bodies.get(id);
+      if (b && b.mass > 0) applyGravity(s, b.gravity);
       const moved = Math.abs(t.x - s.last.x) + Math.abs(t.y - s.last.y) + Math.abs(t.z - s.last.z) > EPSILON;
       s.body.disablePreStep = !moved;
       if (moved) {

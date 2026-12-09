@@ -101,6 +101,14 @@ export function makeJoint(scene: Scene, self: { node: TransformNode; body: Physi
   return constraint;
 }
 
+/** Applique le facteur de pesanteur `body.gravity` s'il a changé (`g` retient le dernier appliqué). */
+export function applyGravity(l: { body: PhysicsBody; gravity?: number }, gravity: number): void {
+  const g = Number.isFinite(gravity) ? gravity : 1;
+  if (l.gravity === g) return;
+  l.body.setGravityFactor(g);
+  l.gravity = g;
+}
+
 /** État de vol d'un corps lancé. */
 export interface Flight {
   /** Secondes de vol libre écoulées (piloté par `move` seulement quand undefined). */

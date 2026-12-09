@@ -10,6 +10,8 @@ declare module "@gloubi/shared" {
      * Par défaut tout le monde est sur la couche 1 et touche tout.
      * `kinematic` (avec mass 0) : objet qui bouge parce qu'un plugin modifie son `transform` à
      * chaque tick (plateforme, bras tournant) ; il pousse ce qu'il touche et porte ce qui est dessus.
+     * `gravity` : facteur de pesanteur du corps (1 = normal, 0 = flotte, -1 = tombe vers le haut).
+     * Il peut changer à tout moment, sans recréer le corps.
      */
     body: {
       shape: string;
@@ -23,6 +25,7 @@ declare module "@gloubi/shared" {
       layers: number;
       collidesWith: number;
       kinematic: boolean;
+      gravity: number;
     };
     /**
      * Articulation : attache CETTE entité (qui a un `body`) à l'entité `to` (qui a un `body`).

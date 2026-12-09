@@ -24,7 +24,7 @@ import {
 import HavokPhysics from "@babylonjs/havok";
 import havokWasm from "@babylonjs/havok/lib/esm/HavokPhysics.wasm?url";
 import type { ClientContext, GameEvents, Predictor } from "@gloubi/client/context";
-import { bodyKey, brake, type Flight, isKinematic, jointKey, makeJoint, makeShape, makeTerrainShape, pilot, raycast, SUB_STEPS, type Terrain } from "./sim.js";
+import { applyGravity, bodyKey, brake, type Flight, isKinematic, jointKey, makeJoint, makeShape, makeTerrainShape, pilot, raycast, SUB_STEPS, type Terrain } from "./sim.js";
 import "./types.js";
 
 /** Ce que devient un corps dans la simulation locale. */
@@ -45,6 +45,8 @@ interface Local extends Flight {
   kind: Kind;
   /** Dernière position serveur appliquée (décor et proxies). */
   at: { x: number; y: number; z: number; qx: number; qy: number; qz: number; qw: number };
+  /** Facteur de pesanteur appliqué (voir `body.gravity`). */
+  gravity?: number;
   /** Objet proche : position serveur au recalage précédent, pour estimer sa vitesse. */
   seen?: { x: number; y: number; z: number; time: number };
 }
@@ -188,6 +190,7 @@ function start(ctx: ClientContext, havok: unknown, early: Early) {
       const key = `${bodyKey(b)}|${kind}`;
       const existing = locals.get(id);
       if (existing && existing.key === key) {
+        if (kind === "self" || kind === "near") applyGravity(existing, b.gravity);
         // Décor et proxies suivent le serveur (nos corps et ce qui est proche sont simulés).
         if ((kind === "static" || kind === "proxy") && changed(existing.at, t)) {
           Object.assign(existing.at, { x: t.x, y: t.y, z: t.z, qx: t.qx, qy: t.qy, qz: t.qz, qw: t.qw });
@@ -205,7 +208,9 @@ function start(ctx: ClientContext, havok: unknown, early: Early) {
       body.shape = makeShape(b, scene);
       if (dynamic) body.setMassProperties({ mass: b.mass, ...(b.lockRotation ? { inertia: Vector3.Zero() } : {}) });
       body.disablePreStep = true;
-      locals.set(id, { node, body, key, kind, at: { x: t.x, y: t.y, z: t.z, qx: t.qx, qy: t.qy, qz: t.qz, qw: t.qw } });
+      const local: Local = { node, body, key, kind, at: { x: t.x, y: t.y, z: t.z, qx: t.qx, qy: t.qy, qz: t.qz, qw: t.qw } };
+      if (dynamic) applyGravity(local, b.gravity);
+      locals.set(id, local);
     }
 
     // Articulations, entre corps simulés ici (les nôtres et ceux des pantins proches).
