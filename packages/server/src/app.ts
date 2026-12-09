@@ -43,6 +43,8 @@ export async function startGloubi(opts: StartOptions): Promise<Gloubi> {
       if (opts.serveClient && existsSync(clientDist)) app.use(express.static(clientDist));
     },
   });
+  // Arrêt (SIGTERM d'un déploiement, Ctrl+C…) : Colyseus ferme les salles, puis on sauvegarde.
+  server.onShutdown(() => db.close());
   WorldRoom.runtime = runtime;
   server.define("world", WorldRoom);
   await server.listen(opts.port);

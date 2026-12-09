@@ -37,7 +37,10 @@ export interface World {
   query(...components: ComponentName[]): string[];
 }
 
-/** Stockage persistant clé → valeur (JSON), propre à chaque plugin. Survit aux redémarrages. */
+/**
+ * Stockage persistant clé → valeur (JSON), propre à chaque plugin. Survit aux redémarrages.
+ * Tout se passe en mémoire ; le serveur sauvegarde en base toutes les 30 s et à l'arrêt.
+ */
 export interface Store {
   get<T = unknown>(key: string): T | undefined;
   set(key: string, value: unknown): void;

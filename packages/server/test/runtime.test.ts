@@ -1,4 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { z } from "zod";
 import { Runtime } from "../src/runtime.js";
 import { Database } from "../src/store.js";
@@ -69,5 +72,43 @@ describe("Store", () => {
     expect(a.get("autre")).toBeUndefined();
     expect(b.get("score:zorg")).toBe(99);
     expect(() => a.set("x", undefined)).toThrow(/JSON/);
+  });
+
+  it("garde tout en mémoire et n'écrit sur disque qu'à la sauvegarde", () => {
+    const dir = mkdtempSync(join(tmpdir(), "gloubi-store-"));
+    const path = join(dir, "t.sqlite");
+    try {
+      const db = new Database(path, 0);
+      const s = db.storeFor("p");
+      s.set("vieux", 1);
+      db.flush();
+      const livre = { lignes: [1] };
+      for (let i = 0; i < 1000; i++) s.set("livre", livre);
+      livre.lignes.push(2); // modifié après le set : c'est l'état au moment de la sauvegarde qui compte
+      s.delete("vieux");
+      s.set("x", 1);
+      const avant = new Database(path, 0);
+      expect(avant.storeFor("p").keys()).toEqual(["vieux"]); // rien n'est encore parti
+      avant.close();
+      expect(s.get("livre")).toEqual({ lignes: [1, 2] });
+      expect(s.get("livre")).not.toBe(livre); // une copie, comme avant
+      expect(s.keys()).toEqual(["livre", "x"]);
+
+      const cycle: Record<string, unknown> = {};
+      cycle.moi = cycle;
+      s.set("cycle", cycle);
+      const err = vi.spyOn(console, "error").mockImplementation(() => {});
+      db.close(); // sauvegarde ce qui reste
+      expect(err).toHaveBeenCalledOnce();
+      err.mockRestore();
+
+      const apres = new Database(path, 0);
+      const r = apres.storeFor("p");
+      expect(r.keys()).toEqual(["livre", "x"]);
+      expect(r.get("livre")).toEqual({ lignes: [1, 2] });
+      apres.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
