@@ -3,7 +3,7 @@
 Des boss de groupe **instanciés**, dont la puissance dépend du nombre de joueurs enfermés avec eux.
 Ce plugin est le **socle commun** (bâtiment, pupitre, salles, multiplicateur, morts, butin) ; chaque
 boss est une **espèce** dans son propre plugin. La première : [`plugins/maestro/`](../maestro/), le
-Maestro Baguette, une baguette de pain de 9 m qui se prend pour un chef d'orchestre.
+Maestro Baguette, un chef d'orchestre de 9 m qui dirige avec une baguette de pain.
 
 Idées décidées à l'oral le 9 décembre 2026. Les chiffres sont un premier jet à régler en jouant.
 

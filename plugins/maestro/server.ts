@@ -1,5 +1,5 @@
 /**
- * Le Maestro Baguette : une baguette de pain de trois étages qui se prend pour un chef d'orchestre.
+ * Le Maestro Baguette : un chef d'orchestre géant qui dirige avec une baguette de pain.
  * Une espèce du plugin boss (le socle : hall, salle, multiplicateur, fantômes, butin) ; ici, son
  * caractère :
  *
@@ -279,6 +279,7 @@ export default function setup(ctx: ServerContext) {
             e.charge = MAESTRO.entreCharges;
             e.armer = { cible, t: 0.8 };
             r.dire("Fortissimo !");
+            ctx.broadcast("geste", { boss: r.boss, geste: "armer" }); // le client lève la baguette
           }
         }
         e.x = Math.max(r.centre.x - bornes.x, Math.min(r.centre.x + bornes.x, e.x));
