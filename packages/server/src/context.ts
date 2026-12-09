@@ -39,7 +39,7 @@ export interface World {
 
 /**
  * Stockage persistant clé → valeur (JSON), propre à chaque plugin. Survit aux redémarrages.
- * Tout se passe en mémoire ; le serveur sauvegarde en base toutes les 30 s et à l'arrêt.
+ * Tout se passe en mémoire ; le serveur sauvegarde en base toutes les heures et à l'arrêt.
  */
 export interface Store {
   get<T = unknown>(key: string): T | undefined;
