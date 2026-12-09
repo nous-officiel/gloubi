@@ -87,6 +87,7 @@ function fakeCtx() {
     emitted,
     data,
     callStore: () => stores.get("switchboardCall")!,
+    cordStore: () => stores.get("switchboardCord")!,
     scoreStore: () => stores.get("operatorScore")!,
     addPlayer: (id: string, x = DESK.x, z = DESK.z) => {
       entities.add(id);
@@ -98,7 +99,11 @@ function fakeCtx() {
   };
 }
 
-const callEntries = (c: ReturnType<typeof fakeCtx>) => [...c.callStore().entries()];
+const spawnCall = (c: ReturnType<typeof fakeCtx>) => {
+  vi.setSystemTime(new Date(Date.now() + 13_000));
+  c.tick();
+  return [...c.callStore().entries()][0]!;
+};
 
 describe("standard-telephonique (serveur)", () => {
   beforeEach(() => {
@@ -109,81 +114,121 @@ describe("standard-telephonique (serveur)", () => {
 
   it("fait sonner un appel quand des joueurs sont là, avec une ligne libre", () => {
     const c = fakeCtx();
-    vi.setSystemTime(new Date(Date.now() + 13_000));
     c.addPlayer("p1");
-    c.tick();
+    const [id, call] = spawnCall(c);
 
-    const calls = callEntries(c);
-    expect(calls).toHaveLength(1);
-    const [, call] = calls[0]!;
     expect(call.line).toBe(1);
     expect(POSTS).toContain(call.dest);
     expect(c.broadcasts.some((b) => b.type === "ring")).toBe(true);
+    expect(c.callStore().has(id)).toBe(true);
   });
 
   it("ne fait rien sonner sans joueur", () => {
     const c = fakeCtx();
     vi.setSystemTime(new Date(Date.now() + 13_000));
     c.tick();
-    expect(callEntries(c)).toHaveLength(0);
+    expect(c.callStore().size).toBe(0);
   });
 
-  it("récompense un bon branchement près du standard", () => {
+  it("sort un cordon sur la ligne qui sonne, puis le fiche sur le bon poste", () => {
     const c = fakeCtx();
     c.addPlayer("p1");
-    vi.setSystemTime(new Date(Date.now() + 13_000));
-    c.tick();
-    const [id, call] = callEntries(c)[0]!;
+    const [, call] = spawnCall(c);
 
-    c.handlers.patch!("p1", { line: call.line, dest: call.dest });
+    c.handlers.grab!("p1", { line: call.line });
+    const cords = [...c.cordStore().entries()];
+    expect(cords).toHaveLength(1);
+    const [cordId, cord] = cords[0]!;
+    expect(cord).toMatchObject({ line: call.line, plugged: false, holder: "p1" });
+
+    const destIndex = POSTS.indexOf(call.dest as string);
+    c.handlers.plug!("p1", { dest: destIndex });
 
     expect(c.sent.at(-1)).toMatchObject({ to: "p1", type: "feedback", payload: { ok: true } });
     expect(c.scoreStore().get("p1")).toMatchObject({ points: 1 });
     expect(c.data.get("total:Zorg")).toBe(1);
     expect(c.emitted).toContainEqual({ name: "standard:patched", data: { id: "p1", caller: call.caller, dest: call.dest } });
-    expect(c.callStore().has(id)).toBe(false);
+    expect(c.cordStore().has(cordId)).toBe(false);
   });
 
   it("fait raccrocher un mauvais branchement, sans point", () => {
     const c = fakeCtx();
     c.addPlayer("p1");
-    vi.setSystemTime(new Date(Date.now() + 13_000));
-    c.tick();
-    const [id, call] = callEntries(c)[0]!;
-    const wrong = POSTS.find((p) => p !== call.dest)!;
+    const [, call] = spawnCall(c);
+    c.handlers.grab!("p1", { line: call.line });
+    const wrong = POSTS.findIndex((p) => p !== call.dest);
 
-    c.handlers.patch!("p1", { line: call.line, dest: wrong });
+    c.handlers.plug!("p1", { dest: wrong });
 
     expect(c.sent.at(-1)).toMatchObject({ to: "p1", type: "feedback", payload: { ok: false } });
     expect(c.scoreStore().get("p1")).toMatchObject({ points: 0 });
-    expect(c.callStore().has(id)).toBe(false);
+    expect(c.callStore().size).toBe(0);
+    expect(c.cordStore().size).toBe(0);
     expect(c.broadcasts.some((b) => b.type === "hangup")).toBe(true);
   });
 
-  it("refuse de patcher loin du standard", () => {
+  it("refuse de prendre un cordon loin du standard", () => {
     const c = fakeCtx();
     c.addPlayer("p1", DESK.x + 40, DESK.z);
-    vi.setSystemTime(new Date(Date.now() + 13_000));
-    c.tick();
-    const [id, call] = callEntries(c)[0]!;
+    const [, call] = spawnCall(c);
 
-    c.handlers.patch!("p1", { line: call.line, dest: call.dest });
+    c.handlers.grab!("p1", { line: call.line });
 
     expect(c.sent.at(-1)).toMatchObject({ to: "p1", type: "feedback", payload: { ok: false } });
-    expect(c.callStore().has(id)).toBe(true);
+    expect(c.cordStore().size).toBe(0);
   });
 
-  it("raccroche l'appel qui a trop attendu", () => {
+  it("n'autorise qu'un cordon par joueur et par ligne", () => {
     const c = fakeCtx();
     c.addPlayer("p1");
-    vi.setSystemTime(new Date(Date.now() + 13_000));
-    c.tick();
-    const [id] = callEntries(c)[0]!;
+    const [id1, call] = spawnCall(c);
+
+    c.handlers.grab!("p1", { line: call.line });
+    c.handlers.grab!("p1", { line: call.line });
+    expect(c.cordStore().size).toBe(1);
+
+    // Un autre joueur peut prendre un autre appel sur une autre ligne :
+    // ici une seule ligne sonne, le second grab est refusé en silence.
+    const [, cord] = [...c.cordStore().entries()][0]!;
+    expect(cord.line).toBe(call.line);
+    expect(c.callStore().has(id1)).toBe(true);
+  });
+
+  it("raccroche l'appel qui a trop attendu et rend le cordon sorti", () => {
+    const c = fakeCtx();
+    c.addPlayer("p1");
+    const [id, call] = spawnCall(c);
+    c.handlers.grab!("p1", { line: call.line });
+    expect(c.cordStore().size).toBe(1);
 
     vi.setSystemTime(new Date(Date.now() + 46_000));
     c.tick();
 
     expect(c.callStore().has(id)).toBe(false);
+    expect(c.cordStore().size).toBe(0);
     expect(c.broadcasts.at(-1)?.type).toBe("hangup");
+  });
+
+  it("rend le cordon au clic droit (cancel)", () => {
+    const c = fakeCtx();
+    c.addPlayer("p1");
+    const [, call] = spawnCall(c);
+    c.handlers.grab!("p1", { line: call.line });
+    expect(c.cordStore().size).toBe(1);
+
+    c.handlers.cancel!("p1", {});
+    expect(c.cordStore().size).toBe(0);
+    expect(c.callStore().size).toBe(1); // l'appel continue de sonner
+  });
+
+  it("fiche le cordon d'un joueur qui a quitté", () => {
+    const c = fakeCtx();
+    c.addPlayer("p1");
+    const [, call] = spawnCall(c);
+    c.handlers.grab!("p1", { line: call.line });
+    expect(c.cordStore().size).toBe(1);
+
+    c.events.get("player:leave")!({ id: "p1", name: "Zorg" });
+    expect(c.cordStore().size).toBe(0);
   });
 });
