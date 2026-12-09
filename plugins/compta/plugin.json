@@ -1,0 +1,6 @@
+{
+  "name": "compta",
+  "description": "GloubiCompta 3000 : un vrai logiciel de comptabilité (partie double, PCG, TVA, lettrage, clôture, bilan, FEC) sur les écrans d'ordinateur du service compta. Approche-toi d'un écran et appuie sur E.",
+  "dependsOn": [],
+  "priority": 0
+}
