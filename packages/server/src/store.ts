@@ -3,8 +3,8 @@ import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Store } from "./context.js";
 
-/** Secondes entre deux sauvegardes sur disque. */
-export const SAVE_EVERY_S = 30;
+/** Secondes entre deux sauvegardes sur disque (une heure : les arrêts normaux sauvegardent aussi). */
+export const SAVE_EVERY_S = 3600;
 
 /** Une valeur en mémoire : le JSON lu ou écrit en base, ou la valeur confiée par le plugin, pas encore sérialisée. */
 type Entry = { json: string } | { value: unknown };
