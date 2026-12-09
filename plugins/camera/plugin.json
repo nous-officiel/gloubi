@@ -1,0 +1,6 @@
+{
+  "name": "camera",
+  "description": "Caméra à la troisième personne : suit le joueur, zoom à la molette, se rapproche au lieu de traverser les murs et le sol, passe par-dessus l'épaule quand un autre plugin le demande (visée).",
+  "dependsOn": ["render"],
+  "priority": 15
+}

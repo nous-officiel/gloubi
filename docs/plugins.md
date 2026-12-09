@@ -136,6 +136,7 @@ Côté client, le bus existe aussi (entre plugins client) mais le cœur n'y éme
 |---|---|---|
 | `son:jouer` | `{ son, sur?, volume?, hauteur? }` | à émettre pour jouer un son : un nom (`saut`, `pop`, `piece`, `choc`, `explosion`, `laser`, `bonus`), des paramètres ZzFX ou l'URL d'un fichier ; `sur` = l'entité d'où il vient (plugin `son`) |
 | `render:modele` | `{ nom, url }` | à émettre pour associer un nom de modèle (composant `modele`) à son fichier (`import url from "./assets/x.glb?url"`) |
+| `camera:reglage` | `{ epaule, distance?, fov, sensibilite }` | émis à chaque image par le plugin `camera` : modifie-le pour passer la caméra par-dessus l'épaule (`epaule` = 1), imposer une distance, zoomer (`fov`) |
 | `physics:terrain`, `physics:raycast` | (comme côté serveur) | un sol en relief pour la prédiction ; un rayon dans la simulation locale |
 
 ## Messages (entre le client.ts et le server.ts d'un même plugin)
@@ -174,7 +175,8 @@ Ce qui doit persister ou non (un monde, des scores) est le choix de chaque plugi
 ## Client : scène, caméra, interface
 
 - `ctx.scene`, `ctx.engine`, `ctx.canvas` : Babylon.js complet (meshes, matériaux, particules, sons, XR…).
-- `ctx.camera` : caméra orbitale, suivie du joueur par `render`. Tu peux la régler ou en activer une autre.
+- `ctx.camera` : caméra orbitale. Le plugin `camera` la place (suit le joueur, molette, ne traverse
+  ni murs ni sol) ; pour la régler, écoute `camera:reglage` plutôt que de la déplacer toi-même.
 - `ctx.ui` : un `<div>` à toi au-dessus du jeu, `pointer-events: none` ; mets `pointer-events: auto`
   sur ce qui doit être cliquable. Écris du texte venant des joueurs avec `textContent`.
 - Clavier : ignore les touches quand un champ texte a le focus (voir `isTyping` dans
