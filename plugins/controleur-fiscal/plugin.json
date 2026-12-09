@@ -1,0 +1,6 @@
+{
+  "name": "controleur-fiscal",
+  "description": "De temps en temps, un contrôleur fiscal traverse l'arène jusqu'au service compta, épluche les comptes et colle des amendes (passées en compta). Ne le touchez pas : corruption.",
+  "dependsOn": ["compta"],
+  "priority": 0
+}

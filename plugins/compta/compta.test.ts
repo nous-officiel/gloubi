@@ -18,7 +18,7 @@ import {
   type Saisie,
   verifier,
 } from "./livre.js";
-import { balance, bilan, compteDeResultat, declarationTva, fec, grandLivre, saisieFacture, saisieLiquidationTva, saisieReglement, tableauDeBord } from "./rapports.js";
+import { auditer, balance, bilan, compteDeResultat, declarationTva, fec, grandLivre, saisieFacture, saisieLiquidationTva, saisieReglement, tableauDeBord } from "./rapports.js";
 import setup from "./server.js";
 
 const T = 1_700_000_000_000;
@@ -221,31 +221,31 @@ describe("exercices", () => {
   });
 });
 
+function fakeCtx() {
+  const handlers: Record<string, (from: string, p: unknown) => void> = {};
+  const listeners: Record<string, (d: unknown) => void> = {};
+  const data = new Map<string, unknown>();
+  const ctx = {
+    name: "compta",
+    on: (ev: string, fn: (d: unknown) => void) => void (listeners[ev] = fn),
+    emit: vi.fn(),
+    log: vi.fn(),
+    broadcast: vi.fn(),
+    sendTo: vi.fn(),
+    defineComponent: () => ({ add: vi.fn() }),
+    component: () => ({ get: () => ({ name: "Zorg" }) }),
+    store: { get: (k: string) => data.get(k), set: (k: string, v: unknown) => void data.set(k, v) },
+    onMessage: (type: string, schema: { safeParse(v: unknown): { success: boolean; data?: unknown } }, fn: (from: string, p: unknown) => void) => {
+      handlers[type] = (from, p) => {
+        const r = schema.safeParse(p);
+        if (r.success) fn(from, r.data);
+      };
+    },
+  };
+  setup(ctx as never);
+  return { ctx, handlers, listeners, data };
+}
 describe("serveur", () => {
-  function fakeCtx() {
-    const handlers: Record<string, (from: string, p: unknown) => void> = {};
-    const listeners: Record<string, (d: unknown) => void> = {};
-    const data = new Map<string, unknown>();
-    const ctx = {
-      name: "compta",
-      on: (ev: string, fn: (d: unknown) => void) => void (listeners[ev] = fn),
-      emit: vi.fn(),
-      log: vi.fn(),
-      broadcast: vi.fn(),
-      sendTo: vi.fn(),
-      defineComponent: () => ({ add: vi.fn() }),
-      component: () => ({ get: () => ({ name: "Zorg" }) }),
-      store: { get: (k: string) => data.get(k), set: (k: string, v: unknown) => void data.set(k, v) },
-      onMessage: (type: string, schema: { safeParse(v: unknown): { success: boolean; data?: unknown } }, fn: (from: string, p: unknown) => void) => {
-        handlers[type] = (from, p) => {
-          const r = schema.safeParse(p);
-          if (r.success) fn(from, r.data);
-        };
-      },
-    };
-    setup(ctx as never);
-    return { ctx, handlers, listeners, data };
-  }
   const saisie = (montant: number) => ({
     journal: "OD",
     date: `${new Date().getUTCFullYear()}-01-15`,
@@ -278,5 +278,52 @@ describe("serveur", () => {
     const ko = { saisie: saisie(5) } as { saisie: Saisie; resultat?: unknown };
     listeners["compta:enregistrer"]!(ko);
     expect(ko.resultat).toMatchObject({ ok: false });
+  });
+});
+
+describe("audit", () => {
+  const codes = (l: Livre, d: string) => auditer(l, d).map((c) => c.code);
+
+  it("un livre vide est suspect, un livre propre ne l'est pas", () => {
+    expect(codes(nouveauLivre("2026-01-01"), "2026-02-10")).toEqual(["vide"]);
+    const l = nouveauLivre("2026-01-01");
+    passer(l, { journal: "BQ", date: "2026-01-02", libelle: "Capital", lignes: [{ compte: "512", debit: 100_000, credit: 0 }, { compte: "101", debit: 0, credit: 100_000 }] });
+    expect(codes(l, "2026-02-10")).toEqual([]);
+  });
+
+  it("repère TVA non liquidée, compte d'attente, découvert, exercice non clôturé et amendes impayées", () => {
+    const l = annee(); // TVA de février-mars non liquidée
+    passer(l, { journal: "OD", date: "2026-04-02", libelle: "?", lignes: [{ compte: "471", debit: 5_000, credit: 0 }, { compte: "512", debit: 0, credit: 5_000 }] });
+    passer(l, { journal: "BQ", date: "2026-04-03", libelle: "Gros chèque", lignes: [{ compte: "627", debit: 3_000_000, credit: 0 }, { compte: "512", debit: 0, credit: 3_000_000 }] });
+    passer(l, { journal: "OD", date: "2026-04-04", libelle: "Amende", lignes: [{ compte: "6712", debit: 10_000, credit: 0 }, { compte: "447", debit: 0, credit: 10_000 }] });
+    const c = auditer(l, "2027-01-15");
+    expect(c.map((x) => x.code)).toEqual(["attente", "tva", "decouvert", "cloture", "impaye"]);
+    expect(c.find((x) => x.code === "tva")!.montant).toBe(60_000);
+    expect(c.find((x) => x.code === "impaye")!.montant).toBe(10_000);
+    // La TVA du mois en cours n'est pas encore due : en avril, seule celle de mars compte, et elle est liquidée ici.
+    passer(l, saisieLiquidationTva(declarationTva(l, "2026-03-31"))!);
+    expect(codes(l, "2026-04-20")).not.toContain("tva");
+  });
+
+  it("le serveur répond à compta:audit", () => {
+    const { listeners } = fakeCtx();
+    const d = { constats: [] as Array<{ code: string }> };
+    listeners["compta:audit"]!(d);
+    expect(d.constats.map((x) => x.code)).toContain("vide");
+  });
+});
+
+describe("compta:enregistrer", () => {
+  it("crée les comptes demandés avec l'écriture, et rien si l'écriture est refusée", () => {
+    const { listeners, data } = fakeCtx();
+    const date = `${new Date().getUTCFullYear()}-01-15`;
+    const ko = { saisie: { journal: "VE", date, libelle: "x", lignes: [{ compte: "411DURAND", debit: 100, credit: 0 }, { compte: "706", debit: 0, credit: 99 }] }, comptes: { "411DURAND": "Client Durand" } } as never as { resultat?: unknown };
+    listeners["compta:enregistrer"]!(ko);
+    expect(ko.resultat).toMatchObject({ ok: false });
+    expect(data.get("livre")).toBeUndefined();
+    const ok = { saisie: { journal: "VE", date, libelle: "x", lignes: [{ compte: "411DURAND", debit: 100, credit: 0 }, { compte: "706", debit: 0, credit: 100 }] }, comptes: { "411DURAND": "Client Durand" } } as never as { resultat?: unknown };
+    listeners["compta:enregistrer"]!(ok);
+    expect(ok.resultat).toMatchObject({ ok: true });
+    expect((data.get("livre") as Livre).comptes["411DURAND"]).toBe("Client Durand");
   });
 });
