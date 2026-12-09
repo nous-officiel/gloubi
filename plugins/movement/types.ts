@@ -1,7 +1,10 @@
 declare module "@gloubi/shared" {
   interface Components {
-    /** Intention de déplacement : direction (longueur ≤ 1), vitesse en u/s, saut demandé. */
-    move: { x: number; z: number; speed: number; jump: boolean; jumpSpeed: number };
+    /**
+     * Intention de déplacement : direction (longueur ≤ 1), vitesse en u/s, saut demandé.
+     * `fall` > 0 : vitesse de chute maximale (m/s), pour planer (parachute) ; 0 = chute libre.
+     */
+    move: { x: number; z: number; speed: number; jump: boolean; jumpSpeed: number; fall: number };
   }
   interface Inputs {
     /**

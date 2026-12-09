@@ -234,7 +234,7 @@ export default function setup(ctx: ClientContext) {
 
   // --- Mer de nuages et nuages. --------------------------------------------------------------
   const mers = [
-    { y: -42, scale: 10, speed: 0.0016, alpha: 1, graine: 1 },
+    { y: -42, scale: 10, speed: 0.0016, alpha: 0.8, graine: 1 },
     { y: -30, scale: 6, speed: -0.0025, alpha: 0.55, graine: 2 },
   ].map(({ y, scale, speed, alpha, graine }) => {
     const sol = MeshBuilder.CreateGround(`ciel-mer-${graine}`, { width: 4000, height: 4000 }, scene);
@@ -253,9 +253,9 @@ export default function setup(ctx: ClientContext) {
     sol.isPickable = false;
     return { sol, mat, tex, speed };
   });
-  // Un fond opaque sous la mer : on ne voit jamais le vide.
+  // Un fond opaque tout en bas : on ne voit jamais le vide (l'Île Sauvage est à y = -150).
   const fond = MeshBuilder.CreateGround("ciel-fond", { width: 4000, height: 4000 }, scene);
-  fond.position.y = -48;
+  fond.position.y = -400;
   const fondMat = new StandardMaterial("ciel-fond-mat", scene);
   fondMat.disableLighting = true;
   fondMat.specularColor = Color3.Black();

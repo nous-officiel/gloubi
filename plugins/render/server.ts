@@ -10,4 +10,10 @@ export default function setup(ctx: ServerContext) {
     color: { type: "string", default: "#cccccc" },
     glow: { type: "float32", default: 0 },
   });
+  ctx.defineComponent("modele", {
+    nom: "string",
+    echelle: { type: "float32", default: 1 },
+    dy: "float32",
+    tourne: "float32",
+  });
 }

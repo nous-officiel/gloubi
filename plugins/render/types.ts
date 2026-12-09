@@ -11,6 +11,17 @@ declare module "@gloubi/shared" {
      * `glow` (0 à 1) : l'objet brille de sa propre couleur, même la nuit.
      */
     shape: { kind: string; sx: number; sy: number; sz: number; color: string; glow: number };
+    /**
+     * Modèle 3D (.glb) affiché à la place (ou en plus) d'une forme. `nom` : un nom donné côté
+     * client par `ctx.emit("render:modele", { nom, url })` (url = `import x from "./assets/x.glb?url"`).
+     * `echelle` : agrandissement ; `dy` : décalage vertical (m) ; `tourne` : rotation sur lui-même
+     * (rad/s, côté client : un objet à ramasser qui tourne).
+     */
+    modele: { nom: string; echelle: number; dy: number; tourne: number };
+  }
+  interface GameEvents {
+    /** Côté client : associe un nom de modèle (composant `modele`) au fichier à charger. */
+    "render:modele": { nom: string; url: string };
   }
 }
 export {};
