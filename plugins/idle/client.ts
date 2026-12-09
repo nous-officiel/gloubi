@@ -44,11 +44,21 @@ export default function setup(ctx: ClientContext) {
   panel.append(head, count, rate, stir, pop, shop, hint);
   ctx.ui.appendChild(panel);
 
-  // Petit rappel discret quand la fenêtre est fermée.
+  // Quand la fenêtre est fermée : le compteur et comment l'ouvrir, en bas à droite.
   const badge = el(
     "div",
-    "position:absolute;top:8px;right:8px;padding:3px 8px;border-radius:6px;background:rgba(25,12,45,.6);color:#fff;font:12px sans-serif",
+    "position:absolute;bottom:8px;right:8px;padding:6px 10px;border-radius:8px;background:rgba(25,12,45,.75);" +
+      "border:1px solid #b06cff;color:#fff;font:13px/1.5 sans-serif;text-align:right",
   );
+  const badgeCount = el("div", "font-weight:bold");
+  const badgeHint = el("div", "opacity:.9");
+  const key = el(
+    "kbd",
+    "display:inline-block;padding:0 6px;margin:0 3px;border-radius:4px;border:1px solid #e3c2ff;background:#3a2160;font:bold 12px monospace",
+    "I",
+  );
+  badgeHint.append("Appuie sur", key, "pour ouvrir le clicker");
+  badge.append(badgeCount, badgeHint);
   ctx.ui.appendChild(badge);
 
   // Le clavier reste dans la fenêtre (pas de déplacement en cliquant dedans).
@@ -139,7 +149,7 @@ export default function setup(ctx: ClientContext) {
     const now = performance.now();
     // Entre deux états du serveur, on extrapole pour voir le compteur monter.
     const shown = current.gloubis + extra + (current.rate * (now - receivedAt)) / 1000;
-    badge.textContent = `🫧 ${fmt(shown)} · I`;
+    badgeCount.textContent = `🫧 ${fmt(shown)} gloubis`;
     badge.style.display = open ? "none" : "block";
     if (popUntil && now > popUntil) {
       pop.style.opacity = "0";
