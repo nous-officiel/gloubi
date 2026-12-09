@@ -3,8 +3,9 @@ declare module "@gloubi/shared" {
     /**
      * Sur chaque joueur : ce qu'il a gagné et ce qu'on lui doit (en centimes).
      * `greve` : deux paies (ou plus) non versées, il débraye (et traîne des pieds).
+     * `enCours` : brut gagné depuis la dernière paie ; `paieDans` : secondes avant la prochaine.
      */
-    salarie: { brutCumule: number; du: number; greve: boolean };
+    salarie: { brutCumule: number; du: number; greve: boolean; enCours: number; paieDans: number };
   }
   interface GameEvents {
     /** Serveur : une paie vient d'être passée en compta. */

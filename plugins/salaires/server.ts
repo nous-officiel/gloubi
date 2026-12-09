@@ -62,7 +62,7 @@ const aujourdhui = () => new Date().toISOString().slice(0, 10);
 const somme = (b: Bulletin[], k: "brut" | "salariales" | "patronales" | "net") => b.reduce((s, x) => s + x[k], 0);
 
 export default function setup(ctx: ServerContext) {
-  const salaries = ctx.defineComponent("salarie", { brutCumule: "uint32", du: "uint32", greve: "boolean" });
+  const salaries = ctx.defineComponent("salarie", { brutCumule: "uint32", du: "uint32", greve: "boolean", enCours: "uint32", paieDans: "uint16" });
   const fiches: Record<string, Fiche> = ctx.store.get<Record<string, Fiche>>("fiches") ?? {};
   let numero = ctx.store.get<number>("numero") ?? 0;
   /** Secondes de présence pas encore payées, par compte. */
@@ -150,6 +150,8 @@ export default function setup(ctx: ServerContext) {
       const greve = !!f && f.dernierNet > 0 && du > f.dernierNet;
       s.du = du;
       s.brutCumule = f?.brutCumule ?? 0;
+      s.enCours = calculerPaie((presence.get(compte)?.secondes ?? 0) / 60).brut;
+      s.paieDans = Math.max(0, Math.ceil(REGLAGES.periode - horloge));
       if (s.greve === greve) continue;
       s.greve = greve;
       const move = ctx.component("move")?.get(id);

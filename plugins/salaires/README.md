@@ -11,6 +11,9 @@ Chaque joueur connecté est un salarié de Gloubi SARL, payé à la minute de pr
   impayée), il se met en grève. Annonce pour tout le monde, pancarte « ✊ EN GRÈVE » au-dessus de
   lui, il avance deux fois moins vite et ne gagne plus rien. Payé, il reprend le travail.
 
+En bas de l'écran, chaque joueur voit en permanence son salaire en cours, le temps avant la prochaine
+paie, son cumul et ce qu'on lui doit. Deux grévistes ou plus ? Voir le plugin `syndicat` (manif).
+
 Le salarié est retrouvé par son **nom** : même pseudo, même compte 421, même cumul.
 
 Réglages (`REGLAGES` dans `server.ts`) : période, taux à la minute (0,50 € brut), cotisations
