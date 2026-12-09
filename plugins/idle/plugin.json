@@ -1,0 +1,6 @@
+{
+  "name": "idle",
+  "description": "Gloubi Idle : un clicker commun. Appuie sur I pour ouvrir la marmite, touille pour gagner des gloubis et achète des machines qui en produisent toutes seules.",
+  "dependsOn": [],
+  "priority": 0
+}

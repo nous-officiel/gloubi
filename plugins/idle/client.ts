@@ -1,0 +1,153 @@
+/**
+ * Gloubi Idle côté client : touche I pour ouvrir/fermer la fenêtre du clicker, Échap pour fermer.
+ * Le gros bouton touille la marmite, la boutique achète des machines. Le serveur décide de tout.
+ */
+import type { ClientContext } from "@gloubi/client/context";
+import type { IdleView } from "./game.js";
+import { fmt } from "./game.js";
+
+const isTyping = () => document.activeElement instanceof HTMLInputElement || document.activeElement instanceof HTMLTextAreaElement;
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, css: string, text = ""): HTMLElementTagNameMap[K] {
+  const e = document.createElement(tag);
+  e.style.cssText = css;
+  e.textContent = text;
+  return e;
+}
+
+export default function setup(ctx: ClientContext) {
+  // ---------- fenêtre ----------
+  const panel = el(
+    "div",
+    "position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:min(360px,90vw);max-height:85vh;overflow:auto;" +
+      "display:none;pointer-events:auto;padding:14px 16px;border-radius:12px;background:rgba(25,12,45,.92);" +
+      "border:2px solid #b06cff;color:#fff;font:13px/1.4 sans-serif;box-shadow:0 8px 30px rgba(0,0,0,.5);user-select:none",
+  );
+  const head = el("div", "display:flex;justify-content:space-between;align-items:center");
+  const title = el("b", "font-size:16px", "🫧 Gloubi Idle");
+  const close = el("button", "background:none;border:none;color:#fff;font-size:18px;cursor:pointer", "✕");
+  close.title = "Fermer (Échap ou I)";
+  head.append(title, close);
+
+  const count = el("div", "margin-top:8px;font-size:26px;font-weight:bold;text-align:center");
+  const rate = el("div", "text-align:center;opacity:.8");
+  const stir = el(
+    "button",
+    "display:block;margin:10px auto;width:120px;height:120px;border-radius:50%;border:4px solid #e3c2ff;cursor:pointer;" +
+      "background:radial-gradient(circle at 35% 30%,#d79bff,#7a2fd0);font-size:48px;transition:transform .06s",
+    "🫧",
+  );
+  stir.title = "Touiller la marmite";
+  const pop = el("div", "height:18px;text-align:center;color:#ffd84d;transition:opacity .6s;opacity:0");
+  const shop = el("div", "margin-top:6px;display:flex;flex-direction:column;gap:4px");
+  const hint = el("div", "margin-top:8px;opacity:.55;font-size:11px;text-align:center", "Marmite commune à tous les joueurs · I pour fermer");
+  panel.append(head, count, rate, stir, pop, shop, hint);
+  ctx.ui.appendChild(panel);
+
+  // Petit rappel discret quand la fenêtre est fermée.
+  const badge = el(
+    "div",
+    "position:absolute;top:8px;right:8px;padding:3px 8px;border-radius:6px;background:rgba(25,12,45,.6);color:#fff;font:12px sans-serif",
+  );
+  ctx.ui.appendChild(badge);
+
+  // Le clavier reste dans la fenêtre (pas de déplacement en cliquant dedans).
+  panel.addEventListener("keydown", (e) => e.stopPropagation());
+
+  let open = false;
+  const setOpen = (v: boolean) => {
+    open = v;
+    panel.style.display = v ? "block" : "none";
+    if (!v && panel.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
+  };
+  close.addEventListener("click", () => setOpen(false));
+  window.addEventListener("keydown", (e) => {
+    try {
+      if (e.code === "Escape" && open) return setOpen(false);
+      if (e.code !== "KeyI" || e.repeat || isTyping()) return;
+      setOpen(!open);
+    } catch {
+      /* hors surveillance : on ne laisse rien remonter */
+    }
+  });
+
+  // ---------- état ----------
+  let current: IdleView | undefined;
+  let receivedAt = 0;
+  let extra = 0; // gloubis de nos clics pas encore confirmés par le serveur
+  let popUntil = 0;
+
+  const showPop = (text: string) => {
+    pop.textContent = text;
+    pop.style.opacity = "1";
+    popUntil = performance.now() + 1200;
+  };
+
+  // Une ligne de boutique par machine, créée une fois.
+  const rows = new Map<string, { btn: HTMLButtonElement; name: HTMLSpanElement; price: HTMLSpanElement }>();
+  const rowFor = (key: string) => {
+    let r = rows.get(key);
+    if (r) return r;
+    const btn = el(
+      "button",
+      "display:flex;justify-content:space-between;align-items:center;width:100%;padding:6px 8px;border-radius:6px;" +
+        "border:1px solid #6a4a99;background:#3a2160;color:#fff;font:13px sans-serif;cursor:pointer;text-align:left",
+    );
+    const name = el("span", "");
+    const price = el("span", "font-weight:bold");
+    btn.append(name, price);
+    btn.addEventListener("click", (e) => ctx.send("buy", { machine: key, count: e.shiftKey ? 10 : 1 }));
+    btn.title = "Clic : acheter 1 · Maj+clic : acheter 10";
+    shop.appendChild(btn);
+    r = { btn, name, price };
+    rows.set(key, r);
+    return r;
+  };
+
+  const refreshShop = (gloubis: number) => {
+    for (const m of current?.machines ?? []) {
+      const r = rowFor(m.key);
+      r.name.textContent = `${m.label} ×${m.owned}  (+${fmt(m.rate)}/s)`;
+      r.price.textContent = fmt(m.price);
+      const canBuy = gloubis >= m.price;
+      r.btn.style.opacity = canBuy ? "1" : ".45";
+      r.price.style.color = canBuy ? "#8f8" : "#bbb";
+    }
+  };
+
+  ctx.onMessage<IdleView>("state", (v) => {
+    current = v;
+    receivedAt = performance.now();
+    extra = 0;
+  });
+  ctx.onMessage<{ name: string; gain: number }>("pop", ({ name, gain }) => showPop(`${name} touille : +${fmt(gain)}`));
+  ctx.onMessage<{ name: string; label: string; count: number }>("bought", ({ name, label, count }) =>
+    showPop(`${name} achète ${count} × ${label}`),
+  );
+
+  stir.addEventListener("click", () => {
+    ctx.send("click", {});
+    // Retour immédiat ; le serveur corrige au prochain état.
+    extra += 1 + (current?.rate ?? 0) * 0.05;
+    stir.style.transform = "scale(.92)";
+    setTimeout(() => (stir.style.transform = ""), 70);
+  });
+
+  // ---------- affichage ----------
+  ctx.onFrame(() => {
+    if (!current) return;
+    const now = performance.now();
+    // Entre deux états du serveur, on extrapole pour voir le compteur monter.
+    const shown = current.gloubis + extra + (current.rate * (now - receivedAt)) / 1000;
+    badge.textContent = `🫧 ${fmt(shown)} · I`;
+    badge.style.display = open ? "none" : "block";
+    if (popUntil && now > popUntil) {
+      pop.style.opacity = "0";
+      popUntil = 0;
+    }
+    if (!open) return;
+    count.textContent = `${fmt(shown)} gloubis`;
+    rate.textContent = `+${fmt(current.rate)} / seconde`;
+    refreshShop(shown);
+  });
+}
