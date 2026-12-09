@@ -112,8 +112,9 @@ export default function setup(ctx: ClientContext) {
     noteEl.textContent = line === null ? "" : `Câble en main sur la ligne ${line} : clique sur le poste demandé.`;
   };
 
-  const addRow = (call: { line: number; caller: string; city: string; reason: string }, entity: string) => {
+  const addRow = (call: { line: number; caller: string; city: string; dest: string; reason: string }, entity: string) => {
     const row = document.createElement("div");
+    row.dataset.entity = entity;
     row.style.cssText = "display:flex;gap:8px;align-items:center;margin:3px 0";
 
     const b = document.createElement("button");
@@ -125,7 +126,7 @@ export default function setup(ctx: ClientContext) {
 
     const label = document.createElement("span");
     label.style.cssText = "flex:1;line-height:1.3";
-    label.textContent = `${call.caller} (${call.city}) : « Passez-moi ${call.reason}. »`;
+    label.textContent = `${call.caller} (${call.city}) demande ${call.dest} : « Passez-moi ${call.reason}. »`;
 
     row.append(b, label);
     linesBox.appendChild(row);
@@ -133,15 +134,28 @@ export default function setup(ctx: ClientContext) {
     buttonByLine.set(call.line, b);
   };
 
-  const removeRow = (call: { line: number }, entity: string) => {
-    rowByEntity.get(entity)?.remove();
+  const removeRow = (entity: string) => {
+    const row = rowByEntity.get(entity);
+    if (!row) return;
     rowByEntity.delete(entity);
-    buttonByLine.delete(call.line);
-    if (selectedLine === call.line) selectLine(null);
+    const line = [...buttonByLine].find(([, b]) => b.parentElement === row)?.[0];
+    row.remove();
+    if (line !== undefined) {
+      buttonByLine.delete(line);
+      if (selectedLine === line) selectLine(null);
+    }
   };
 
-  calls.onAdd(addRow);
-  calls.onRemove(removeRow);
+  // Le composant d'appel peut naître après le setup : on réconcilie les
+  // rangées à chaque image plutôt que de compter sur onAdd/onRemove.
+  const reconcile = () => {
+    const seen = new Set<string>();
+    for (const [entity, call] of calls.entries()) {
+      seen.add(entity);
+      if (!rowByEntity.has(entity)) addRow(call, entity);
+    }
+    for (const entity of [...rowByEntity.keys()]) if (!seen.has(entity)) removeRow(entity);
+  };
 
   const setOpen = (open: boolean) => {
     panel.style.display = open ? "block" : "none";
@@ -164,6 +178,8 @@ export default function setup(ctx: ClientContext) {
 
   // ---------- boucle d'affichage ----------
   ctx.onFrame(() => {
+    reconcile();
+
     if (hideAt && performance.now() > hideAt) {
       toast.style.opacity = "0";
       hideAt = 0;
