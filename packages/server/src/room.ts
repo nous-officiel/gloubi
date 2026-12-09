@@ -1,6 +1,6 @@
 import { Room, type Client } from "@colyseus/core";
 import type { Schema } from "@colyseus/schema";
-import { describeError } from "@gloubi/shared";
+import { CRASH_REPORT_MESSAGE, CRASHES_MESSAGE, describeError } from "@gloubi/shared";
 import type { Runtime } from "./runtime.js";
 
 export const TICK_RATE = 30;
@@ -20,6 +20,14 @@ export class WorldRoom extends Room<{ state: Schema }> {
     this.state = rt.world.buildState();
     rt.room = this;
     this.onMessage("*", (client, type, payload) => rt.dispatch(client.sessionId, String(type), payload));
+    // Un client signale qu'un de ses plugins a planté : on le montre à tout le monde.
+    this.onMessage(CRASH_REPORT_MESSAGE, (client, payload: { plugin?: unknown; reason?: unknown } | undefined) => {
+      const plugin = payload?.plugin;
+      const reason = payload?.reason;
+      if (typeof plugin !== "string" || typeof reason !== "string" || !rt.knownPlugins.has(plugin)) return;
+      const by = rt.world.store<{ name: string }>("player").get(client.sessionId)?.name ?? "quelqu'un";
+      rt.reportCrash({ plugin, side: "client", reason: reason.slice(0, 300), by });
+    });
     rt.host.emit("world:ready", {});
     this.setFixedTimestep((step) => rt.host.emit("tick", { dt: step.dt, tick: step.tick }), TICK_RATE);
   }
@@ -31,6 +39,7 @@ export class WorldRoom extends Room<{ state: Schema }> {
     rt.world.adopt(client.sessionId);
     rt.world.store("player").add(client.sessionId, { name });
     rt.world.store("transform").add(client.sessionId);
+    if (rt.crashes.size) client.send(CRASHES_MESSAGE, [...rt.crashes.values()]);
     rt.host.emit("player:join", { id: client.sessionId, name });
   }
 

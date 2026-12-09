@@ -15,17 +15,34 @@ describe("Runtime (messages)", () => {
     expect(handler).toHaveBeenCalledWith("joueur1", { x: 1 });
   });
 
-  it("un gestionnaire qui plante désactive son plugin et se désinscrit", () => {
+  it("un gestionnaire qui plante éteint son plugin et la panne est retenue une seule fois", () => {
     const rt = new Runtime(new Database(":memory:"));
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
-    rt.registerMessage("p", "boom", {
-      handler: () => {
-        throw new Error("kaboum");
-      },
+    const handler = vi.fn(() => {
+      throw new Error("kaboum");
     });
+    rt.registerMessage("p", "boom", { handler });
     rt.dispatch("j", "p:boom", null);
+    rt.dispatch("j", "p:boom", null);
+    expect(handler).toHaveBeenCalledTimes(1);
     expect(rt.host.disabled.get("p")).toContain("kaboum");
-    expect(rt.messages.has("p:boom")).toBe(false);
+    expect([...rt.crashes.values()]).toEqual([{ plugin: "p", side: "serveur", reason: expect.stringContaining("kaboum") }]);
+    rt.reportCrash({ plugin: "p", side: "client", reason: "x", by: "Bob" });
+    rt.reportCrash({ plugin: "p", side: "client", reason: "y", by: "Alice" });
+    expect(rt.crashes.size).toBe(2);
+    err.mockRestore();
+  });
+
+  it("un plugin éteint volontairement (et ses dépendants) n'est pas affiché comme une panne", async () => {
+    const rt = new Runtime(new Database(":memory:"));
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    await rt.host.load(
+      [{ manifest: { name: "eteint" } }, { manifest: { name: "fils", dependsOn: ["eteint"] } }],
+      (base) => base,
+      { disabled: ["eteint"] },
+    );
+    expect(rt.host.disabled.size).toBe(2);
+    expect(rt.crashes.size).toBe(0);
     err.mockRestore();
   });
 

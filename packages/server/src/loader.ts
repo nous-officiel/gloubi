@@ -58,6 +58,7 @@ export async function discoverPlugins(): Promise<PluginEntry<ServerContext>[]> {
 export async function loadPlugins(rt: Runtime): Promise<LoadReport> {
   const [entries, config] = await Promise.all([discoverPlugins(), readConfig()]);
   const { host, world } = rt;
+  rt.knownPlugins = new Set(entries.map((e) => e.manifest.name));
   return host.load(
     entries,
     (base): ServerContext => {

@@ -16,7 +16,7 @@ plugins/mon-plugin/
 ```
 
 - `name` = nom du dossier, en kebab-case.
-- `dependsOn` : plugins chargés avant le tien. S'il en manque un (absent, éteint, planté), le tien est éteint aussi.
+- `dependsOn` : plugins chargés avant le tien. S'il en manque un au démarrage (absent, éteint, planté), le tien ne démarre pas.
 - `priority` : à dépendances égales, plus petit = chargé plus tôt (défaut 0), puis ordre alphabétique.
   Chargé plus tard = écouté plus tard = dernier mot sur un payload d'événement.
 - `setup` peut être `async` (5 s maximum).
@@ -167,13 +167,16 @@ Ce qui doit persister ou non (un monde, des scores) est le choix de chaque plugi
 
 ## Plantages
 
-Une exception dans ton code (setup, écouteur, handler, `onFrame`, `onAdd`…) **éteint ton plugin**
-(et ceux qui en dépendent) avec un message dans la console et dans le HUD en haut à gauche.
-Le jeu continue. Ce qui tourne hors du contexte (`setTimeout`, `addEventListener`, callbacks de
-Babylon) n'est pas surveillé : une erreur y est seulement affichée en console. Préfère `tick`,
-`onFrame` et `onMessage` ; sinon entoure ton code d'un `try/catch`.
+Une exception dans ton code (setup, écouteur, handler, `onFrame`, `onAdd`…) **éteint ton plugin**,
+et lui seul. Le jeu continue, et **un bandeau rouge s'affiche chez tous les joueurs** avec le nom du
+plugin, l'erreur, et chez qui elle s'est produite. Un plugin qui dépend du tien continue de tourner :
+lis ce que tu reçois de lui avec prudence (`?.`). Ton plugin revient au prochain redémarrage du serveur
+(serveur) ou rechargement de la page (client).
 
-Un plugin éteint garde ce qu'il a créé (meshes, éléments DOM, entités) : c'est sans gravité.
+Ce qui tourne hors du contexte (`setTimeout`, `addEventListener`, callbacks de Babylon) n'est pas
+surveillé : une erreur y est seulement affichée en console. Préfère `tick`, `onFrame` et `onMessage` ;
+sinon entoure ton code d'un `try/catch`. Un plugin éteint garde ce qu'il a créé (meshes, éléments DOM,
+entités).
 
 ## Déboguer
 

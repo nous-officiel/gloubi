@@ -92,7 +92,7 @@ describe("PluginHost", () => {
     expect(host.disabled.get("depend")).toContain('dépendance désactivée : "casse"');
   });
 
-  it("désactiver un plugin en cours de jeu désactive ses dépendants et coupe leurs écouteurs", async () => {
+  it("en cours de partie, seul le plugin qui plante s'éteint", async () => {
     const host = new PluginHost(silent);
     const calls: string[] = [];
     const onDisable = vi.fn();
@@ -103,6 +103,7 @@ describe("PluginHost", () => {
           manifest: { name: "base" },
           setup: (ctx) =>
             void ctx.on("tick", () => {
+              calls.push("base");
               throw new Error("x");
             }),
         },
@@ -112,9 +113,10 @@ describe("PluginHost", () => {
     );
     tick(host);
     tick(host);
-    expect(host.disabled.has("fille")).toBe(true);
-    expect(calls).toEqual([]);
-    expect(onDisable).toHaveBeenCalledTimes(2);
+    expect(host.disabled.has("base")).toBe(true);
+    expect(host.disabled.has("fille")).toBe(false);
+    expect(calls).toEqual(["base", "fille", "fille"]);
+    expect(onDisable).toHaveBeenCalledTimes(1);
   });
 
   it("un plugin désactivé ne peut plus émettre", async () => {
@@ -133,7 +135,7 @@ describe("PluginHost", () => {
     expect(got).not.toHaveBeenCalled();
   });
 
-  it("un setup trop long est interrompu", async () => {
+  it("un setup async qui ne rend jamais la main est interrompu", async () => {
     const host = new PluginHost(silent);
     const report = await host.load([{ manifest: { name: "lent" }, setup: () => new Promise(() => {}) }], id, { setupTimeoutMs: 20 });
     expect(report.loaded).toEqual([]);

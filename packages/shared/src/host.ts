@@ -41,7 +41,7 @@ export interface LoadReport {
 export interface LoadOptions {
   /** Plugins éteints par configuration (`plugins.config.json`). */
   disabled?: readonly string[];
-  /** Délai maximal du setup de chaque plugin. Défaut 5000 ms. */
+  /** Délai maximal d'un setup async (ex. un fetch qui ne répond jamais). Défaut 5000 ms. */
   setupTimeoutMs?: number;
 }
 
@@ -74,8 +74,10 @@ interface Listener {
 
 /**
  * Charge les plugins, porte le bus d'événements et isole les plugins : toute
- * exception (setup, écouteur, callback protégé) désactive le plugin fautif et
- * ses dépendants ; les autres continuent. Un plugin désactivé n'exécute plus rien.
+ * exception (setup, écouteur, callback protégé) désactive le plugin fautif ;
+ * les autres continuent. Un plugin désactivé n'exécute plus rien.
+ * Au chargement, un plugin dont une dépendance est désactivée ne démarre pas.
+ * En cours de partie, ses dépendants continuent (et s'éteindront s'ils plantent).
  */
 export class PluginHost {
   /** nom -> raison. Mis à jour aussi pendant l'exécution. */
@@ -84,8 +86,6 @@ export class PluginHost {
   onDisable?: (name: string, reason: string) => void;
 
   private readonly listeners = new Map<string, Listener[]>();
-  private readonly dependsOn = new Map<string, string[]>();
-  private readonly cleanups = new Map<string, Array<() => void>>();
 
   constructor(private readonly logger: Logger = console) {}
 
@@ -93,34 +93,16 @@ export class PluginHost {
     return !this.disabled.has(name);
   }
 
-  /** Désactive un plugin (et, en cascade, ceux qui en dépendent). */
+  /** Désactive un plugin : ses callbacks protégés ne seront plus appelés. */
   disable(name: string, reason: string): void {
     if (this.disabled.has(name)) return;
     this.disabled.set(name, reason);
     this.logger.error(`[gloubi] plugin "${name}" désactivé : ${reason}`);
-    for (const fn of this.cleanups.get(name) ?? []) {
-      try {
-        fn();
-      } catch {
-        // on nettoie au mieux
-      }
-    }
-    this.cleanups.delete(name);
     try {
       this.onDisable?.(name, reason);
     } catch {
       // l'observateur ne doit rien casser
     }
-    for (const [other, deps] of this.dependsOn) {
-      if (deps.includes(name)) this.disable(other, `dépendance désactivée : "${name}"`);
-    }
-  }
-
-  /** Enregistre une fonction exécutée si le plugin est désactivé. */
-  addCleanup(name: string, fn: () => void): void {
-    const list = this.cleanups.get(name) ?? [];
-    list.push(fn);
-    this.cleanups.set(name, list);
   }
 
   /**
@@ -148,12 +130,10 @@ export class PluginHost {
     const list = this.listeners.get(event) ?? [];
     list.push(listener);
     this.listeners.set(event, list);
-    const off = () => {
+    return () => {
       const l = this.listeners.get(event);
       if (l) this.listeners.set(event, l.filter((x) => x !== listener));
     };
-    this.addCleanup(plugin, off);
-    return off;
   }
 
   /** Émet un événement (utilisé par le cœur et par les plugins). Synchrone, ne lève jamais. */
@@ -183,7 +163,6 @@ export class PluginHost {
     extend: (base: BaseContext) => Ctx,
     options: LoadOptions = {},
   ): Promise<LoadReport> {
-    const timeoutMs = options.setupTimeoutMs ?? 5000;
     const configDisabled = new Set(options.disabled ?? []);
     const byName = new Map<string, PluginEntry<Ctx>>();
     for (const e of entries) if (!byName.has(e.manifest.name)) byName.set(e.manifest.name, e);
@@ -196,7 +175,6 @@ export class PluginHost {
       const name = manifest.name;
       const entry = byName.get(name)!;
       const deps = manifest.dependsOn ?? [];
-      this.dependsOn.set(name, deps);
 
       if (configDisabled.has(name)) {
         this.disable(name, CONFIG_DISABLED_REASON);
@@ -213,7 +191,7 @@ export class PluginHost {
       }
       if (this.disabled.has(name)) continue;
 
-      if (entry.setup && !(await this.runSetup(name, entry.setup, extend, timeoutMs))) continue;
+      if (entry.setup && !(await this.runSetup(name, entry.setup, extend, options.setupTimeoutMs ?? 5000))) continue;
       loaded.push(name);
     }
 
@@ -232,11 +210,10 @@ export class PluginHost {
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       if (typeof setup !== "function") throw new TypeError("l'export par défaut n'est pas une fonction setup(ctx)");
-      const ctx = extend(this.createBaseContext(name));
       const timeout = new Promise<never>((_, reject) => {
         timer = setTimeout(() => reject(new Error(`setup trop long (> ${timeoutMs} ms)`)), timeoutMs);
       });
-      await Promise.race([Promise.resolve().then(() => setup(ctx)), timeout]);
+      await Promise.race([setup(extend(this.createBaseContext(name))), timeout]);
       return !this.disabled.has(name);
     } catch (err) {
       this.disable(name, `le setup a planté : ${describeError(err)}`);

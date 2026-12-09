@@ -34,9 +34,9 @@ Le cœur (`packages/`) ne contient aucune règle de jeu. Tout ce qui se voit et 
   composants ou écoute ses événements. Pour changer son comportement, charge-toi après lui
   (`dependsOn`, `priority`) et modifie ce qu'il expose. Modifier son dossier se fait pour l'améliorer
   dans le sens de son idée (une correction, un point d'accroche en plus).
-- **Un plugin qui plante s'éteint seul.** Une exception dans ton code éteint ton plugin (et ceux
-  qui dépendent de lui), avec le message dans le HUD et la console. Le jeu continue. La CI, elle,
-  refuse une PR qui fait planter un plugin. Le code que tu lances hors de `ctx` (`setTimeout`,
+- **Un plugin qui plante s'éteint, et tout le monde le voit.** Une exception dans ton code éteint
+  ton plugin et affiche un bandeau rouge chez tous les joueurs (quel plugin, quelle erreur). Le jeu
+  continue. La CI, elle, refuse une PR qui fait planter un plugin. Le code que tu lances hors de `ctx` (`setTimeout`,
   `addEventListener`…) n'est pas surveillé : un `try/catch` y est le bienvenu.
 - **Tout passe par `ctx`.** Chaque `server.ts` / `client.ts` exporte `setup(ctx)` et range son code
   dedans. Les types du cœur et des autres plugins s'importent avec `import type`.

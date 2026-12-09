@@ -4,10 +4,19 @@
  */
 import { type AbstractEngine, ArcRotateCamera, Engine, HemisphericLight, Scene, Vector3, WebGPUEngine } from "@babylonjs/core";
 import { Callbacks, Client, type Room } from "@colyseus/sdk";
-import { describeError, PluginHost, type PluginEntry, type PluginManifest } from "@gloubi/shared";
+import {
+  CONFIG_DISABLED_REASON,
+  CRASH_REPORT_MESSAGE,
+  CRASHES_MESSAGE,
+  type Crash,
+  describeError,
+  PluginHost,
+  type PluginEntry,
+  type PluginManifest,
+} from "@gloubi/shared";
 import pluginsConfig from "../../../plugins.config.json";
 import type { ClientContext, ComponentView } from "./context.js";
-import { createHud } from "./hud.js";
+import { createCrashBanner, createHud } from "./hud.js";
 
 type ClientSetup = (ctx: ClientContext) => unknown;
 type AnyFn = (...args: never[]) => unknown;
@@ -18,6 +27,7 @@ const SERVER_URL = import.meta.env.DEV ? `${location.protocol}//${location.hostn
 const host = new PluginHost();
 let loaded: string[] = [];
 const hud = createHud(host, () => loaded);
+const crashBanner = createCrashBanner();
 host.onDisable = () => hud.render();
 window.addEventListener("unhandledrejection", (e) => console.error("[gloubi] promesse rejetée non gérée :", e.reason));
 
@@ -121,15 +131,16 @@ async function start() {
   room.onLeave(() => void waitForServerThenReload());
   // Les messages d'un plugin sans client.ts (ou désactivé) ne doivent pas polluer la console.
   room.onMessage("*", () => {});
+  // Pannes de plugins, chez n'importe qui : bandeau rouge pour tout le monde.
+  room.onMessage(CRASHES_MESSAGE, (list: Crash[]) => crashBanner.add(list));
+  host.onDisable = (plugin, reason) => {
+    hud.render();
+    if (!reason.includes(CONFIG_DISABLED_REASON)) room.send(CRASH_REPORT_MESSAGE, { plugin, reason });
+  };
 
   const callbacks = Callbacks.get(room);
   const state = room.state as Record<string, Map<string, unknown> | undefined>;
   const frameFns = new Set<(dt: number) => void>();
-
-  const track = (plugin: string, off: () => void) => {
-    host.addCleanup(plugin, off);
-    return off;
-  };
 
   const componentView = (plugin: string, name: string): ComponentView<never> => ({
     get: (id) => state[name]?.get(id) as never,
@@ -137,12 +148,12 @@ async function start() {
     onAdd: (fn) => {
       if (!state[name]) return () => {};
       const g = host.guard(plugin, `component("${name}").onAdd`, fn as AnyFn);
-      return track(plugin, (callbacks.onAdd as AnyFn).call(callbacks, name as never, g as never, true as never) as () => void);
+      return (callbacks.onAdd as AnyFn).call(callbacks, name as never, g as never, true as never) as () => void;
     },
     onRemove: (fn) => {
       if (!state[name]) return () => {};
       const g = host.guard(plugin, `component("${name}").onRemove`, fn as AnyFn);
-      return track(plugin, (callbacks.onRemove as AnyFn).call(callbacks, name as never, g as never) as () => void);
+      return (callbacks.onRemove as AnyFn).call(callbacks, name as never, g as never) as () => void;
     },
   });
 
@@ -166,11 +177,11 @@ async function start() {
         onFrame: (fn) => {
           const g = host.guard(plugin, "onFrame", fn);
           frameFns.add(g);
-          return track(plugin, () => void frameFns.delete(g));
+          return () => void frameFns.delete(g);
         },
         onMessage: (type, fn) => {
           const g = host.guard(plugin, `onMessage("${type}")`, fn as AnyFn);
-          return track(plugin, room.onMessage(`${plugin}:${type}`, g));
+          return room.onMessage(`${plugin}:${type}`, g);
         },
         send: (type, payload, options) => {
           if (!host.isActive(plugin)) return;

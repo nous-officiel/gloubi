@@ -1,5 +1,5 @@
 import type { Client, Room } from "@colyseus/core";
-import { PluginHost, validateSync, type StandardSchemaV1 } from "@gloubi/shared";
+import { CONFIG_DISABLED_REASON, CRASHES_MESSAGE, MAX_CRASHES, PluginHost, validateSync, type Crash, type StandardSchemaV1 } from "@gloubi/shared";
 import type { MessageHandler } from "./context.js";
 import type { Database } from "./store.js";
 import { WorldRegistry } from "./world.js";
@@ -15,14 +15,27 @@ export class Runtime {
   readonly host = new PluginHost();
   readonly world = new WorldRegistry();
   readonly messages = new Map<string, MessageEntry>();
+  /** Pannes serveur et client, clé "<side>:<plugin>". Envoyées à chaque joueur qui arrive. */
+  readonly crashes = new Map<string, Crash>();
+  /** Tous les plugins présents dans plugins/, chargés ou non. */
+  knownPlugins = new Set<string>();
   room: Room | undefined;
 
   constructor(readonly db: Database) {
-    // Un plugin désactivé pendant le chargement ne laisse pas de composants orphelins.
-    this.host.onDisable = (name) => {
-      this.world.forgetOwner(name);
-      for (const [key, m] of this.messages) if (m.plugin === name) this.messages.delete(key);
+    this.host.onDisable = (plugin, reason) => {
+      // Un plugin désactivé pendant le chargement ne laisse pas de composants orphelins.
+      this.world.forgetOwner(plugin);
+      if (!reason.includes(CONFIG_DISABLED_REASON)) this.reportCrash({ plugin, side: "serveur", reason });
     };
+  }
+
+  /** Retient une panne et la montre à tous les joueurs connectés. La première de chaque plugin suffit. */
+  reportCrash(crash: Crash): void {
+    const key = `${crash.side}:${crash.plugin}`;
+    if (this.crashes.has(key) || this.crashes.size >= MAX_CRASHES) return;
+    this.crashes.set(key, crash);
+    if (crash.side === "client") console.error(`[gloubi] plugin "${crash.plugin}" a planté chez ${crash.by} : ${crash.reason}`);
+    this.room?.broadcast(CRASHES_MESSAGE, [crash]);
   }
 
   registerMessage(plugin: string, type: string, entry: Omit<MessageEntry, "plugin">): () => void {
@@ -31,9 +44,7 @@ export class Runtime {
     if (this.messages.has(key)) throw new Error(`onMessage("${type}") déjà enregistré`);
     const guarded = this.host.guard(plugin, `onMessage("${type}")`, entry.handler);
     this.messages.set(key, { plugin, schema: entry.schema, handler: guarded });
-    const off = () => void this.messages.delete(key);
-    this.host.addCleanup(plugin, off);
-    return off;
+    return () => void this.messages.delete(key);
   }
 
   /** Message reçu d'un client : `type` vaut "<plugin>:<type>". */

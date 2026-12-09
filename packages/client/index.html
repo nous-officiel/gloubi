@@ -15,6 +15,16 @@
         pointer-events: none; white-space: pre-wrap;
       }
       #gloubi-hud .ok { color: #8f8; } #gloubi-hud .err { color: #f88; }
+      #gloubi-crashes {
+        position: fixed; top: 8px; left: 50%; transform: translateX(-50%); z-index: 20;
+        max-width: min(720px, 90vw); max-height: 40vh; overflow: auto; padding: 8px 32px 8px 12px;
+        background: #b00020; color: #fff; font: 13px/1.4 system-ui, sans-serif; border-radius: 6px;
+        box-shadow: 0 2px 12px rgba(0,0,0,.4); white-space: pre-wrap; word-break: break-word;
+      }
+      #gloubi-crashes button {
+        position: absolute; top: 4px; right: 6px; border: 0; background: none; color: #fff;
+        font-size: 18px; cursor: pointer;
+      }
     </style>
   </head>
   <body>
