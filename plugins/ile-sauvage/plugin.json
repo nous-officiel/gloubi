@@ -1,1 +1,6 @@
-{"name":"ile-sauvage","description":"x","dependsOn":["render","physics"],"priority":20}
+{
+  "name": "ile-sauvage",
+  "description": "Une grande île sauvage 150 m sous l'archipel : relief naturel, mer, forêts, un village, une ferme, un camp, un port, un phare et des cabanes à fouiller. On y tombe en sautant de la Place. Le Rayon du phare ramène en haut.",
+  "dependsOn": ["render", "physics"],
+  "priority": 20
+}
