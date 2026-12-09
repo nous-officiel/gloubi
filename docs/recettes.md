@@ -112,6 +112,7 @@ Pour du texte venant d'un joueur, utilise `textContent`.
 `plugins/render/client.ts` affiche toutes les `shape`. Pour un rendu à toi (modèle 3D, particules,
 effet), lis les composants avec `ctx.component(…).onAdd` et crée tes meshes dans `ctx.scene`.
 Pour remplacer complètement le rendu, éteins `render` dans `plugins.config.json`.
+Exemple avec un modèle 3D (`.glb`) dont le squelette suit des corps physiques (pantin) : `plugins/peeps/`.
 
 ## Un mode de jeu (manches, équipes, score)
 
