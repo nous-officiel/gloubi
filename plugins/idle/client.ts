@@ -19,6 +19,22 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, css = "", text = ""):
   return e;
 }
 
+/**
+ * Une bulle de gloubi en CSS (l'emoji 🫧 est trop récent : beaucoup de navigateurs
+ * l'affichent comme un carré vide).
+ */
+function bubble(size: number, css = ""): HTMLSpanElement {
+  return el(
+    "span",
+    `display:inline-block;width:${size}px;height:${size}px;border-radius:50%;vertical-align:-0.15em;` +
+      "background:radial-gradient(circle at 32% 30%,#fff 0 14%,#e3c2ff 22%,#a34bff 70%,#6b22c9);" +
+      "box-shadow:0 0 4px rgba(176,108,255,.8);" + css,
+  );
+}
+
+/** Pause minimale entre deux touillages d'un même joueur (le serveur applique la même). */
+const STIR_EVERY_MS = 320;
+
 const BTN =
   "display:flex;justify-content:space-between;align-items:center;gap:6px;width:100%;padding:6px 8px;border-radius:6px;" +
   "border:1px solid #6a4a99;background:#3a2160;color:#fff;font:12px sans-serif;cursor:pointer;text-align:left";
@@ -40,7 +56,8 @@ export default function setup(ctx: ClientContext) {
       "border:2px solid #b06cff;color:#fff;font:13px/1.4 sans-serif;box-shadow:0 8px 30px rgba(0,0,0,.5);user-select:none",
   );
   const head = el("div", "display:flex;justify-content:space-between;align-items:center");
-  const title = el("b", "font-size:16px", "🫧 Gloubi Idle");
+  const title = el("b", "font-size:16px");
+  title.append(bubble(16, "margin-right:6px"), "Gloubi Idle");
   const levelTag = el("span", "margin-left:8px;padding:1px 7px;border-radius:9px;background:#b06cff;font-size:12px;font-weight:bold");
   const titleBox = el("div");
   titleBox.append(title, levelTag);
@@ -67,8 +84,12 @@ export default function setup(ctx: ClientContext) {
   const stir = el(
     "button",
     "display:block;margin:10px auto 4px;width:104px;height:104px;border-radius:50%;border:4px solid #e3c2ff;cursor:pointer;" +
-      "background:radial-gradient(circle at 35% 30%,#d79bff,#7a2fd0);font-size:42px;transition:transform .06s",
-    "🫧",
+      "background:radial-gradient(circle at 35% 30%,#d79bff,#7a2fd0);transition:transform .06s;position:relative",
+  );
+  stir.append(
+    bubble(40, "position:absolute;left:22px;top:26px"),
+    bubble(22, "position:absolute;left:56px;top:20px"),
+    bubble(16, "position:absolute;left:52px;top:52px"),
   );
   stir.title = "Touiller la marmite : des gloubis, et la marmite se réchauffe (à côté de la marmite)";
   const clickInfo = el("div", "text-align:center;font-size:11px;opacity:.8");
@@ -149,6 +170,8 @@ export default function setup(ctx: ClientContext) {
       "border:1px solid #b06cff;color:#fff;font:13px/1.5 sans-serif;text-align:right",
   );
   const badgeCount = el("div", "font-weight:bold");
+  const badgeText = document.createTextNode("");
+  badgeCount.append(bubble(13, "margin-right:5px"), badgeText);
   const badgeHint = el("div", "opacity:.9");
   const key = el(
     "kbd",
@@ -314,7 +337,7 @@ export default function setup(ctx: ClientContext) {
   let holdingE = false;
   let lastStir = 0;
   const stirOnce = () => {
-    if (!near) return;
+    if (!near || performance.now() - lastStir < STIR_EVERY_MS) return;
     ctx.send("click", {});
     // Retour immédiat ; le serveur corrige au prochain état.
     if (v) extra += v.clickValue * v.frenzy;
@@ -349,14 +372,14 @@ export default function setup(ctx: ClientContext) {
     stir.disabled = !near;
     stir.style.filter = near ? "" : "grayscale(1) opacity(.5)";
     stir.style.cursor = near ? "pointer" : "not-allowed";
-    if (near && holdingE && performance.now() - lastStir > 110) stirOnce();
+    if (near && holdingE) stirOnce(); // au rythme de STIR_EVERY_MS
     if (!v) return;
     const now = performance.now();
     const dt = (now - receivedAt) / 1000;
     // Entre deux états du serveur, on extrapole pour voir le compteur monter (sans dépasser la capacité).
     const heat = Math.max(0, v.heat - v.cooling * dt);
     const shown = Math.min(v.capacity, v.gloubis + extra + v.baseRate * (0.25 + 0.75 * heat) * dt);
-    badgeCount.textContent = `🫧 ${fmt(shown)} gloubis · niv. ${v.level}`;
+    badgeText.textContent = `${fmt(shown)} gloubis · niv. ${v.level}`;
     badge.style.display = open ? "none" : "block";
     if (popUntil && now > popUntil) {
       pop.style.opacity = "0";

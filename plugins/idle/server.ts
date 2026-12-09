@@ -10,7 +10,7 @@ import {
 } from "./game.js";
 import { distXZ, ILE, MARMITE, PASSERELLE, STIR_RADIUS_SERVER } from "./lieu.js";
 
-const CLICK_COOLDOWN_MS = 80; // ~12 clics/s max par joueur
+const CLICK_COOLDOWN_MS = 300; // ~3 touillages/s max par joueur (un peu sous STIR_EVERY_MS côté client, pour la gigue réseau)
 const SAVE_EVERY_S = 10;
 const MAX_BUY = 100;
 /**
