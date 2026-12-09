@@ -1,0 +1,6 @@
+{
+  "name": "archipel",
+  "description": "Cinq îles flottantes autour de la Place : Tour du Vertige (planches qui tombent, escalier, plongeoir), Île aux Champignons (rebonds jusqu'à l'Île Céleste), Fosse à Balles, Flipper Géant (bras tournants, bumpers). Exploits annoncés à tous.",
+  "dependsOn": ["render"],
+  "priority": 0
+}

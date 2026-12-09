@@ -4,15 +4,33 @@ import "./types.js";
 
 const SMOOTHING = 15; // plus grand = rattrape plus vite la position serveur
 
-function createMesh(ctx: ClientContext, id: string, s: { kind: string; sx: number; sy: number; sz: number; color: string }): Mesh {
-  const mesh =
-    s.kind === "sphere"
-      ? MeshBuilder.CreateSphere(`shape-${id}`, { diameter: s.sx, segments: 16 }, ctx.scene)
-      : s.kind === "cylinder"
-        ? MeshBuilder.CreateCylinder(`shape-${id}`, { diameter: s.sx, height: s.sy }, ctx.scene)
-        : MeshBuilder.CreateBox(`shape-${id}`, { width: s.sx, height: s.sy, depth: s.sz }, ctx.scene);
+type Shape = { kind: string; sx: number; sy: number; sz: number; color: string; glow: number };
+
+function buildMesh(ctx: ClientContext, name: string, s: Shape): Mesh {
+  const scene = ctx.scene;
+  switch (s.kind) {
+    case "sphere":
+      return MeshBuilder.CreateSphere(name, { diameter: s.sx, segments: 16 }, scene);
+    case "ellipsoid":
+      return MeshBuilder.CreateSphere(name, { diameterX: s.sx, diameterY: s.sy, diameterZ: s.sz, segments: 16 }, scene);
+    case "cylinder":
+      return MeshBuilder.CreateCylinder(name, { diameter: s.sx, height: s.sy, tessellation: 32 }, scene);
+    case "cone":
+      return MeshBuilder.CreateCylinder(name, { diameterBottom: s.sx, diameterTop: Math.max(0, s.sz), height: s.sy, tessellation: 32 }, scene);
+    case "torus":
+      return MeshBuilder.CreateTorus(name, { diameter: s.sx, thickness: s.sy, tessellation: 32 }, scene);
+    default:
+      return MeshBuilder.CreateBox(name, { width: s.sx, height: s.sy, depth: s.sz }, scene);
+  }
+}
+
+function createMesh(ctx: ClientContext, id: string, s: Shape): Mesh {
+  const mesh = buildMesh(ctx, `shape-${id}`, s);
   const mat = new StandardMaterial(`shape-mat-${id}`, ctx.scene);
   mat.diffuseColor = Color3.FromHexString(/^#[0-9a-f]{6}$/i.test(s.color) ? s.color : "#cccccc");
+  mat.specularColor.set(0.08, 0.08, 0.08); // mat, pas plastique
+  const glow = Math.min(1, Math.max(0, s.glow || 0));
+  if (glow > 0) mat.emissiveColor = mat.diffuseColor.scale(glow);
   mesh.material = mat;
   mesh.rotationQuaternion = new Quaternion();
   return mesh;
@@ -22,7 +40,7 @@ export default function setup(ctx: ClientContext) {
   const shapes = ctx.component("shape");
   const transforms = ctx.component("transform");
   const meshes = new Map<string, { mesh: Mesh; key: string }>();
-  const keyOf = (s: { kind: string; sx: number; sy: number; sz: number; color: string }) => `${s.kind}|${s.sx}|${s.sy}|${s.sz}|${s.color}`;
+  const keyOf = (s: Shape) => `${s.kind}|${s.sx}|${s.sy}|${s.sz}|${s.color}|${s.glow}`;
 
   const drop = (id: string) => {
     meshes.get(id)?.mesh.material?.dispose();

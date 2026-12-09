@@ -67,13 +67,28 @@ export default function setup(ctx: ClientContext) {
     finBulletin = performance.now() + 12_000;
   });
 
-  ctx.onMessage<{ nom: string; greve: boolean; du: number }>("greve", ({ nom, greve, du: montant }) => {
-    annonce.textContent = greve
-      ? `✊ ${nom} se met en grève ! On lui doit ${euros(montant)}. Comptables, versez les salaires !`
-      : `🛠️ ${nom} a été payé et reprend le travail.`;
-    annonce.className = `sal-annonce${greve ? "" : " reprise"}`;
+  const annoncer = (texte: string, reprise = false) => {
+    annonce.textContent = texte;
+    annonce.className = `sal-annonce${reprise ? " reprise" : ""}`;
     annonce.hidden = false;
     finAnnonce = performance.now() + 7000;
+  };
+  ctx.onMessage<{ nom: string; greve: boolean; du: number; motif: string }>("greve", ({ nom, greve, du: montant, motif }) => {
+    if (motif === "volontaire") annoncer(greve ? `✊ ${nom} débraye ! Grève spontanée : il ne bosse plus.` : `🛠️ ${nom} met fin à sa grève et reprend le travail.`, !greve);
+    else annoncer(greve ? `✊ ${nom} se met en grève ! On lui doit ${euros(montant)}. Comptables, versez les salaires !` : `🛠️ ${nom} a été payé et reprend le travail.`, !greve);
+  });
+  ctx.onMessage<{ texte: string }>("info", ({ texte }) => annoncer(texte));
+
+  // Touche G : faire grève / reprendre le travail.
+  window.addEventListener("keydown", (e) => {
+    try {
+      if (e.code !== "KeyG" || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      const a = document.activeElement;
+      if (a instanceof HTMLInputElement || a instanceof HTMLTextAreaElement || a instanceof HTMLSelectElement || (a as HTMLElement | null)?.isContentEditable) return;
+      ctx.send("greve", {});
+    } catch (err) {
+      console.error("[salaires]", err);
+    }
   });
 
   const proj = new Vector3();
@@ -86,10 +101,13 @@ export default function setup(ctx: ClientContext) {
     const moi = salaries.get(ctx.selfId);
     du.hidden = !moi;
     if (moi) {
-      const resume = moi.greve
-        ? `✊ EN GRÈVE : on te doit ${euros(moi.du)}. Tu ne gagnes plus rien tant que les comptables ne t'ont pas payé.`
-        : `💶 Salaire : <b>${euros(moi.enCours)}</b> brut gagnés · paie dans ${Math.floor(moi.paieDans / 60)} min ${String(moi.paieDans % 60).padStart(2, "0")} · cumul ${euros(moi.brutCumule)}` +
-          (moi.du > 0 ? ` · <span class="dette">pas encore versé : ${euros(moi.du)}</span>` : "");
+      const resume = !moi.greve
+        ? `💶 Salaire : <b>${euros(moi.enCours)}</b> brut gagnés · paie dans ${Math.floor(moi.paieDans / 60)} min ${String(moi.paieDans % 60).padStart(2, "0")} · cumul ${euros(moi.brutCumule)}` +
+          (moi.du > 0 ? ` · <span class="dette">pas encore versé : ${euros(moi.du)}</span>` : "") +
+          " · <b>G</b> : faire grève"
+        : moi.motif === "volontaire"
+          ? "✊ EN GRÈVE (spontanée) : tu ne gagnes rien. <b>G</b> : reprendre le travail"
+          : `✊ EN GRÈVE : on te doit ${euros(moi.du)}. Tu ne gagnes plus rien tant que les comptables ne t'ont pas payé.`;
       if (du.dataset.r !== resume) {
         du.dataset.r = resume;
         du.innerHTML = resume; // uniquement des montants formatés, aucun texte venant des joueurs

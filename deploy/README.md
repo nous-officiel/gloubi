@@ -1,78 +1,42 @@
-# Déployer gloubi sur un VPS
+# Déployer gloubi avec Arcane
 
-Deux instances, chacune avec sa propre base de données :
+Deux projets Arcane indépendants, chacun avec ses propres données :
 
-| Instance | Image | Quand elle change |
+| Projet | Fichier | Quand il change |
 |---|---|---|
-| **latest** | `ghcr.io/nous-officiel/gloubi:latest` | toute seule, à chaque fusion sur `main` (via le webhook) |
-| **stable** | une image figée par son digest (`…@sha256:…`) | quand **tu** lances `./promote.sh` |
+| **gloubi-latest** | [`latest/compose.yaml`](latest/compose.yaml) | tout seul : l'auto-update d'Arcane suit `:latest` (label `com.getarcaneapp.arcane.updater`) |
+| **gloubi-stable** | [`stable/compose.yaml`](stable/compose.yaml) | quand **tu** changes l'image dans son `.env` |
 
-Pas d'étiquette à gérer : GitHub ne pousse que `latest`. Le digest sert d'identifiant
-exact d'une image. `stable` en garde un, et le précédent pour revenir en arrière.
+Une seule image (`ghcr.io/nous-officiel/gloubi`) sert le jeu et la page web sur le port 2567,
+WebSocket compris. Traefik (réseau externe `traefik-net`, entrypoint `websecure`) fait le HTTPS.
+Quand le conteneur redémarre, les joueurs voient leur page se recharger toute seule.
 
-```
-GitHub (fusion sur main)
-  └─ Actions : tests → build → push ghcr.io/…/gloubi:latest → POST signé vers le webhook
-VPS (docker compose, ce dossier)
-  caddy   :80/:443   HTTPS auto ; latest.<domaine> → latest, <domaine> → stable, /hooks/* → webhook
-  latest             tire la nouvelle image et redémarre à chaque appel du webhook
-  stable             ne bouge pas tant que tu ne lances pas ./promote.sh
-  webhook            vérifie la signature HMAC puis lance « docker compose pull/up latest »
-```
+## Installation
 
-Quand une instance redémarre, les joueurs connectés voient la page se recharger toute seule.
+1. *Projects → New* `gloubi-latest`, colle `latest/compose.yaml`, et dans son `.env` :
+   `GLOUBI_HOST=gloubi-latest.ton-domaine` (voir `latest/.env.example`). Déploie.
+2. *Projects → New* `gloubi-stable`, colle `stable/compose.yaml`, et dans son `.env` :
+   `GLOUBI_HOST` et `GLOUBI_IMAGE` (une image figée par son digest, voir `stable/.env.example`).
+3. Si le paquet ghcr.io est privé : rends-le public (*nous-officiel → Packages → gloubi →
+   Package settings*), ou ajoute `ghcr.io` dans *Registries* d'Arcane avec un jeton `read:packages`.
 
-## Installation (une fois)
+Facultatif, pour un déploiement immédiat au lieu d'attendre le passage de l'updater : un webhook
+entrant Arcane (action **update** sur le conteneur `gloubi-latest`), dont l'URL va dans le secret
+GitHub `DEPLOY_WEBHOOK_URL`. Il faut alors qu'Arcane soit joignable depuis internet.
 
-Prérequis : Docker et le plugin compose sur le VPS, deux noms de domaine (ou sous-domaines)
-qui pointent vers son IP, ports 80 et 443 ouverts.
+## Passer une version en stable
 
-```bash
-git clone https://github.com/nous-officiel/gloubi.git && cd gloubi/deploy
-cp .env.example .env
-openssl rand -hex 32          # → colle-le dans .env (DEPLOY_WEBHOOK_SECRET) et dans GitHub
-nano .env                     # domaines
-docker compose up -d
-./promote.sh                  # fige stable sur l'image actuelle de latest
-```
+1. Récupère le digest de la version qui tourne sur latest : *Images* dans Arcane, ou la page du
+   paquet sur GitHub (chaque version y a son `sha256:…`). Le commit correspondant est donné par
+   `https://gloubi-latest.ton-domaine/version`.
+2. Dans le `.env` de `gloubi-stable` :
+   `GLOUBI_IMAGE=ghcr.io/nous-officiel/gloubi@sha256:…`
+3. *Redeploy*. Pour revenir en arrière, remets l'ancien digest (garde-le en commentaire dans le `.env`).
 
-Si le paquet ghcr.io est privé (page *Packages* du dépôt), connecte d'abord le VPS
-avec un jeton GitHub qui a le droit `read:packages` :
-`docker login ghcr.io -u <ton-login>`. Le webhook réutilise ces identifiants.
-
-Côté GitHub (*Settings → Secrets and variables → Actions*) :
-
-- `DEPLOY_WEBHOOK_URL` = `https://latest.<ton-domaine>/hooks/deploy`
-- `DEPLOY_WEBHOOK_SECRET` = le même secret que dans `.env`
-
-Sans ces deux secrets, la CI pousse l'image et s'arrête là (rien n'échoue).
-
-## Au quotidien
-
-```bash
-./promote.sh              # stable ← ce qui tourne sur latest en ce moment
-./promote.sh previous     # retour à la version stable d'avant
-./promote.sh ghcr.io/nous-officiel/gloubi@sha256:…   # une image précise
-docker compose logs -f webhook latest                # suivre un déploiement
-curl https://latest.<ton-domaine>/version            # le commit qui tourne
-```
-
-Redéployer latest à la main : `docker compose pull latest && docker compose up -d latest`.
+Le label `com.getarcaneapp.arcane.updater: 'false'` et le digest garantissent que l'auto-update
+ne touche jamais à stable.
 
 ## Sauvegardes
 
-Les données des plugins (`ctx.store`) sont dans les volumes `gloubi_latest-data` et
-`gloubi_stable-data` (un fichier SQLite chacun). Pour copier celle de stable :
-
-```bash
-docker compose cp stable:/data/gloubi.sqlite ./stable-$(date +%F).sqlite
-```
-
-## Sécurité
-
-Le conteneur `webhook` a accès au socket Docker : il a donc la main sur tout le VPS.
-Il ne fait qu'une chose : vérifier la signature HMAC-SHA256 du corps de la requête avec
-ton secret, puis lancer une commande fixe. Personne ne peut lui passer de commande.
-Si tu as déjà un reverse proxy sur le VPS (Traefik, nginx…), retire le service
-`caddy` et route les deux domaines vers les ports 2567 de `latest` et `stable`, ainsi que
-`/hooks/` vers le port 9000 de `webhook`.
+Les données des plugins (`ctx.store`) sont un fichier SQLite par instance, dans le volume `data`
+de chaque projet (`/data/gloubi.sqlite` dans le conteneur).

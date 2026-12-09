@@ -8,5 +8,6 @@ export default function setup(ctx: ServerContext) {
     sy: { type: "float32", default: 1 },
     sz: { type: "float32", default: 1 },
     color: { type: "string", default: "#cccccc" },
+    glow: { type: "float32", default: 0 },
   });
 }

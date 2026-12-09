@@ -1,6 +1,6 @@
 {
   "name": "arena",
-  "description": "Le décor de base : un sol et une pile de caisses (physiques si le plugin physics est là).",
+  "description": "La Place : l'île ronde du centre où l'on apparaît (sol, dessous rocheux, pile de caisses).",
   "dependsOn": ["render"],
   "priority": 0
 }

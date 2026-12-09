@@ -1,0 +1,29 @@
+# gloubi « latest » : suit main. Projet Arcane à part, derrière Traefik.
+# Arcane met le conteneur à jour tout seul quand une nouvelle image :latest sort
+# (label updater). Le webhook GitHub (DEPLOY_WEBHOOK_URL) est facultatif : il évite d'attendre
+# le prochain passage de l'updater.
+# .env du projet : GLOUBI_HOST=gloubi-latest.mon-domaine.fr
+services:
+  gloubi:
+    image: ghcr.io/nous-officiel/gloubi:latest
+    container_name: gloubi-latest
+    restart: unless-stopped
+    volumes:
+      - data:/data
+    labels:
+      traefik.enable: 'true'
+      traefik.http.routers.gloubi-latest.rule: 'Host(`${GLOUBI_HOST:?GLOUBI_HOST manquant dans le .env}`)'
+      traefik.http.routers.gloubi-latest.entrypoints: 'websecure'
+      traefik.http.services.gloubi-latest.loadbalancer.server.port: '2567'
+      com.getarcaneapp.arcane.updater: 'true'
+      com.getarcaneapp.arcane.updater.delay: 0
+    networks:
+      - traefik-net
+      - default
+
+volumes:
+  data:
+
+networks:
+  traefik-net:
+    external: true
