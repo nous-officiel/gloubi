@@ -1,0 +1,6 @@
+{
+  "name": "standard-telephonique",
+  "description": "Standard téléphonique des années 1950 : des abonnés appellent, le standardiste patche la ligne du bon appel sur le bon poste avec son câble.",
+  "dependsOn": [],
+  "priority": 0
+}
