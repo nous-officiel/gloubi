@@ -28,7 +28,9 @@ function monde() {
   const saisies: Saisie[] = [];
   const persistant = new Map<string, unknown>();
   let refuser = false;
+  const handlers = new Map<string, (from: string, p: unknown) => void>();
   const ctx = {
+    onMessage: (type: string, _s: unknown, fn: (from: string, p: unknown) => void) => void handlers.set(type, fn),
     name: "salaires",
     log: vi.fn(),
     broadcast: vi.fn(),
@@ -68,7 +70,8 @@ function monde() {
   const verser = (compte: string, montant: number) => {
     soldes[compte] = (soldes[compte] ?? 0) + montant;
   };
-  return { ctx, joueur, tick, saisies, soldes, verser, store, refuser: (v: boolean) => void (refuser = v) };
+  const envoyer = (from: string, type: string) => handlers.get(type)!(from, {});
+  return { ctx, joueur, tick, saisies, soldes, verser, store, envoyer, refuser: (v: boolean) => void (refuser = v) };
 }
 
 describe("salaires", () => {
@@ -105,7 +108,7 @@ describe("salaires", () => {
     m.tick(60);
     expect(m.store("salarie").get("a")).toMatchObject({ greve: true, du: 78 });
     expect(m.store("move").get("a")!.speed).toBe(2.5);
-    expect(m.ctx.broadcast).toHaveBeenCalledWith("greve", { nom: "Alice", greve: true, du: 78 });
+    expect(m.ctx.broadcast).toHaveBeenCalledWith("greve", { nom: "Alice", greve: true, du: 78, motif: "impaye" });
 
     // En grève, on ne gagne plus rien.
     m.tick(60);
@@ -133,5 +136,30 @@ describe("salaires", () => {
     m.store("player").remove("a");
     m.joueur("a2", "Alice");
     expect(m.store("salarie").get("a2")!.brutCumule).toBe(100);
+  });
+
+  it("touche G : grève spontanée et reprise, mais pas de reprise tant qu'on doit de l'argent", () => {
+    REGLAGES.periode = 60;
+    const m = monde();
+    m.joueur("a", "Alice");
+    m.tick(40);
+    m.envoyer("a", "greve");
+    expect(m.store("salarie").get("a")).toMatchObject({ greve: true, motif: "volontaire" });
+    expect(m.store("move").get("a")!.speed).toBe(2.5);
+    expect(m.ctx.broadcast).toHaveBeenCalledWith("greve", expect.objectContaining({ nom: "Alice", greve: true, motif: "volontaire" }));
+    m.tick(100); // en grève : la paie ne compte que les 40 premières secondes
+    expect(m.saisies).toHaveLength(1);
+    expect(m.saisies[0]!.lignes.find((l) => l.compte === "641")!.debit).toBe(35); // 0,7 min × 50 c
+    m.envoyer("a", "greve");
+    expect(m.store("salarie").get("a")).toMatchObject({ greve: false, motif: "" });
+    expect(m.store("move").get("a")!.speed).toBe(5);
+    expect(m.ctx.broadcast).toHaveBeenLastCalledWith("greve", expect.objectContaining({ greve: false, motif: "volontaire" }));
+
+    // Grève pour impayés : G ne suffit pas.
+    m.tick(140);
+    expect(m.store("salarie").get("a")).toMatchObject({ greve: true, motif: "impaye" });
+    m.envoyer("a", "greve");
+    expect(m.store("salarie").get("a")!.greve).toBe(true);
+    expect(m.ctx.sendTo).toHaveBeenLastCalledWith("a", "info", expect.objectContaining({ texte: expect.stringContaining("paient") }));
   });
 });
