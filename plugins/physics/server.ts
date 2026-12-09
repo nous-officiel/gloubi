@@ -31,7 +31,7 @@ import {
 } from "@babylonjs/core";
 import HavokPhysics from "@babylonjs/havok";
 import type { ServerContext } from "@gloubi/server/context";
-import { bodyKey, type Flight, fly, isKinematic, jointKey, makeJoint, makeShape, pilot, SUB_STEPS } from "./sim.js";
+import { bodyKey, type Flight, fly, hasRest, isKinematic, jointKey, makeJoint, makeShape, pilot, restOf, SUB_STEPS } from "./sim.js";
 import "./types.js";
 
 const EPSILON = 1e-3;
@@ -72,6 +72,10 @@ export default async function setup(ctx: ServerContext) {
     tz: "float32",
     swing: "float32",
     twist: "float32",
+    rx: "float32",
+    ry: "float32",
+    rz: "float32",
+    rw: "float32",
   });
 
   const motions = ctx.defineComponent(
@@ -112,6 +116,8 @@ export default async function setup(ctx: ServerContext) {
     const self = sims.get(id);
     const to = sims.get(j.to);
     if (!self || !to || id === j.to) return;
+    // Pose de repos pas encore fixée : celle de maintenant, écrite dans le composant pour les clients.
+    if (!hasRest(j)) Object.assign(j, restOf(self.node, to.node));
     jointSims.set(id, { constraint: makeJoint(scene, self, to, j), self: self.body, to: to.body, key: jointKey(j) });
   }
 
