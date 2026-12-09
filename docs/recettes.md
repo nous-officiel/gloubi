@@ -80,6 +80,27 @@ Sans prédiction, ce dash se voit après un aller-retour. Pour qu'il parte tout 
 dans un `ctx.predict` (même effet que le serveur, sur la simulation locale) ou demande au plugin
 `physics` un point d'accroche pour les impulsions prédites.
 
+## Un modèle 3D, une texture, un ciel, un son
+
+`pnpm asset` va chercher des fichiers gratuits (CC0 : Poly Haven, ambientCG, KayKit, Kenney),
+les allège et les range dans ton plugin. Mots-clés en anglais.
+
+```bash
+pnpm asset cherche barrel --type modele      # aussi : texture, ciel, son
+pnpm asset prends kaykit-dungeon:barrel_large mon-idee
+```
+
+`prends` écrit `plugins/mon-idee/assets/barrel-large.glb`, note sa provenance dans
+`assets/CREDITS.md` et affiche sa taille en mètres et le code pour le charger. Un personnage
+animé : garde seulement tes animations avec `--anims Idle,Walking_A` (sinon plusieurs Mo).
+Ton propre modèle (Blender, Meshy…) : `pnpm asset optimise mon-modele.glb` réduit textures et
+données inutiles. Chaque joueur télécharge ces fichiers : vise moins de 1,5 Mo chacun.
+
+Un son se joue avec le plugin `son`, sans fichier : `ctx.emit("son:jouer", { son: "choc", sur: id })`
+(sons prêts, ou tes paramètres [ZzFX](https://killedbyapixel.github.io/ZzFX/)), ou avec un
+fichier pris par `pnpm asset` (`son: url`). Le serveur veut un son : il envoie un message à son
+client.ts, qui émet.
+
 ## Une donnée sur les joueurs (pv, score, équipe…)
 
 Définis un composant, ajoute-le à l'arrivée : tous les clients le voient.
