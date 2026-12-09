@@ -33,7 +33,7 @@ function bubble(size: number, css = ""): HTMLSpanElement {
 }
 
 /** Pause minimale entre deux touillages d'un même joueur (le serveur applique la même). */
-const STIR_EVERY_MS = 320;
+const STIR_EVERY_MS = 1000; // 1 touillage par seconde (le serveur tolère 900 ms)
 
 const BTN =
   "display:flex;justify-content:space-between;align-items:center;gap:6px;width:100%;padding:6px 8px;border-radius:6px;" +
@@ -266,7 +266,7 @@ export default function setup(ctx: ClientContext) {
     levelLabel.textContent = `Niveau ${v.level + 1} à ${fmt(v.nextLevel)}`;
     lvlFill.style.width = `${Math.min(100, Math.max(0, ((v.total - prev) / (v.nextLevel - prev)) * 100))}%`;
     clickInfo.textContent = near
-      ? `+${fmt(v.clickValue * v.frenzy)} par touillage${v.frenzy > 1 ? ` · 🌪️ frénésie ×${v.frenzy}` : ""} · ou maintiens E`
+      ? `+${fmt(v.clickValue)} par touillage (1 par seconde)${v.frenzy > 1 ? ` · 🌪️ frénésie ×${v.frenzy} : la marmite chauffe ${v.frenzy}× plus vite` : ""} · ou maintiens E`
       : "Pour touiller, va sur l'Île du Gloubi (passerelle au nord-ouest de la Place)";
 
     if (currentTab === "machines") {
@@ -340,7 +340,7 @@ export default function setup(ctx: ClientContext) {
     if (!near || performance.now() - lastStir < STIR_EVERY_MS) return;
     ctx.send("click", {});
     // Retour immédiat ; le serveur corrige au prochain état.
-    if (v) extra += v.clickValue * v.frenzy;
+    if (v) extra += v.clickValue;
     lastStir = performance.now();
     stir.style.transform = "scale(.92)";
     setTimeout(() => (stir.style.transform = ""), 70);

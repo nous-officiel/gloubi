@@ -392,7 +392,7 @@ export function createScene3d(ctx: ClientContext): Scene3d {
     g.font = "48px sans-serif";
     g.fillStyle = "#ffd84d";
     const heatTxt = heat > 0.66 ? "🔥 bouillante" : heat > 0.33 ? "♨️ tiède" : "🧊 froide";
-    g.fillText(`+${fmt(v.baseRate * (0.25 + 0.75 * heat))}/s · ${heatTxt}${v.frenzy > 1 ? ` · frénésie ×${v.frenzy}` : ""}`, 512, 262);
+    g.fillText(`+${fmt(v.baseRate * (0.25 + 0.75 * heat))}/s · ${heatTxt}${v.frenzy > 1 ? ` · ${v.frenzy} touilleurs` : ""}`, 512, 262);
     signTex.update();
   };
 

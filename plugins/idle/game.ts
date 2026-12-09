@@ -69,7 +69,7 @@ export const UPGRADES: Upgrade[] = [
 /** Chaleur minimale : une marmite froide produit encore 25 %. */
 export const HEAT_FLOOR = 0.25;
 /** Chaleur gagnée par clic (0 à 1). */
-export const HEAT_PER_CLICK = 0.02;
+export const HEAT_PER_CLICK = 0.05;
 /** Temps pour passer de chaude à froide sans touillage, en secondes (avant couvercles). */
 export const COOL_TIME_S = 1800;
 /** Gain max hors ligne (serveur éteint) : 8 h de production. */
@@ -242,10 +242,14 @@ export function clickValue(s: IdleState): number {
   return (1 + baseRate(s) * 0.05) * clickMult(s) * (1 + s.essence * ESSENCE_BONUS);
 }
 
-/** Un clic : rapporte (× la frénésie) et réchauffe la marmite. */
+/**
+ * Un touillage : rapporte la valeur d'un clic (pas de multiplicateur : à deux, on gagne deux fois
+ * plus parce qu'on touille à deux) et réchauffe la marmite, d'autant plus vite qu'on est nombreux
+ * (frénésie).
+ */
 export function click(s: IdleState, who: string, frenzy = 1): number {
-  const gain = fill(s, clickValue(s) * Math.min(FRENZY_MAX, Math.max(1, frenzy)));
-  s.heat = Math.min(1, s.heat + HEAT_PER_CLICK);
+  const gain = fill(s, clickValue(s));
+  s.heat = Math.min(1, s.heat + HEAT_PER_CLICK * Math.min(FRENZY_MAX, Math.max(1, frenzy)));
   s.fans[who] = (s.fans[who] ?? 0) + gain;
   return gain;
 }
