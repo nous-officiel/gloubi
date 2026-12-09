@@ -2,7 +2,8 @@
  * États comptables calculés à partir du livre (aucune écriture ici, sauf les
  * modèles qui PROPOSENT une saisie). Utilisés par l'interface et par les tests.
  */
-import { exercicePour, formatMontant, type Ecriture, type Livre, type Saisie, soldesDe } from "./livre.js";
+import { tableauImmobilisations } from "./immobilisations.js";
+import { exercicePour, formatMontant, type Ecriture, type Livre, type Saisie, soldesDe, verifier } from "./livre.js";
 
 export interface Periode {
   /** Exercice (id). Sans exercice : toutes les écritures. */
@@ -434,4 +435,53 @@ export function resumeEcran(livre: Livre, aujourdhui: string): { societe: string
     resultat: `${formatMontant(t.resultat)} €`,
     derniere: d ? `${d.journal}-${d.numero} ${d.libelle}` : "aucune écriture",
   };
+}
+
+// ---------------------------------------------------------------- audit
+
+export interface Constat {
+  /** vide | integrite | attente | tva | decouvert | cloture | dotations | impaye */
+  code: string;
+  message: string;
+  /** Montant en jeu, en centimes (selon le constat). */
+  montant?: number;
+}
+
+/** Veille du premier jour du mois de `date`. */
+function finMoisPrecedent(date: string): string {
+  const t = new Date(`${date.slice(0, 7)}-01T00:00:00Z`);
+  t.setUTCDate(0);
+  return t.toISOString().slice(0, 10);
+}
+
+/** Ce qu'un contrôleur un peu pointilleux reprocherait au livre, à la date `aujourdhui`. */
+export function auditer(livre: Livre, aujourdhui: string): Constat[] {
+  const c: Constat[] = [];
+  if (livre.ecritures.length === 0) c.push({ code: "vide", message: "Aucune écriture : activité occulte ?" });
+  const anomalies = verifier(livre);
+  if (anomalies.length > 0) c.push({ code: "integrite", message: `Livre incohérent : ${anomalies[0]}${anomalies.length > 1 ? ` (+${anomalies.length - 1})` : ""}` });
+
+  const s = soldesDe(ecrituresDe(livre, { au: aujourdhui }));
+  const attente = somme(s, "471");
+  if (attente !== 0) c.push({ code: "attente", message: `Compte d'attente 471 non soldé (${formatMontant(Math.abs(attente))} €)`, montant: Math.abs(attente) });
+
+  const mois = finMoisPrecedent(aujourdhui);
+  const tva = declarationTva(livre, mois);
+  if (tva.collectee !== 0 || tva.deductibleAutres !== 0 || tva.deductibleImmobilisations !== 0) {
+    c.push({ code: "tva", message: `TVA non liquidée au ${mois.split("-").reverse().join("/")} (${formatMontant(Math.max(0, tva.net))} € dus)`, montant: Math.max(0, tva.net) });
+  }
+
+  const banque = somme(s, "512");
+  if (banque < 0) c.push({ code: "decouvert", message: `Banque à découvert (${formatMontant(-banque)} €)`, montant: -banque });
+
+  for (const ex of livre.exercices) {
+    if (ex.cloture || ex.fin >= aujourdhui) continue;
+    c.push({ code: "cloture", message: `Exercice ${ex.id} terminé mais pas clôturé` });
+    const oubli = tableauImmobilisations(livre, ex.id).reduce((t, l) => t + l.aPasser, 0);
+    if (oubli > 0) c.push({ code: "dotations", message: `Amortissements ${ex.id} non dotés (${formatMontant(oubli)} €)`, montant: oubli });
+  }
+
+  const amendes = 0 - somme(s, "447");
+  if (amendes > 0) c.push({ code: "impaye", message: `Amendes impayées au compte 447 (${formatMontant(amendes)} €)`, montant: amendes });
+  return c;
 }

@@ -51,8 +51,20 @@ const d = { saisie: { journal: "VE", date: "2026-06-01", libelle: "Vente de chap
   lignes: [{ compte: "530", debit: 1500, credit: 0 }, { compte: "707", debit: 0, credit: 1500 }] }, auteur: "boutique" };
 ctx.emit("compta:enregistrer", d);   // d.resultat : { ok: true, id } ou { ok: false, erreur }
 
+// Créer des comptes de tiers au passage (seulement s'ils n'existent pas, et seulement si l'écriture passe) :
+ctx.emit("compta:enregistrer", { saisie, comptes: { "411DURAND": "Abonné M. Durand" } });
+
+// Demander ce qui cloche dans la compta (TVA non liquidée, compte d'attente, exercice non clôturé…) :
+const audit = { constats: [] }; ctx.emit("compta:audit", audit);   // [{ code, message, montant? }]
+
+// Lire des soldes (débit − crédit ; un tiers créditeur = on lui doit de l'argent) :
+const s = { comptes: ["421DUPONT"], soldes: {} }; ctx.emit("compta:soldes", s);   // s.soldes["421DUPONT"] = -1200
+
 // Réagir à chaque écriture validée :
 ctx.on("compta:ecriture", ({ ecriture }) => { /* … */ });
 ```
+
+Déjà branchés : `controleur-fiscal` (audit et amendes), `facturation-standard` (les appels du standard
+téléphonique facturés aux abonnés) et `salaires` (la paie des joueurs, qui font grève si on ne les paie pas).
 
 Montants en **centimes**. Le composant `ordinateur` et les événements `compta:*` sont déclarés dans `types.ts`, donc typés pour tous les plugins.
