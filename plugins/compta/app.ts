@@ -14,6 +14,7 @@ import {
   totaux,
   verifier,
 } from "./livre.js";
+import { DUREE_MAX, planDe, tableauImmobilisations } from "./immobilisations.js";
 import { JOURNAUX_RESERVES } from "./pcg.js";
 import {
   balance,
@@ -92,7 +93,7 @@ interface Vue {
   maj(): void;
 }
 
-type Onglet = "tableau" | "saisie" | "journal" | "grandlivre" | "balance" | "bilan" | "resultat" | "tva" | "plan" | "exercices";
+type Onglet = "tableau" | "saisie" | "journal" | "grandlivre" | "balance" | "bilan" | "resultat" | "tva" | "immos" | "plan" | "exercices";
 const ONGLETS: Array<[Onglet, string]> = [
   ["tableau", "Tableau de bord"],
   ["saisie", "Saisie"],
@@ -102,6 +103,7 @@ const ONGLETS: Array<[Onglet, string]> = [
   ["bilan", "Bilan"],
   ["resultat", "Résultat"],
   ["tva", "TVA"],
+  ["immos", "Immobilisations"],
   ["plan", "Plan comptable"],
   ["exercices", "Exercices"],
 ];
@@ -350,8 +352,13 @@ export function creerApp(o: AppOptions) {
     }
 
     function remplir(s: Saisie) {
-      if ([...journal.options].some((x) => x.value === s.journal)) journal.value = s.journal;
-      if (s.date) date.value = s.date;
+      // L'onglet n'a peut-être jamais été affiché : la liste des journaux se complète au prochain maj.
+      if (![...journal.options].some((x) => x.value === s.journal)) journal.append(h("option", { value: s.journal }, s.journal));
+      journal.value = s.journal;
+      if (s.date) {
+        date.value = s.date;
+        initialise = true;
+      }
       if (s.piece) piece.value = s.piece;
       if (s.libelle) libelle.value = s.libelle;
       lignes.splice(0).forEach((f) => f.tr.remove());
@@ -454,9 +461,9 @@ export function creerApp(o: AppOptions) {
     el.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !valider.disabled) valider.click();
     });
+    let initialise = false;
     remplir({ journal: "OD", date: "", libelle: "", lignes: [] });
 
-    let initialise = false;
     return {
       el,
       remplir,
@@ -751,6 +758,129 @@ export function creerApp(o: AppOptions) {
     return vue;
   })();
 
+  // ----- Immobilisations et amortissements
+  vues.immos = (() => {
+    const libelle = h("input", { maxLength: 80, placeholder: "ex. Serveur de jeu", style: "width:220px" });
+    const compte = h("input", { maxLength: 20, value: "2183", style: "width:100px" });
+    compte.setAttribute("list", "gc-comptes");
+    const mes = h("input", { type: "date" });
+    const valeur = h("input", { inputMode: "decimal", placeholder: "0,00", style: "width:120px" });
+    const duree = h("input", { type: "number", min: "1", max: String(DUREE_MAX), value: "3", style: "width:70px" });
+    const mode = h("select", null, h("option", { value: "lineaire" }, "Linéaire"), h("option", { value: "degressif" }, "Dégressif"));
+    const anterieur = h("input", { inputMode: "decimal", placeholder: "0,00", style: "width:110px", title: "Amortissements déjà pratiqués avant l'entrée dans GloubiCompta" });
+    const achat = h("input", { type: "checkbox", checked: true });
+    const enregistrer = h("button", { className: "btn" }, "Enregistrer le bien");
+    enregistrer.onclick = sur(() => {
+      const v = parseMontant(valeur.value);
+      const a = parseMontant(anterieur.value);
+      if (Number.isNaN(v) || Number.isNaN(a)) return message("montant illisible (ex. 1234,56)", false);
+      const bien = { libelle: libelle.value, compte: compte.value.trim().toUpperCase(), miseEnService: mes.value, valeur: v, duree: Number(duree.value), mode: mode.value, anterieur: a };
+      commander("immo", bien, () => {
+        if (achat.checked) {
+          saisieVue.remplir(saisieFacture({ sens: "achat", date: bien.miseEnService, libelle: bien.libelle.trim(), tiers: "404", compte: bien.compte, ht: v, taux: 2000 }));
+          aller("saisie");
+          message("Bien enregistré. Vérifie l'écriture d'achat préparée (fournisseur d'immobilisations 404, TVA 20 %) puis valide-la.");
+        }
+        libelle.value = valeur.value = anterieur.value = "";
+      });
+    });
+
+    const cede = h("select", { style: "min-width:200px" });
+    const dateCession = h("input", { type: "date" });
+    const prix = h("input", { inputMode: "decimal", placeholder: "0,00 = mise au rebut", style: "width:150px" });
+    const ceder = h("button", { className: "btn danger" }, "Sortir de l'actif");
+    ceder.onclick = sur(() => {
+      const p = parseMontant(prix.value);
+      if (Number.isNaN(p)) return message("prix illisible", false);
+      if (!cede.value) return message("aucun bien à céder", false);
+      if (!confirm(`${p > 0 ? `Céder pour ${formatMontant(p)} € HT` : "Mettre au rebut"} « ${cede.selectedOptions[0]?.text} » le ${dateCession.value ? dateFr(dateCession.value) : "?"} ?`)) return;
+      commander("ceder", { id: cede.value, date: dateCession.value, prix: p }, () => void (prix.value = ""));
+    });
+
+    const plansOuverts = new Set<string>();
+    const zone = h("div");
+    const el = h("div", null,
+      h("h2", null, "Immobilisations et amortissements"),
+      h("div", { className: "box" },
+        h("div", { className: "row", style: "margin:0" },
+          h("label", null, "Bien", libelle), h("label", null, "Compte (2…)", compte), h("label", null, "Mise en service", mes),
+          h("label", null, "Valeur HT", valeur), h("label", null, "Durée (ans)", duree), h("label", null, "Mode", mode), h("label", null, "Amort. antérieurs", anterieur),
+          h("label", { style: "flex-direction:row;align-items:center;gap:4px" }, achat, "préparer l'écriture d'achat"), enregistrer)),
+      zone,
+      h("div", { className: "box" },
+        h("div", { className: "row", style: "margin:0" },
+          h("b", { style: "align-self:center;color:#cfe0ff" }, "Cession / mise au rebut"), h("label", null, "Bien", cede), h("label", null, "Date", dateCession), h("label", null, "Prix de cession HT", prix), ceder)),
+      h("p", { className: "dim" }, "Linéaire : prorata au jour près (année de 360 jours). Dégressif : coefficient 1,25 / 1,75 / 2,25 selon la durée, prorata au mois, bascule en linéaire en fin de plan. La dotation d'un exercice rattrape d'éventuels oublis. Une cession passe la dotation complémentaire, sort le bien (VNC en 675) et constate le prix (462 / 775)."),
+    );
+
+    const vue: Vue = {
+      el,
+      maj() {
+        const livre = L();
+        if (!livre) return;
+        if (!mes.value) mes.value = aujourdhui();
+        if (!dateCession.value) dateCession.value = aujourdhui();
+        const garde = cede.value;
+        const actifs = livre.immobilisations.filter((i) => !i.cession);
+        cede.replaceChildren(...actifs.map((i) => h("option", { value: i.id }, `${i.libelle} (${i.compte})`)));
+        if (actifs.some((i) => i.id === garde)) cede.value = garde;
+
+        const ex = livre.exercices.find((e) => e.id === exercice);
+        const lignes = tableauImmobilisations(livre, exercice);
+        const aPasser = lignes.reduce((t, l) => t + l.aPasser, 0);
+        const doter = h("button", { className: "btn", disabled: aPasser === 0 || !!ex?.cloture }, `Passer les dotations ${exercice} (${formatMontant(aPasser)} €)`);
+        doter.onclick = sur(() => commander("dotations", { exercice }));
+
+        const tbody = h("tbody");
+        for (const l of lignes) {
+          const im = l.im;
+          const voir = h("button", { className: "btn sec mini" }, plansOuverts.has(im.id) ? "Plan ▴" : "Plan ▾");
+          voir.onclick = sur(() => {
+            if (plansOuverts.has(im.id)) plansOuverts.delete(im.id);
+            else plansOuverts.add(im.id);
+            vue.maj();
+          });
+          const actions = h("td", null, voir);
+          if (im.dotations.length === 0 && !im.cession) {
+            actions.append(" ", h("button", {
+              className: "btn sec mini",
+              title: "Retirer ce bien du registre (aucune écriture ne le concerne)",
+              onclick: sur(() => void (confirm(`Retirer « ${im.libelle} » du registre ?`) && commander("immo-suppr", { id: im.id }))),
+            }, "✕"));
+          }
+          const dotation = h("td", { className: "m" }, formatMontant(l.dotationPassee + l.aPasser), l.aPasser > 0 ? h("div", { className: "dim", style: "font-size:11px" }, `dont ${formatMontant(l.aPasser)} à passer`) : null);
+          const badge = h("span", { className: `badge${l.etat === "en service" ? " ok" : ""}` }, l.etat);
+          tbody.append(h("tr", null,
+            tdTexte(h("b", null, im.libelle)), tdTexte(lienCompte(im.compte)), tdTexte(dateFr(im.miseEnService)),
+            tdTexte(`${im.mode === "lineaire" ? "Linéaire" : "Dégressif"} ${im.duree} an${im.duree > 1 ? "s" : ""}`),
+            td$(im.valeur), td$(l.debut), dotation, td$(l.fin), td$(l.vnc), tdTexte(badge), actions));
+          if (plansOuverts.has(im.id)) {
+            const plan = planDe(livre, im);
+            tbody.append(h("tr", null, h("td", { colSpan: 11 },
+              h("table", { style: "max-width:640px;margin:4px 0 8px 24px" },
+                h("thead", null, h("tr", null, h("th", null, "Exercice"), ...["Dotation", "Cumul", "VNC"].map((x) => h("th", { className: "m" }, x)))),
+                h("tbody", null, ...plan.map((p) => h("tr", { className: p.debut === ex?.debut ? "cls" : "" }, tdTexte(`${dateFr(p.debut)} → ${dateFr(p.fin)}`), td$(p.dotation), td$(p.cumul), td$(p.vnc))))),
+              im.anterieur ? h("p", { className: "dim" }, `Amortissements antérieurs à l'entrée dans le logiciel : ${formatMontant(im.anterieur)} €.`) : null,
+              im.cession ? h("p", { className: "dim" }, `Sorti de l'actif le ${dateFr(im.cession.date)} pour ${formatMontant(im.cession.prix)} € HT.`) : null,
+            )));
+          }
+        }
+        const tot = (f: (l: (typeof lignes)[number]) => number) => td$(lignes.reduce((t, l) => t + f(l), 0));
+        zone.replaceChildren(
+          h("div", { className: "row" }, doter, ex?.cloture ? h("span", { className: "dim" }, "exercice clôturé") : null),
+          lignes.length === 0
+            ? h("p", { className: "dim" }, `Aucune immobilisation sur l'exercice ${exercice}. Enregistre un bien ci-dessus.`)
+            : h("table", null,
+                h("thead", null, h("tr", null, ...["Bien", "Compte", "Mise en service", "Plan"].map((x) => h("th", null, x)), ...["Valeur", "Amort. début", "Dotation", "Amort. fin", "VNC"].map((x) => h("th", { className: "m" }, x)), h("th", null, "État"), h("th"))),
+                tbody,
+                h("tfoot", null, h("tr", { className: "tot" }, h("td", { colSpan: 4 }, `${lignes.length} bien(s)`), tot((l) => l.im.valeur), tot((l) => l.debut), tot((l) => l.dotationPassee + l.aPasser), tot((l) => l.fin), tot((l) => l.vnc), h("td"), h("td"))),
+              ),
+        );
+      },
+    };
+    return vue;
+  })();
+
   // ----- Plan comptable et journaux
   vues.plan = (() => {
     const cherche = h("input", { placeholder: "numéro ou intitulé", style: "width:220px" });
@@ -819,7 +949,9 @@ export function creerApp(o: AppOptions) {
               className: "btn danger mini",
               onclick: sur(() => {
                 const r = compteDeResultat(livre, { exercice: ex.id }).resultat;
-                if (!confirm(`Clôturer l'exercice ${ex.id} ?\n\nRésultat : ${formatMontant(r)} €.\nPlus aucune écriture ne pourra y être passée. Les soldes de bilan seront reportés en à-nouveaux.`)) return;
+                const oubli = tableauImmobilisations(livre, ex.id).reduce((t, l) => t + l.aPasser, 0);
+                const alerte = oubli > 0 ? `\n\n⚠ Dotations aux amortissements non passées : ${formatMontant(oubli)} € (onglet Immobilisations).` : "";
+                if (!confirm(`Clôturer l'exercice ${ex.id} ?${alerte}\n\nRésultat : ${formatMontant(r)} €.\nPlus aucune écriture ne pourra y être passée. Les soldes de bilan seront reportés en à-nouveaux.`)) return;
                 if (prompt(`Tape ${ex.id} pour confirmer la clôture définitive :`) !== ex.id) return message("Clôture annulée.", false);
                 commander("cloturer", { exercice: ex.id });
               }),

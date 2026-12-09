@@ -14,6 +14,10 @@ Un vrai logiciel de comptabilité, partagé par tous les joueurs, sur les écran
 - **Lettrage** des comptes de tiers (facture ↔ règlement), délettrage.
 - **États** : tableau de bord, journaux, grand livre, balance, bilan, compte de résultat, soldes intermédiaires de gestion.
 - **TVA** : déclaration et écriture de liquidation vers 44551 / 44567.
+- **Immobilisations** : registre des biens, plans d'amortissement linéaire (prorata au jour, 30/360) ou
+  dégressif (coefficients 1,25 / 1,75 / 2,25, prorata au mois, bascule en linéaire), dotations de
+  l'exercice en un clic (6811 / 28…), cession ou mise au rebut (dotation complémentaire, VNC en 675,
+  prix en 462 / 775). Extourner une dotation ou une cession la retire aussi du registre.
 - **Exercices** : ouverture de l'exercice suivant, **clôture** (résultat en 120 / 129, à-nouveaux reportés).
 - **Exports** : FEC (format de l'administration fiscale) et balance CSV.
 
@@ -22,6 +26,7 @@ Un vrai logiciel de comptabilité, partagé par tous les joueurs, sur les écran
 | Fichier | Rôle |
 |---|---|
 | `livre.ts` | le moteur : types, contrôles, opérations (`preparer…` puis `appliquer`) |
+| `immobilisations.ts` | plans d'amortissement, dotations, cessions, tableau des immobilisations |
 | `rapports.ts` | les états calculés (balance, bilan, TVA, FEC…) et les modèles de saisie |
 | `pcg.ts` | plan comptable et journaux de départ |
 | `server.ts` | détient le livre (dans `ctx.store`), valide les commandes, diffuse les opérations |
