@@ -1,10 +1,14 @@
 import type { ClientContext } from "@gloubi/client/context";
+import { Matrix, MeshBuilder, StandardMaterial, Vector3, type Mesh } from "@babylonjs/core";
 
 /**
- * Le pupitre du standardiste : HUD (appels en attente, score), panneau avec
- * les lignes qui sonnent à gauche et les postes à droite, un clic sur la
- * ligne, un clic sur le poste, et le câble part. Constantes partagées avec
- * server.ts (DESK, POSTS) : si tu en changes une, change-la des deux côtés.
+ * Le patching se fait en 3D, comme sur une vraie baie de brassage : clique
+ * sur le jack d'une ligne qui sonne pour en sortir un cordon, puis sur le
+ * jack du poste pour le brancher (clic droit pour rendre le cordon). Le
+ * carnet à gauche rappelle qui demande quoi ; le serveur valide tout.
+ *
+ * Constantes partagées avec server.ts (DESK, POSTS) : si tu en changes une,
+ * change-la des deux côtés.
  */
 
 const DESK = { x: 5, z: -6 };
@@ -20,16 +24,15 @@ const POSTS = [
   "Roanne-12",
 ];
 
-const isTyping = () => {
-  const el = document.activeElement;
-  return el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || (el as HTMLElement | null)?.isContentEditable === true;
-};
+type Jack = { kind: string; index: number };
 
 export default function setup(ctx: ClientContext) {
   const calls = ctx.component("switchboardCall");
+  const jacksView = ctx.component("switchboardJack");
+  const cordsView = ctx.component("switchboardCord");
   const transforms = ctx.component("transform");
 
-  // ---------- toast de retour (feedback, hangup, ring, bienvenue) ----------
+  // ---------- retour textuel (toasts) ----------
   const toast = document.createElement("div");
   toast.style.cssText =
     "position:absolute;top:12px;left:50%;transform:translateX(-50%);max-width:60%;padding:6px 14px;border-radius:6px;" +
@@ -49,12 +52,18 @@ export default function setup(ctx: ClientContext) {
   ctx.onMessage<{ text: string }>("hangup", ({ text }) => say(text, false));
   ctx.onMessage<{ ok: boolean; text: string }>("feedback", ({ ok, text }) => say(text, ok));
 
-  // ---------- HUD : score + appels en attente ----------
+  // ---------- HUD : score, appels en attente, carnet, indice, étiquette ----------
   const hud = document.createElement("div");
   hud.style.cssText =
     "position:absolute;top:12px;right:12px;padding:6px 12px;border-radius:6px;background:rgba(26,16,8,.7);" +
     "color:#f3e5c0;font:13px Georgia,serif;text-align:right";
   ctx.ui.appendChild(hud);
+
+  const carnet = document.createElement("div");
+  carnet.style.cssText =
+    "position:absolute;top:52px;right:12px;padding:6px 12px;border-radius:6px;background:rgba(26,16,8,.7);" +
+    "color:#f3e5c0;font:13px Georgia,serif;white-space:pre-line;text-align:right";
+  ctx.ui.appendChild(carnet);
 
   const hint = document.createElement("div");
   hint.style.cssText =
@@ -62,119 +71,176 @@ export default function setup(ctx: ClientContext) {
     "background:rgba(26,16,8,.7);color:#f3e5c0;font:13px Georgia,serif;opacity:0;transition:opacity .3s";
   ctx.ui.appendChild(hint);
 
-  // ---------- le pupitre ----------
-  const panel = document.createElement("div");
-  panel.style.cssText =
-    "position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:min(640px,92vw);padding:14px 18px;display:none;" +
-    "background:#2b1d12;border:3px solid #c9a227;border-radius:10px;color:#f3e5c0;font:14px Georgia,serif;box-shadow:0 8px 30px rgba(0,0,0,.6)";
-  panel.innerHTML =
-    '<div style="display:flex;justify-content:space-between;align-items:baseline;border-bottom:1px solid #c9a22766;padding-bottom:6px;margin-bottom:8px">' +
-    '<span style="font-variant:small-caps;letter-spacing:2px;font-size:17px">Standard — PTT</span>' +
-    '<span data-score style="color:#c9a227"></span></div>' +
-    '<div style="display:flex;gap:16px"><div data-lines style="flex:1.4"></div>' +
-    '<div data-posts style="flex:1;border-left:1px solid #c9a22766;padding-left:14px"></div></div>' +
-    '<div data-note style="margin-top:8px;font-size:12px;color:#c9b08a"></div>';
-  ctx.ui.appendChild(panel);
-  panel.style.pointerEvents = "auto";
+  const tooltip = document.createElement("div");
+  tooltip.style.cssText =
+    "position:absolute;padding:4px 10px;border-radius:5px;background:rgba(26,16,8,.9);border:1px solid #c9a227;" +
+    "color:#f3e5c0;font:13px Georgia,serif;pointer-events:none;display:none";
+  ctx.ui.appendChild(tooltip);
 
-  const linesBox = panel.querySelector<HTMLElement>("[data-lines]")!;
-  const postsBox = panel.querySelector<HTMLElement>("[data-posts]")!;
-  const noteEl = panel.querySelector<HTMLElement>("[data-note]")!;
-  const scoreEl = panel.querySelector<HTMLElement>("[data-score]")!;
+  // ---------- état du monde standard, réconcilié à chaque image ----------
+  const jackById = new Map<string, Jack>();
+  const jackByLine = new Map<number, string>();
+  const jackByDest = new Map<number, string>();
+  const tubes = new Map<string, { mesh: Mesh; key: string }>();
+  let cordMaterial: StandardMaterial | undefined;
 
-  postsBox.innerHTML = '<div style="margin-bottom:6px;font-variant:small-caps;color:#c9b08a">Postes</div>';
-  const postButtons = new Map<string, HTMLButtonElement>();
-  for (const post of POSTS) {
-    const b = document.createElement("button");
-    b.textContent = post;
-    b.style.cssText =
-      "display:block;width:100%;margin:3px 0;padding:4px 8px;text-align:left;cursor:pointer;border-radius:4px;" +
-      "background:#3a2a1a;border:1px solid #c9a22755;color:#f3e5c0;font:13px Georgia,serif";
-    b.addEventListener("click", () => {
-      if (selectedLine === null) {
-        noteEl.textContent = "Clique d'abord sur une ligne qui sonne, à gauche.";
+  const jackPos = (entity: string, out: Vector3) => {
+    const t = transforms.get(entity);
+    if (t) out.set(t.x, t.y + 0.06, t.z);
+    return out;
+  };
+
+  const rebuildTube = (entity: string, cord: { line: number; dest: number; plugged: boolean }) => {
+    const lineJack = jackByLine.get(cord.line);
+    if (!lineJack) return;
+    const a = jackPos(lineJack, new Vector3());
+    const b = new Vector3();
+    if (cord.plugged) {
+      const destJack = jackByDest.get(cord.dest);
+      if (!destJack) return;
+      jackPos(destJack, b);
+    } else {
+      b.copyFrom(a).addInPlaceFromFloats(0.34, -0.5, 0.28); // le bout libre pend
+    }
+    const steps = 10;
+    const path: Vector3[] = [];
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const p = Vector3.Lerp(a, b, t);
+      p.y -= 0.16 * Math.sin(Math.PI * t); // le câble s'affaisse au milieu
+      path.push(p);
+    }
+    if (!cordMaterial) {
+      cordMaterial = new StandardMaterial("standard-cord-mat", ctx.scene);
+      cordMaterial.diffuseColor = cordMaterial.diffuseColor.set(0.09, 0.07, 0.05);
+    }
+    const key = `${cord.line}:${cord.dest}:${cord.plugged}`;
+    tubes.get(entity)?.mesh.dispose();
+    const mesh = MeshBuilder.CreateTube(`standard-cord-${entity}`, { path, radius: 0.022, tessellation: 6 }, ctx.scene);
+    mesh.material = cordMaterial;
+    tubes.set(entity, { mesh, key });
+  };
+
+  const reconcile = () => {
+    jackById.clear();
+    jackByLine.clear();
+    jackByDest.clear();
+    for (const [entity, jack] of jacksView.entries()) {
+      jackById.set(entity, jack);
+      if (jack.kind === "line") jackByLine.set(jack.index, entity);
+      else if (jack.kind === "dest") jackByDest.set(jack.index, entity);
+    }
+
+    const seen = new Set<string>();
+    for (const [entity, cord] of cordsView.entries()) {
+      seen.add(entity);
+      const key = `${cord.line}:${cord.dest}:${cord.plugged}`;
+      const tube = tubes.get(entity);
+      if (!tube || tube.key !== key) rebuildTube(entity, cord);
+    }
+    for (const [entity, tube] of tubes) {
+      if (!seen.has(entity)) {
+        tube.mesh.dispose();
+        tubes.delete(entity);
+      }
+    }
+  };
+
+  // ---------- interaction : viser et cliquer les jacks ----------
+  let heldLine: number | null = null;
+  let ringing = new Set<number>();
+  let downAt: { x: number; y: number } | null = null;
+
+  const HALF_JACK_PX = 28;
+  const screenPos = (entity: string): { x: number; y: number } | null => {
+    const t = transforms.get(entity);
+    if (!t) return null;
+    const v = Vector3.Project(
+      new Vector3(t.x, t.y, t.z),
+      Matrix.Identity(),
+      ctx.scene.getTransformMatrix(),
+      ctx.camera.viewport.toGlobal(ctx.engine.getRenderWidth(), ctx.engine.getRenderHeight()),
+    );
+    return { x: v.x, y: v.y };
+  };
+
+  const jackUnder = (x: number, y: number): { entity: string; jack: Jack } | null => {
+    const hit = ctx.scene.pick(x, y, (mesh) => mesh.name.startsWith("shape-"));
+    const id = hit?.pickedMesh?.name.slice("shape-".length) ?? "";
+    const exact = jackById.get(id);
+    if (exact) return { entity: id, jack: exact };
+    // Les jacks sont petits : on tolère un clic à côté (le plus proche à l'écran).
+    let best: { entity: string; jack: Jack; d: number } | null = null;
+    for (const [entity, jack] of jackById) {
+      const sp = screenPos(entity);
+      if (!sp) continue;
+      const d = Math.hypot(sp.x - x, sp.y - y);
+      if (d <= HALF_JACK_PX && (!best || d < best.d)) best = { entity, jack, d };
+    }
+    return best ? { entity: best.entity, jack: best.jack } : null;
+  };
+
+  ctx.canvas.addEventListener("pointerdown", (e) => {
+    try {
+      downAt = { x: e.clientX, y: e.clientY };
+    } catch {
+      /* hors surveillance */
+    }
+  });
+  ctx.canvas.addEventListener("pointerup", (e) => {
+    try {
+      if (!downAt) return;
+      const moved = Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y);
+      downAt = null;
+      if (moved > 6) return; // c'était un tour de caméra, pas un clic
+      const hit = jackUnder(e.clientX, e.clientY);
+      if (!hit) return;
+      if (hit.jack.kind === "line") {
+        if (heldLine !== null) ctx.send("cancel", {});
+        ctx.send("grab", { line: hit.jack.index });
+      } else if (hit.jack.kind === "dest" && heldLine !== null) {
+        ctx.send("plug", { dest: hit.jack.index });
+      }
+    } catch {
+      /* hors surveillance */
+    }
+  });
+  ctx.canvas.addEventListener("contextmenu", (e) => {
+    try {
+      if (heldLine !== null) {
+        e.preventDefault();
+        ctx.send("cancel", {});
+      }
+    } catch {
+      /* hors surveillance */
+    }
+  });
+  ctx.canvas.addEventListener("pointermove", (e) => {
+    try {
+      const hit = jackUnder(e.clientX, e.clientY);
+      if (!hit) {
+        tooltip.style.display = "none";
         return;
       }
-      ctx.send("patch", { line: selectedLine, dest: post });
-      selectLine(null);
-    });
-    postsBox.appendChild(b);
-    postButtons.set(post, b);
-  }
-
-  let selectedLine: number | null = null;
-  const rowByEntity = new Map<string, HTMLDivElement>();
-  const buttonByLine = new Map<number, HTMLButtonElement>();
-
-  const selectLine = (line: number | null) => {
-    selectedLine = line;
-    for (const [n, b] of buttonByLine) b.style.background = n === line ? "#6b4a2f" : "#3a2a1a";
-    noteEl.textContent = line === null ? "" : `Câble en main sur la ligne ${line} : clique sur le poste demandé.`;
-  };
-
-  const addRow = (call: { line: number; caller: string; city: string; dest: string; reason: string }, entity: string) => {
-    const row = document.createElement("div");
-    row.dataset.entity = entity;
-    row.style.cssText = "display:flex;gap:8px;align-items:center;margin:3px 0";
-
-    const b = document.createElement("button");
-    b.textContent = `Ligne ${call.line}`;
-    b.style.cssText =
-      "flex:none;width:86px;padding:4px 6px;cursor:pointer;border-radius:4px;" +
-      "background:#3a2a1a;border:1px solid #c9a227;color:#f3e5c0;font:13px Georgia,serif";
-    b.addEventListener("click", () => selectLine(selectedLine === call.line ? null : call.line));
-
-    const label = document.createElement("span");
-    label.style.cssText = "flex:1;line-height:1.3";
-    label.textContent = `${call.caller} (${call.city}) demande ${call.dest} : « Passez-moi ${call.reason}. »`;
-
-    row.append(b, label);
-    linesBox.appendChild(row);
-    rowByEntity.set(entity, row);
-    buttonByLine.set(call.line, b);
-  };
-
-  const removeRow = (entity: string) => {
-    const row = rowByEntity.get(entity);
-    if (!row) return;
-    rowByEntity.delete(entity);
-    const line = [...buttonByLine].find(([, b]) => b.parentElement === row)?.[0];
-    row.remove();
-    if (line !== undefined) {
-      buttonByLine.delete(line);
-      if (selectedLine === line) selectLine(null);
-    }
-  };
-
-  // Le composant d'appel peut naître après le setup : on réconcilie les
-  // rangées à chaque image plutôt que de compter sur onAdd/onRemove.
-  const reconcile = () => {
-    const seen = new Set<string>();
-    for (const [entity, call] of calls.entries()) {
-      seen.add(entity);
-      if (!rowByEntity.has(entity)) addRow(call, entity);
-    }
-    for (const entity of [...rowByEntity.keys()]) if (!seen.has(entity)) removeRow(entity);
-  };
-
-  const setOpen = (open: boolean) => {
-    panel.style.display = open ? "block" : "none";
-    if (!open) selectLine(null);
-  };
-
-  window.addEventListener(
-    "keydown",
-    (e) => {
-      try {
-        if (isTyping()) return;
-        if (e.code === "Escape") { setOpen(false); return; }
-        if (e.key.toLowerCase() !== "p" || e.repeat) return;
-        setOpen(panel.style.display !== "block");
-      } catch {
-        /* hors surveillance : on ne laisse rien remonter */
+      let text: string;
+      if (hit.jack.kind === "line") {
+        text = ringing.has(hit.jack.index)
+          ? `Ligne ${hit.jack.index} — sonne ! Clic : sortir un cordon`
+          : `Ligne ${hit.jack.index} — silence`;
+      } else {
+        text =
+          heldLine !== null
+            ? `${POSTS[hit.jack.index] ?? "?"} — clic : brancher le cordon`
+            : `${POSTS[hit.jack.index] ?? "?"}`;
       }
-    },
-  );
+      tooltip.textContent = text;
+      tooltip.style.display = "block";
+      tooltip.style.left = `${e.clientX + 14}px`;
+      tooltip.style.top = `${e.clientY + 10}px`;
+    } catch {
+      /* hors surveillance */
+    }
+  });
 
   // ---------- boucle d'affichage ----------
   ctx.onFrame(() => {
@@ -185,17 +251,32 @@ export default function setup(ctx: ClientContext) {
       hideAt = 0;
     }
 
-    let waiting = 0;
-    for (const [, c] of calls.entries()) waiting += 1;
+    const lines: { line: number; dest: string; caller: string; city: string }[] = [];
+    ringing = new Set();
+    for (const [, c] of calls.entries()) {
+      lines.push({ line: c.line, dest: c.dest, caller: c.caller, city: c.city });
+      ringing.add(c.line);
+    }
+    heldLine = null;
+    for (const [, cord] of cordsView.entries()) if (cord.holder === ctx.selfId && !cord.plugged) heldLine = cord.line;
+
     const points = ctx.component("operatorScore").get(ctx.selfId)?.points ?? 0;
-    scoreEl.textContent = `${points} appel${points > 1 ? "s" : ""} patché${points > 1 ? "s" : ""}`;
+    hud.textContent = `${points} appel${points > 1 ? "s" : ""} patché${points > 1 ? "s" : ""}`;
+
+    carnet.textContent = lines.length
+      ? lines.map((c) => `☎ L${c.line} → ${c.dest}\n   ${c.caller} (${c.city})`).join("\n")
+      : "☎ Silence, ça respire";
 
     const me = transforms.get(ctx.selfId);
     const near = !!me && Math.hypot(me.x - DESK.x, me.z - DESK.z) <= RANGE;
-    hud.textContent = waiting > 0 ? `☎ ${waiting} appel${waiting > 1 ? "s" : ""} en attente` : "☎ Silence, ça respire";
-    hint.textContent = waiting > 0 ? "P — ouvrir le standard" : "P — ouvrir le standard (aucun appel)";
-    hint.style.opacity = near && panel.style.display !== "block" ? "1" : "0";
-    if (panel.style.display === "block" && !near) noteEl.textContent = "Trop loin du standard : le câble n'atteint pas.";
-    else if (panel.style.display === "block" && noteEl.textContent === "Trop loin du standard : le câble n'atteint pas.") noteEl.textContent = "";
+    hint.textContent =
+      heldLine !== null
+        ? `Cordon en main sur la ligne ${heldLine} — clique le poste demandé (clic droit pour rendre)`
+        : near && lines.length
+          ? "Clique un jack qui sonne pour sortir un cordon, puis le poste demandé"
+          : near
+            ? "Le standard est silencieux… pour l'instant"
+            : "";
+    hint.style.opacity = hint.textContent ? "1" : "0";
   });
 }

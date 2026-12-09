@@ -1,6 +1,6 @@
 {
   "name": "standard-telephonique",
-  "description": "Standard téléphonique des années 1950 : des abonnés appellent, le standardiste patche la ligne du bon appel sur le bon poste avec son câble.",
+  "description": "Standard téléphonique des années 1950, façon baie de brassage : clique le jack d'une ligne qui sonne pour sortir un cordon, puis le jack du poste pour le brancher.",
   "dependsOn": [],
   "priority": 0
 }
