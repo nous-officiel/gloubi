@@ -1,4 +1,5 @@
 import type { Ecriture, Saisie } from "./livre.js";
+import type { Constat } from "./rapports.js";
 
 declare module "@gloubi/shared" {
   interface Components {
@@ -14,12 +15,19 @@ declare module "@gloubi/shared" {
     /** Serveur : une écriture vient d'être validée (saisie, extourne, clôture…). */
     "compta:ecriture": { ecriture: Ecriture };
     /**
+     * Serveur : demande à la compta ce qui cloche (TVA non liquidée, compte d'attente, exercice
+     * non clôturé…). Après `emit`, `constats` est rempli. Utilisé par le contrôleur fiscal.
+     *   const d = { constats: [] }; ctx.emit("compta:audit", d);
+     */
+    "compta:audit": { constats: Constat[] };
+    /**
      * Serveur : demande à la compta d'enregistrer une écriture (ex. une boutique qui vend
      * quelque chose). Après `emit`, `resultat` dit si c'est passé :
      *   const d = { saisie, auteur: "boutique" }; ctx.emit("compta:enregistrer", d);
      *   if (d.resultat?.ok) …
+     * `comptes` : comptes à créer s'ils n'existent pas encore (ex. { "411DURAND": "Client Durand" }).
      */
-    "compta:enregistrer": { saisie: Saisie; auteur?: string; resultat?: { ok: true; id: string } | { ok: false; erreur: string } };
+    "compta:enregistrer": { saisie: Saisie; auteur?: string; comptes?: Record<string, string>; resultat?: { ok: true; id: string } | { ok: false; erreur: string } };
   }
 }
 export {};

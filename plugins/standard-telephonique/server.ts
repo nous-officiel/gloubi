@@ -211,6 +211,7 @@ export default function setup(ctx: ServerContext) {
       if (now >= deadline && calls.has(id)) {
         const c = calls.get(id)!;
         hangUp(id, `${c.caller} s'impatiente et raccroche (ligne ${c.line}).`);
+        ctx.emit("standard:perdu", { caller: c.caller, city: c.city, dest: c.dest, raison: "impatience" });
       }
     }
   });
@@ -234,6 +235,7 @@ export default function setup(ctx: ServerContext) {
 
     if (call.dest !== dest) {
       hangUp(callId, `${call.caller} tombe sur ${dest} au lieu de ${call.dest}. Ça coupe net.`);
+      ctx.emit("standard:perdu", { id: from, caller: call.caller, city: call.city, dest: call.dest, raison: "mauvais-poste" });
       ctx.sendTo(from, "feedback", { ok: false, text: `Mauvais branchement : ${call.caller} voulait ${call.dest}, pas ${dest}. L'appel est perdu.` });
       return;
     }
@@ -245,6 +247,6 @@ export default function setup(ctx: ServerContext) {
     ctx.store.set(`total:${name}`, total);
     hangUp(callId, `${call.caller} joint ${dest}. Bel orchestre !`);
     ctx.sendTo(from, "feedback", { ok: true, text: `Parfait : ${call.caller} (${call.city}) joint ${dest}. ${total} au compteur.` });
-    ctx.emit("standard:patched", { id: from, caller: call.caller, dest: call.dest });
+    ctx.emit("standard:patched", { id: from, caller: call.caller, city: call.city, dest: call.dest });
   });
 }

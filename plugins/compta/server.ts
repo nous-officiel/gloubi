@@ -24,6 +24,7 @@ import {
   preparerLettrage,
 } from "./livre.js";
 import { DUREE_MAX, preparerCession, preparerDotations, preparerImmobilisation, preparerSuppressionImmo } from "./immobilisations.js";
+import { auditer } from "./rapports.js";
 import "./types.js";
 
 const aujourdhui = () => new Date().toISOString().slice(0, 10);
@@ -157,9 +158,22 @@ export default function setup(ctx: ServerContext) {
     return [op, op.type === "cession" ? `Sortie de l'actif passée (${op.ecriture.journal}-${op.ecriture.numero}).` : ""];
   });
 
+  // Le livre vu par un contrôleur (voir plugins/controleur-fiscal).
+  ctx.on("compta:audit", (d) => void d.constats.push(...auditer(livre, aujourdhui())));
+
   // Point d'accroche pour les autres plugins serveur (boutique, paris, salaires…).
   ctx.on("compta:enregistrer", (d) => {
     try {
+      // Comptes manquants : contrôlés d'abord (aucune modification si l'un est invalide), puis créés.
+      const nouveaux = Object.entries(d.comptes ?? {})
+        .filter(([n]) => !livre.comptes[n.trim().toUpperCase()])
+        .map(([n, l]) => preparerCompte(livre, n, l));
+      if (nouveaux.length > 0) {
+        const brouillon = structuredClone(livre);
+        for (const op of nouveaux) appliquer(brouillon, op);
+        preparerEcriture(brouillon, d.saisie, d.auteur ?? "automate", Date.now()); // lève si l'écriture est refusée
+        for (const op of nouveaux) executer(op);
+      }
       const e = preparerEcriture(livre, d.saisie, d.auteur ?? "automate", Date.now());
       executer({ type: "ecriture", ecriture: e });
       d.resultat = { ok: true, id: e.id };
