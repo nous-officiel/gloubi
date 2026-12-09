@@ -6,3 +6,4 @@ allowBuilds:
 minimumReleaseAgeExclude:
   - '@babylonjs/core@9.39.0'
   - vite@8.4.2
+  - '@babylonjs/loaders@9.39.0'

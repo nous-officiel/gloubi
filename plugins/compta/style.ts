@@ -3,7 +3,7 @@ export const CSS = `
 .gc { position:absolute; inset:76px 3vw 5vh; display:flex; flex-direction:column; background:#0c1a33; color:#e6eeff;
   font:13px/1.45 system-ui, sans-serif; border:3px solid #2b4a80; border-radius:10px; box-shadow:0 0 0 6px #111, 0 10px 40px #000a;
   outline:none; overflow:hidden; z-index:5; }
-.gc[hidden] { display:none; }
+.gc[hidden], .gc [hidden] { display:none !important; }
 .gc * { box-sizing:border-box; }
 .gc header { display:flex; align-items:center; gap:12px; padding:8px 12px; background:linear-gradient(#21427a,#17305c); border-bottom:1px solid #2b4a80; }
 .gc header .logo { font:bold 16px/1 monospace; color:#ffd34d; letter-spacing:1px; }

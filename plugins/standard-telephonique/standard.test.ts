@@ -140,7 +140,7 @@ describe("standard-telephonique (serveur)", () => {
     expect(c.sent.at(-1)).toMatchObject({ to: "p1", type: "feedback", payload: { ok: true } });
     expect(c.scoreStore().get("p1")).toMatchObject({ points: 1 });
     expect(c.data.get("total:Zorg")).toBe(1);
-    expect(c.emitted).toContainEqual({ name: "standard:patched", data: { id: "p1", caller: call.caller, dest: call.dest } });
+    expect(c.emitted).toContainEqual({ name: "standard:patched", data: { id: "p1", caller: call.caller, city: call.city, dest: call.dest } });
     expect(c.callStore().has(id)).toBe(false);
   });
 

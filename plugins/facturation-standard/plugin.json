@@ -1,0 +1,6 @@
+{
+  "name": "facturation-standard",
+  "description": "Le standard téléphonique tient sa compta : chaque appel bien patché est facturé à l'abonné (qui paie par chèque… ou jamais), chaque appel perdu coûte une ligne aux PTT.",
+  "dependsOn": ["compta", "standard-telephonique"],
+  "priority": 0
+}
