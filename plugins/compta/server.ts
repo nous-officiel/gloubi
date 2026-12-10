@@ -26,6 +26,7 @@ import {
 } from "./livre.js";
 import { DUREE_MAX, preparerCession, preparerDotations, preparerImmobilisation, preparerSuppressionImmo } from "./immobilisations.js";
 import { auditer } from "./rapports.js";
+import { etapes } from "./regularisation.js";
 import type {} from "../progression/types.js";
 import "./types.js";
 
@@ -221,6 +222,25 @@ export default function setup(ctx: ServerContext) {
 
   // Le livre vu par un contrôleur (voir plugins/controleur-fiscal).
   ctx.on("compta:audit", (d) => void d.constats.push(...auditer(livre, aujourdhui())));
+
+  // Un comptable (voir plugins/comptable) régularise ce que l'audit reproche : TVA, compte
+  // d'attente, amendes, dotations, clôture. Comme une saisie : impossible si les ordinateurs sont saisis.
+  ctx.on("compta:regulariser", (d) => {
+    const faits: string[] = [];
+    try {
+      if (toutSaisi()) throw new ErreurCompta("les ordinateurs ont été saisis par la banque");
+      for (const etape of etapes(d.code, aujourdhui(), d.auteur ?? "comptable", Date.now())) {
+        const r = etape(livre);
+        if (!r) continue;
+        executer(r.op);
+        faits.push(r.texte);
+      }
+      d.resultat = { ok: true, faits };
+    } catch (err) {
+      if (!(err instanceof ErreurCompta)) throw err;
+      d.resultat = { ok: false, faits, erreur: err.message };
+    }
+  });
 
   // Soldes de quelques comptes (voir plugins/salaires). Les à-nouveaux sont exclus : ils
   // reprennent ce qui est déjà compté dans l'exercice précédent.

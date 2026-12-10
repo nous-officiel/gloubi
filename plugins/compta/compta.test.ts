@@ -20,6 +20,7 @@ import {
   verifier,
 } from "./livre.js";
 import { auditer, balance, bilan, compteDeResultat, declarationTva, fec, grandLivre, saisieFacture, saisieLiquidationTva, saisieReglement, tableauDeBord } from "./rapports.js";
+import { etapes, REGULARISABLES } from "./regularisation.js";
 import setup from "./server.js";
 
 const T = 1_700_000_000_000;
@@ -372,6 +373,55 @@ describe("ordinateurs saisis", () => {
     ordinateurs.set("pc2", { logiciel: "compta" });
     handlers["compte"]!("p1", { numero: "411DUPONT", libelle: "Client Dupont", demande: 2 });
     expect(ctx.sendTo).toHaveBeenLastCalledWith("p1", "reponse", expect.objectContaining({ ok: true }));
+  });
+});
+
+describe("régularisations (le comptable)", () => {
+  const regulariser = (l: Livre, code: string, jour: string) => {
+    const faits: string[] = [];
+    for (const etape of etapes(code, jour, "Cabinet", T)) {
+      const r = etape(l);
+      if (!r) continue;
+      appliquer(l, r.op);
+      faits.push(r.texte);
+    }
+    return faits;
+  };
+
+  it("après le passage du comptable, l'audit ne reproche plus que le découvert", () => {
+    const l = annee();
+    passer(l, { journal: "OD", date: "2026-04-02", libelle: "?", lignes: [{ compte: "471", debit: 5_000, credit: 0 }, { compte: "512", debit: 0, credit: 5_000 }] });
+    passer(l, { journal: "BQ", date: "2026-04-03", libelle: "Gros chèque", lignes: [{ compte: "627", debit: 3_000_000, credit: 0 }, { compte: "512", debit: 0, credit: 3_000_000 }] });
+    passer(l, { journal: "OD", date: "2026-04-04", libelle: "Amende", lignes: [{ compte: "6712", debit: 10_000, credit: 0 }, { compte: "447", debit: 0, credit: 10_000 }] });
+    const jour = "2027-01-15";
+    const faits = REGULARISABLES.flatMap((code) => regulariser(l, code, jour));
+    expect(faits.join(" | ")).toMatch(/TVA liquidée.*TVA payée.*attente.*Amendes payées.*clôturé/);
+    expect(verifier(l)).toEqual([]);
+    expect(auditer(l, jour).map((c) => c.code)).toEqual(["decouvert"]);
+    // Une seconde fois : plus rien à faire.
+    expect(REGULARISABLES.flatMap((code) => regulariser(l, code, jour))).toEqual([]);
+  });
+
+  it("solde un compte d'attente créditeur en produits divers, et ignore ce qu'il ne sait pas faire", () => {
+    const l = annee();
+    passer(l, { journal: "OD", date: "2026-03-25", libelle: "?", lignes: [{ compte: "512", debit: 700, credit: 0 }, { compte: "471", debit: 0, credit: 700 }] });
+    expect(regulariser(l, "attente", "2026-03-28")).toHaveLength(1);
+    expect(l.ecritures.at(-1)!.lignes).toContainEqual({ compte: "758", debit: 0, credit: 700 });
+    expect(regulariser(l, "decouvert", "2026-03-28")).toEqual([]);
+  });
+
+  it("l'audit ne compte pas deux fois un solde reporté en à-nouveaux", () => {
+    const l = annee();
+    passer(l, { journal: "OD", date: "2026-04-04", libelle: "Amende", lignes: [{ compte: "6712", debit: 10_000, credit: 0 }, { compte: "447", debit: 0, credit: 10_000 }] });
+    appliquer(l, preparerCloture(l, l.exercices[0]!.id, "Zorg", T));
+    expect(auditer(l, "2027-01-15").find((c) => c.code === "impaye")!.montant).toBe(10_000);
+  });
+
+  it("le serveur répond à compta:regulariser", () => {
+    const { listeners } = fakeCtx();
+    const d = { code: "impaye" } as { code: string; resultat?: { ok: boolean; faits: string[] } };
+    listeners["compta:regulariser"]!(d);
+    expect(d.resultat).toEqual({ ok: true, faits: [] });
   });
 });
 
