@@ -5,7 +5,7 @@
  * - des paillettes autour de la couronne, des cristaux célestes et des tremplins ;
  * - un bandeau doré quand quelqu'un accomplit un exploit.
  */
-import { Color4, DynamicTexture, Mesh, MeshBuilder, ParticleSystem, StandardMaterial, Vector3, type Scene } from "@babylonjs/core";
+import { Color4, DynamicTexture, GPUParticleSystem, Mesh, MeshBuilder, ParticleSystem, StandardMaterial, Vector3, type Scene } from "@babylonjs/core";
 import type { ClientContext } from "@gloubi/client/context";
 import { CASCADES, ILES, SOMMET, TREMPLINS, type NomIle } from "./lieux.js";
 import type { Exploit } from "./server.js";
@@ -71,8 +71,11 @@ export default function setup(ctx: ClientContext) {
   }
 
   // --- Cascades. -----------------------------------------------------------------------------
+  // 3 000 gouttes par cascade : calculées par la carte graphique quand elle le peut. Sur le
+  // processeur, elles coûtaient ≈ 2,5 ms par image (voir la trace de perf).
   for (const [i, c] of CASCADES.entries()) {
-    const eau = new ParticleSystem(`archipel-cascade-${i}`, 3000, scene);
+    const nom = `archipel-cascade-${i}`;
+    const eau = GPUParticleSystem.IsSupported ? new GPUParticleSystem(nom, { capacity: 3000 }, scene) : new ParticleSystem(nom, 3000, scene);
     eau.particleTexture = point;
     eau.emitter = new Vector3(c.x, c.y - 0.1, c.z);
     // Une bande de 3 de large, le long du bord.
