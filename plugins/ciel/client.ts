@@ -209,6 +209,30 @@ export default function setup(ctx: ClientContext) {
   ombres.normalBias = 0.02;
   ombres.setDarkness(0.25);
 
+  // Babylon ne trie pas les porteurs d'ombre : sans ce filtre, la carte d'ombres redessinait à
+  // chaque image tous les objets du monde (≈ 1 500), même loin hors de la zone ombrée. On ne garde
+  // que ceux dont la sphère touche la boîte d'ombre du soleil (voir la trace de perf).
+  const visibles: AbstractMesh[] = [];
+  const rel = new Vector3();
+  const LARGEUR = SHADOW_SIZE * Math.SQRT2; // le carré d'ombre tient dans ce cercle
+  ombres.getShadowMap()!.getCustomRenderList = (_couche, liste, n) => {
+    visibles.length = 0;
+    if (!liste) return visibles;
+    const dir = soleil.direction;
+    const lg = dir.length() || 1;
+    for (let i = 0; i < n; i++) {
+      const m = liste[i]!;
+      const sphere = m.getBoundingInfo().boundingSphere;
+      sphere.centerWorld.subtractToRef(soleil.position, rel);
+      const le = Vector3.Dot(rel, dir) / lg; // profondeur le long du rayon
+      const r = sphere.radiusWorld;
+      if (le < soleil.shadowMinZ - r || le > soleil.shadowMaxZ + r) continue;
+      const travers = Math.sqrt(Math.max(0, rel.lengthSquared() - le * le));
+      if (travers <= LARGEUR + r) visibles.push(m);
+    }
+    return visibles;
+  };
+
   // Tout ce que le plugin render affiche porte et reçoit des ombres (sauf les très grands objets :
   // le dessous des îles ne fait pas d'ombre utile et coûterait cher).
   const ombrable = (m: AbstractMesh) => {
