@@ -1,0 +1,301 @@
+/**
+ * L'allure des bestioles (client) : chacune est un petit assemblage de formes simples, qui
+ * regarde vers +z, les pieds en y = 0 (les volantes : le corps en y = 0). Chaque pièce est une
+ * instance d'un maillage partagé : quarante bestioles ne coûtent qu'une poignée d'appels de dessin.
+ *
+ * `anime` les fait vivre selon leur état : la Bondouille rebondit, le Pelotin se dandine, la
+ * Lucioline bat des ailes, le Galetou se roule en boule quand il a peur, le Ronflaon respire…
+ */
+import { Color3, type InstancedMesh, type Mesh, MeshBuilder, Quaternion, type Scene, StandardMaterial, TransformNode, Vector3 } from "@babylonjs/core";
+import { DORT, ESSOUFFLEE, FUIT } from "./especes.js";
+
+type Kind = "sphere" | "cylinder" | "cone" | "torus" | "box";
+interface Piece {
+  kind: Kind;
+  /** Tailles : sphère (sx, sy, sz = diamètres), cylindre/cône (sx = diamètre, sy = hauteur), tore (sx = diamètre, sy = épaisseur). */
+  s: [number, number, number];
+  p: [number, number, number];
+  r?: [number, number, number];
+  c: string;
+  /** Lueur (0 à 1) : brille même la nuit. */
+  g?: number;
+  /** Transparence (1 = opaque). */
+  a?: number;
+  /** Pour l'animation : "aile-g", "aile-d", "queue", "anneau", "tete", "patte". */
+  role?: string;
+}
+
+const P = (kind: Kind, s: [number, number, number], p: [number, number, number], c: string, extra: Partial<Piece> = {}): Piece => ({ kind, s, p, c, ...extra });
+const NOIR = "#1b1420";
+const BLANC = "#ffffff";
+const yeux = (x: number, y: number, z: number, d = 0.2, pupille = 0.5): Piece[] => [
+  P("sphere", [d, d, d * 0.7], [-x, y, z], BLANC),
+  P("sphere", [d, d, d * 0.7], [x, y, z], BLANC),
+  P("sphere", [d * pupille, d * pupille, d * 0.3], [-x, y + d * 0.05, z + d * 0.33], NOIR),
+  P("sphere", [d * pupille, d * pupille, d * 0.3], [x, y + d * 0.05, z + d * 0.33], NOIR),
+];
+
+export const PIECES: Record<string, Piece[]> = {
+  bondouille: [
+    P("sphere", [0.62, 0.5, 0.6], [0, 0.36, 0], "#6cc84a"),
+    P("sphere", [0.44, 0.34, 0.2], [0, 0.31, 0.21], "#c8f08a"),
+    ...yeux(0.14, 0.62, 0.1, 0.2),
+    P("box", [0.3, 0.025, 0.05], [0, 0.42, 0.29], "#2d5a1e"),
+    P("sphere", [0.26, 0.1, 0.44], [-0.2, 0.05, 0.08], "#4e9a33", { role: "patte" }),
+    P("sphere", [0.26, 0.1, 0.44], [0.2, 0.05, 0.08], "#4e9a33", { role: "patte" }),
+  ],
+  pelotin: [
+    P("sphere", [0.62, 0.58, 0.62], [0, 0.32, 0], "#ff9ccf"),
+    P("sphere", [0.26, 0.26, 0.26], [0.24, 0.48, -0.05], "#ffb3db"),
+    P("sphere", [0.26, 0.26, 0.26], [-0.24, 0.48, -0.05], "#ffb3db"),
+    P("sphere", [0.28, 0.28, 0.28], [0, 0.6, -0.1], "#ffb3db"),
+    P("sphere", [0.24, 0.24, 0.24], [0.26, 0.22, 0.1], "#ff8cc6"),
+    P("sphere", [0.24, 0.24, 0.24], [-0.26, 0.22, 0.1], "#ff8cc6"),
+    P("sphere", [0.26, 0.26, 0.26], [0, 0.3, -0.27], "#ffb3db"),
+    P("sphere", [0.07, 0.1, 0.05], [-0.1, 0.4, 0.29], NOIR),
+    P("sphere", [0.07, 0.1, 0.05], [0.1, 0.4, 0.29], NOIR),
+    P("sphere", [0.1, 0.06, 0.03], [-0.17, 0.33, 0.27], "#ff5fa8"),
+    P("sphere", [0.1, 0.06, 0.03], [0.17, 0.33, 0.27], "#ff5fa8"),
+  ],
+  flaquette: [
+    P("sphere", [0.56, 0.44, 0.56], [0, 0.22, 0], "#4fb6ff", { a: 0.78, g: 0.15 }),
+    P("cone", [0.42, 0.36, 0], [0, 0.55, -0.02], "#4fb6ff", { a: 0.78, g: 0.15 }),
+    P("sphere", [0.18, 0.12, 0.1], [0.1, 0.36, 0.16], "#d9f2ff", { a: 0.6 }),
+    ...yeux(0.1, 0.3, 0.2, 0.14, 0.55),
+  ],
+  galetou: [
+    P("sphere", [0.76, 0.58, 0.86], [0, 0.32, 0], "#9a9488"),
+    P("torus", [0.7, 0.05, 0], [0, 0.32, 0.18], "#6f6a60", { r: [Math.PI / 2, 0, 0] }),
+    P("torus", [0.76, 0.05, 0], [0, 0.32, 0], "#6f6a60", { r: [Math.PI / 2, 0, 0] }),
+    P("torus", [0.7, 0.05, 0], [0, 0.32, -0.18], "#6f6a60", { r: [Math.PI / 2, 0, 0] }),
+    P("sphere", [0.3, 0.24, 0.3], [0, 0.22, 0.46], "#d8c8a6", { role: "tete" }),
+    P("sphere", [0.06, 0.06, 0.04], [-0.07, 0.28, 0.6], NOIR, { role: "tete" }),
+    P("sphere", [0.06, 0.06, 0.04], [0.07, 0.28, 0.6], NOIR, { role: "tete" }),
+    P("sphere", [0.07, 0.05, 0.05], [0, 0.21, 0.62], "#7b4a3a", { role: "tete" }),
+    P("cylinder", [0.1, 0.16, 0], [-0.24, 0.08, 0.22], "#d8c8a6", { role: "patte" }),
+    P("cylinder", [0.1, 0.16, 0], [0.24, 0.08, 0.22], "#d8c8a6", { role: "patte" }),
+    P("cylinder", [0.1, 0.16, 0], [-0.24, 0.08, -0.22], "#d8c8a6", { role: "patte" }),
+    P("cylinder", [0.1, 0.16, 0], [0.24, 0.08, -0.22], "#d8c8a6", { role: "patte" }),
+  ],
+  clignotte: [
+    P("sphere", [0.34, 0.3, 0.56], [0, 0.36, 0], "#ff8a3d"),
+    P("sphere", [0.36, 0.34, 0.34], [0, 0.6, 0.3], "#ff8a3d"),
+    P("sphere", [0.18, 0.13, 0.18], [0, 0.55, 0.46], "#fff3e6"),
+    P("sphere", [0.06, 0.05, 0.05], [0, 0.58, 0.55], NOIR),
+    P("sphere", [0.07, 0.09, 0.04], [-0.09, 0.66, 0.46], NOIR),
+    P("sphere", [0.07, 0.09, 0.04], [0.09, 0.66, 0.46], NOIR),
+    P("cone", [0.24, 0.5, 0], [-0.14, 0.95, 0.27], "#ff8a3d", { r: [0, 0, 0.35] }),
+    P("cone", [0.24, 0.5, 0], [0.14, 0.95, 0.27], "#ff8a3d", { r: [0, 0, -0.35] }),
+    P("cone", [0.13, 0.3, 0], [-0.13, 0.92, 0.3], "#ffe0c4", { r: [0, 0, 0.35] }),
+    P("cone", [0.13, 0.3, 0], [0.13, 0.92, 0.3], "#ffe0c4", { r: [0, 0, -0.35] }),
+    P("sphere", [0.24, 0.24, 0.54], [0, 0.52, -0.42], "#ff8a3d", { r: [-0.7, 0, 0], role: "queue" }),
+    P("sphere", [0.18, 0.18, 0.2], [0, 0.7, -0.6], "#fff3e6", { role: "queue" }),
+    P("cylinder", [0.08, 0.22, 0], [-0.1, 0.11, 0.16], "#5a2f1a", { role: "patte" }),
+    P("cylinder", [0.08, 0.22, 0], [0.1, 0.11, 0.16], "#5a2f1a", { role: "patte" }),
+    P("cylinder", [0.08, 0.22, 0], [-0.1, 0.11, -0.16], "#5a2f1a", { role: "patte" }),
+    P("cylinder", [0.08, 0.22, 0], [0.1, 0.11, -0.16], "#5a2f1a", { role: "patte" }),
+  ],
+  lucioline: [
+    P("sphere", [0.18, 0.18, 0.32], [0, 0, 0.02], "#4a2f6b"),
+    P("sphere", [0.24, 0.22, 0.32], [0, -0.02, -0.22], "#ffe36b", { g: 1 }),
+    P("sphere", [0.17, 0.17, 0.17], [0, 0.03, 0.22], "#5c3c84"),
+    P("sphere", [0.06, 0.06, 0.05], [-0.05, 0.06, 0.29], BLANC, { g: 0.6 }),
+    P("sphere", [0.06, 0.06, 0.05], [0.05, 0.06, 0.29], BLANC, { g: 0.6 }),
+    P("cylinder", [0.015, 0.2, 0], [-0.05, 0.18, 0.28], "#4a2f6b", { r: [0.5, 0, 0.3] }),
+    P("cylinder", [0.015, 0.2, 0], [0.05, 0.18, 0.28], "#4a2f6b", { r: [0.5, 0, -0.3] }),
+    P("sphere", [0.46, 0.02, 0.3], [-0.24, 0.06, 0.06], "#d9c6ff", { a: 0.65, g: 0.3, role: "aile-g" }),
+    P("sphere", [0.46, 0.02, 0.3], [0.24, 0.06, 0.06], "#d9c6ff", { a: 0.65, g: 0.3, role: "aile-d" }),
+    P("sphere", [0.34, 0.02, 0.22], [-0.18, 0.04, -0.14], "#c3a8ff", { a: 0.65, g: 0.3, role: "aile-g" }),
+    P("sphere", [0.34, 0.02, 0.22], [0.18, 0.04, -0.14], "#c3a8ff", { a: 0.65, g: 0.3, role: "aile-d" }),
+  ],
+  zephyrin: [
+    P("sphere", [0.52, 0.46, 0.5], [0, 0, 0], "#f4fbff", { g: 0.15 }),
+    P("sphere", [0.36, 0.32, 0.36], [-0.28, -0.06, -0.02], "#eaf5ff", { g: 0.15 }),
+    P("sphere", [0.36, 0.32, 0.36], [0.28, -0.06, -0.02], "#eaf5ff", { g: 0.15 }),
+    P("sphere", [0.32, 0.3, 0.32], [0.08, 0.2, -0.1], "#ffffff", { g: 0.15 }),
+    P("sphere", [0.07, 0.09, 0.05], [-0.09, 0.04, 0.24], NOIR),
+    P("sphere", [0.07, 0.09, 0.05], [0.09, 0.04, 0.24], NOIR),
+    P("torus", [0.95, 0.035, 0], [0, -0.02, 0], "#9fd4ff", { a: 0.6, g: 0.4, r: [0.25, 0, 0], role: "anneau" }),
+    P("torus", [0.7, 0.03, 0], [0, 0.05, 0], "#c7e7ff", { a: 0.5, g: 0.4, r: [-0.3, 0, 0.2], role: "anneau" }),
+  ],
+  ronflaon: [
+    P("sphere", [2.2, 1.7, 2.0], [0, 0.86, 0], "#9b7fd9"),
+    P("sphere", [1.5, 1.2, 0.6], [0, 0.74, 0.74], "#e5dbff"),
+    P("box", [0.34, 0.05, 0.05], [-0.38, 1.28, 0.9], "#3a2660", { r: [0, 0, 0.15] }),
+    P("box", [0.34, 0.05, 0.05], [0.38, 1.28, 0.9], "#3a2660", { r: [0, 0, -0.15] }),
+    P("sphere", [0.22, 0.14, 0.1], [0, 1.02, 0.98], "#5a3a8c"),
+    P("cone", [0.4, 0.4, 0.12], [-0.6, 1.68, 0.1], "#8b6fc9", { r: [0, 0, 0.35] }),
+    P("cone", [0.4, 0.4, 0.12], [0.6, 1.68, 0.1], "#8b6fc9", { r: [0, 0, -0.35] }),
+    P("sphere", [0.6, 0.3, 0.8], [-0.62, 0.12, 0.5], "#8b6fc9"),
+    P("sphere", [0.6, 0.3, 0.8], [0.62, 0.12, 0.5], "#8b6fc9"),
+  ],
+};
+
+function maillage(scene: Scene, nom: string, p: Piece): Mesh {
+  switch (p.kind) {
+    case "sphere":
+      return MeshBuilder.CreateSphere(nom, { diameterX: p.s[0], diameterY: p.s[1], diameterZ: p.s[2], segments: 12 }, scene);
+    case "cylinder":
+      return MeshBuilder.CreateCylinder(nom, { diameter: p.s[0], height: p.s[1], tessellation: 14 }, scene);
+    case "cone":
+      return MeshBuilder.CreateCylinder(nom, { diameterBottom: p.s[0], diameterTop: p.s[2], height: p.s[1], tessellation: 14 }, scene);
+    case "torus":
+      return MeshBuilder.CreateTorus(nom, { diameter: p.s[0], thickness: p.s[1], tessellation: 28 }, scene);
+    default:
+      return MeshBuilder.CreateBox(nom, { width: p.s[0], height: p.s[1], depth: p.s[2] }, scene);
+  }
+}
+
+export interface Modele {
+  /** Posé à la position de la bestiole. */
+  racine: TransformNode;
+  /** Le corps, qu'on fait sauter, pencher et respirer. */
+  corps: TransformNode;
+  pieces: Array<{ m: InstancedMesh; role: string; base: Vector3; rot: Vector3; echelle: Vector3 }>;
+  cle: string;
+  /** Pour désynchroniser les bestioles entre elles. */
+  phase: number;
+}
+
+/** Un atelier : les maillages sources de chaque espèce (une fois), puis autant d'instances qu'il en faut. */
+export function atelier(scene: Scene) {
+  const materiaux = new Map<string, StandardMaterial>();
+  const materiau = (p: Piece) => {
+    const k = `${p.c}|${p.g ?? 0}|${p.a ?? 1}`;
+    let m = materiaux.get(k);
+    if (!m) {
+      m = new StandardMaterial(`bestiole-${k}`, scene);
+      m.diffuseColor = Color3.FromHexString(p.c);
+      m.specularColor.set(0.12, 0.12, 0.12);
+      if (p.g) m.emissiveColor = m.diffuseColor.scale(p.g);
+      if ((p.a ?? 1) < 1) {
+        m.alpha = p.a!;
+        m.backFaceCulling = true;
+      }
+      materiaux.set(k, m);
+    }
+    return m;
+  };
+  const sources = new Map<string, Mesh[]>();
+  const sourcesDe = (cle: string) => {
+    let s = sources.get(cle);
+    if (!s) {
+      s = (PIECES[cle] ?? []).map((p, i) => {
+        const m = maillage(scene, `bestiole-${cle}-${i}`, p);
+        m.material = materiau(p);
+        // Les sources restent loin sous la planète : seules leurs instances se voient.
+        m.position.set(0, -20000, 0);
+        m.isPickable = false;
+        return m;
+      });
+      sources.set(cle, s);
+    }
+    return s;
+  };
+  let n = 0;
+  return {
+    creer(cle: string): Modele {
+      const racine = new TransformNode(`bestiole-${n}`, scene);
+      racine.rotationQuaternion = new Quaternion();
+      const corps = new TransformNode(`bestiole-corps-${n}`, scene);
+      corps.parent = racine;
+      const pieces = sourcesDe(cle).map((src, i) => {
+        const p = PIECES[cle]![i]!;
+        const m = src.createInstance(`bestiole-${n}-${i}`);
+        m.parent = corps;
+        m.isPickable = false;
+        m.position.set(p.p[0], p.p[1], p.p[2]);
+        if (p.r) m.rotation.set(p.r[0], p.r[1], p.r[2]);
+        return { m, role: p.role ?? "", base: m.position.clone(), rot: m.rotation.clone(), echelle: new Vector3(1, 1, 1) };
+      });
+      n++;
+      return { racine, corps, pieces, cle, phase: Math.random() * 10 };
+    },
+    detruire(m: Modele) {
+      for (const p of m.pieces) p.m.dispose();
+      m.corps.dispose();
+      m.racine.dispose();
+    },
+  };
+}
+
+/**
+ * Fait vivre une bestiole : `t` en secondes, `etat` (especes.ts), `vitesse` (m/s, estimée par le
+ * client à partir des poses), `taille` : l'échelle de tout le modèle.
+ */
+export function anime(m: Modele, t: number, etat: number, vitesse: number, taille = 1) {
+  const k = t + m.phase;
+  const bouge = Math.min(1, vitesse / 2);
+  const c = m.corps;
+  c.position.set(0, 0, 0);
+  c.rotation.set(0, 0, 0);
+  c.scaling.set(taille, taille, taille);
+  const dort = etat === DORT;
+  const essouffle = etat === ESSOUFFLEE;
+  for (const p of m.pieces) {
+    p.m.position.copyFrom(p.base);
+    p.m.rotation.copyFrom(p.rot);
+    p.m.scaling.set(1, 1, 1);
+  }
+  switch (m.cle) {
+    case "bondouille": {
+      const saut = dort ? 0 : Math.abs(Math.sin(k * (bouge > 0.1 ? 7 : 2.5))) * (bouge > 0.1 ? 0.35 : 0.08);
+      c.position.y = saut * taille;
+      const ecrase = dort ? 1 : 1 - 0.15 * Math.max(0, 0.06 - saut) * 10;
+      c.scaling.set(taille / Math.sqrt(ecrase), taille * ecrase, taille / Math.sqrt(ecrase));
+      break;
+    }
+    case "pelotin": {
+      const w = dort ? 0 : Math.sin(k * (bouge > 0.1 ? 9 : 2.5)) * (bouge > 0.1 ? 0.2 : 0.06);
+      c.rotation.z = w;
+      c.position.y = Math.abs(w) * 0.2 * taille;
+      break;
+    }
+    case "flaquette": {
+      const j = Math.sin(k * (bouge > 0.1 ? 12 : 3)) * (dort ? 0.02 : 0.08);
+      c.scaling.set(taille * (1 + j), taille * (1 - j), taille * (1 + j));
+      break;
+    }
+    case "galetou": {
+      const roule = etat === FUIT;
+      for (const p of m.pieces) if (p.role === "tete" || p.role === "patte") p.m.scaling.setAll(roule ? 0.001 : 1);
+      if (roule) {
+        c.scaling.set(taille * 0.92, taille * 1.15, taille * 0.86);
+        c.rotation.y = Math.sin(k * 14) * 0.08;
+      } else {
+        c.position.y = Math.abs(Math.sin(k * 6)) * 0.03 * bouge * taille;
+        for (const p of m.pieces) if (p.role === "patte") p.m.rotation.x = Math.sin(k * 10 + p.base.x * 9 + p.base.z * 7) * 0.5 * bouge;
+      }
+      break;
+    }
+    case "clignotte": {
+      c.position.y = Math.abs(Math.sin(k * 8)) * 0.08 * bouge * taille;
+      for (const p of m.pieces) {
+        if (p.role === "queue") p.m.position.x = p.base.x + Math.sin(k * (essouffle ? 3 : 6)) * 0.08;
+        if (p.role === "patte") p.m.rotation.x = Math.sin(k * 14 + (p.base.x > 0 ? 0 : Math.PI) + (p.base.z > 0 ? 0 : Math.PI)) * 0.6 * bouge;
+      }
+      break;
+    }
+    case "lucioline": {
+      const battement = dort ? 0.15 : Math.sin(k * 22) * 0.7;
+      c.position.y = Math.sin(k * 2.2) * 0.15 * taille;
+      for (const p of m.pieces) {
+        if (p.role === "aile-g") p.m.rotation.z = battement;
+        if (p.role === "aile-d") p.m.rotation.z = -battement;
+      }
+      break;
+    }
+    case "zephyrin": {
+      c.position.y = Math.sin(k * 1.6) * 0.18 * taille;
+      for (const p of m.pieces) if (p.role === "anneau") p.m.rotation.y = k * (dort ? 0.5 : 3 + bouge * 6) * (p.base.y > 0 ? -1 : 1);
+      break;
+    }
+    case "ronflaon": {
+      const souffle = Math.sin(k * 1.3);
+      c.scaling.set(taille * (1 + souffle * 0.03), taille * (1 + souffle * 0.06), taille * (1 + souffle * 0.03));
+      break;
+    }
+  }
+  // Essoufflée : elle halète (un petit tremblement rapide).
+  if (essouffle && m.cle !== "ronflaon") c.position.y += Math.abs(Math.sin(k * 18)) * 0.03 * taille;
+}

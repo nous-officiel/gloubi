@@ -321,6 +321,40 @@ export const SUJETS: Sujet[] = [
       },
     ],
   },
+  {
+    cle: "bestioles",
+    titre: "Les bestioles à capturer",
+    emoji: "🫧",
+    requiert: "bestiole",
+    motsCles: "bestiole bestioles creature creatures capturer capture bulle bestiaire compagnon pouvoir animal animaux collection bondouille pelotin flaquette galetou clignotte lucioline zephyrin ronflaon",
+    touches: [
+      ["C", "lancer une bulle sur la bestiole la plus proche"],
+      ["B", "ouvrir ton bestiaire (et choisir qui t'accompagne)"],
+      ["F", "utiliser le pouvoir de ta bestiole"],
+    ],
+    questions: [
+      {
+        q: "Comment on capture une bestiole ?",
+        r: "Sur l'Île Sauvage, approche-toi et appuie sur C. Une bestiole qui te voit venir détale, et en fuite elle s'échappe souvent de la bulle. Mais elle s'essouffle vite : quand elle halète (😮‍💨), ou si elle dort (💤), c'est gagné à coup sûr. À plusieurs, on la rabat plus facilement.",
+      },
+      {
+        q: "Où vivent les bestioles ?",
+        r: "Bondouille dans les prairies, Pelotin sous les arbres, Flaquette sur les plages, Galetou dans la montagne au nord-est, Clignotte autour des villages et des cabanes, Zéphyrin tout en haut des sommets. La Lucioline ne sort que la nuit. Et le Ronflaon… on l'entend ronfler de loin.",
+      },
+      {
+        q: "Comment attraper le Ronflaon ?",
+        r: "Il dort tout le temps et ne fuit jamais, mais il est bien trop lourd pour une seule personne : seul, une bulle sur dix le prend. Venez à deux, à moins de 6 m de lui, et il est à vous.",
+      },
+      {
+        q: "À quoi servent les bestioles ?",
+        r: "Chacune a un pouvoir. Ouvre ton bestiaire (B) et prends-en une avec toi : elle flotte dans sa bulle près de ta tête, et F déclenche son pouvoir. Bond, soin, vague, carapace, téléportation, rafale, éclat qui révèle les bestioles, et la Berceuse du Ronflaon qui endort toutes les bestioles autour.",
+      },
+      {
+        q: "Les bestioles survivent au prestige ?",
+        r: "Non : à la relance, tout repart de zéro, les bestiaires aussi. Les bestioles, elles, restent sur l'île.",
+      },
+    ],
+  },
 ];
 
 // ------------------------------------------------------------------ la recherche
