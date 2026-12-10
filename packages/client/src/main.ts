@@ -159,13 +159,13 @@ async function start() {
   const componentView = (plugin: string, name: string): ComponentView<never> => ({
     get: (id) => state[name]?.get(id) as never,
     entries: () => (state[name]?.entries() ?? new Map().entries()) as IterableIterator<[string, never]>,
+    // Le premier état arrive souvent APRÈS le chargement des plugins (surtout quand leur code est
+    // en cache) : la collection n'existe pas encore. Callbacks attend alors qu'elle apparaisse.
     onAdd: (fn) => {
-      if (!state[name]) return () => {};
       const g = host.guard(plugin, `component("${name}").onAdd`, fn as AnyFn);
       return (callbacks.onAdd as AnyFn).call(callbacks, name as never, g as never, true as never) as () => void;
     },
     onRemove: (fn) => {
-      if (!state[name]) return () => {};
       const g = host.guard(plugin, `component("${name}").onRemove`, fn as AnyFn);
       return (callbacks.onRemove as AnyFn).call(callbacks, name as never, g as never) as () => void;
     },
