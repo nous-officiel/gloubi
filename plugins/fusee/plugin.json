@@ -1,0 +1,6 @@
+{
+  "name": "fusee",
+  "description": "Le Centre spatial gloubique : une île avec un pas de tir et un centre de contrôle. On conçoit sa fusée (étages, moteurs, ergols, charge utile, plan de vol), on la lance, et un vrai simulateur la fait voler (Terre, atmosphère, traînée, Isp, guidage, Max-Q, séparations, pannes). Achat du lanceur et contrat du satellite passent en compta.",
+  "dependsOn": [],
+  "priority": 0
+}
