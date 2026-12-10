@@ -11,6 +11,7 @@ import { Quaternion } from "@babylonjs/core";
 import type { ServerContext } from "@gloubi/server/context";
 import type {} from "../combat/types.js";
 import type {} from "../physics/types.js";
+import type {} from "../progression/types.js";
 import type {} from "../render/types.js";
 import type {} from "./types.js";
 import { arbres, grille, LIEUX, type Lieu, MER, N, rochers, solMonde, TAILLE, hasard } from "./terrain.js";
@@ -506,9 +507,14 @@ export default function setup(ctx: ServerContext) {
         if (r >= 3) {
           dansLeRayon.delete(id);
           Object.assign(t, { x: (Math.random() - 0.5) * 6, y: 3, z: (Math.random() - 0.5) * 6 });
+          ctx.emit("progression:avance", { id: "ile-sauvage:phare", valeur: 1, par: ctx.component("player")?.get(id)?.name });
         }
       } else dansLeRayon.delete(id);
     }
+  });
+  // Un objectif de la carte (plugin progression) : trouver le phare et remonter par son Rayon.
+  ctx.on("progression:declarer", (d) => {
+    d.objectifs.push({ id: "ile-sauvage:phare", titre: "Remonter par le Rayon du phare", detail: "Sauter de la Place, traverser l'Île Sauvage jusqu'au phare et rester 3 s dans son Rayon." });
   });
   ctx.on("player:leave", ({ id }) => {
     sousLEau.delete(id);

@@ -48,6 +48,7 @@ vers tous les clients). Un joueur est une entité dont l'id est son id de sessio
 | `pupitre` | plugin `boss` | `espece`, `nom`, `chef`, `jauge`, `joueurs`, `mult`, `message`, `rayon`, `record` : le pupitre d'un hall de boss |
 | `sortie` | plugin `boss` | `salle`, `rayon` : une sortie de secours |
 | `etiquette` | plugin `boss` | `texte`, `taille`, `couleur` : un texte qui flotte, tourné vers la caméra (enseigne, panneau) |
+| `progression` | plugin `progression` | `prestige`, `difficulte` (×1, +0,5 par prestige), `faits`, `total` : une seule entité, le résumé des objectifs de la carte |
 | `motion` | plugin `physics` | vitesses (`vx vy vz`, `wx wy wz`) et vol (`fly fvx fvz`) des corps des joueurs : ce qu'il faut au client pour les prédire |
 
 Une entité avec `transform` + `shape` est affichée. Avec `transform` + `body`, elle est simulée.
@@ -132,6 +133,11 @@ des autres plugins (« ce joueur va prendre 10 dégâts, quelqu'un veut changer 
 | `boss:espece` | `{ id, espece }` | à émettre au setup pour déclarer un boss (voir `plugins/boss/README.md`) |
 | `boss:vaincu` | `{ espece, mult, joueurs }` | un boss vient d'être vaincu |
 | `parachute:change` | `{ id, ouvert }` | une voile s'ouvre ou se replie |
+| `progression:declarer` | `{ prestige, difficulte, objectifs }` | au démarrage et à chaque relance : ajoute tes objectifs dans `objectifs` (voir `plugins/progression/types.ts`) |
+| `progression:avance` | `{ id, ajoute?, valeur?, par? }` | à émettre : un progrès sur un de tes objectifs |
+| `progression:fait` | `{ id, titre, par }` | un objectif vient d'être terminé |
+| `progression:difficulte` | `{ facteur, prestige }` | à émettre : remplit la difficulté du moment (1 sans prestige) |
+| `progression:relance` | `{ prestige, par }` | le bouton de l'Île Céleste a relancé la partie : efface ton état de partie |
 
 Déclare les tiens dans `types.ts`, préfixés par ton nom de plugin :
 

@@ -9,6 +9,7 @@
  */
 import type { GameEvents, ServerContext } from "@gloubi/server/context";
 import { DUREE_SCAN, GESTES, GROSSE_AMENDE, type Geste } from "./gestes.js";
+import type {} from "../progression/types.js";
 import "./types.js";
 
 export const ENTREE = { x: -19, z: 7 };
@@ -203,12 +204,28 @@ export default function setup(ctx: ServerContext) {
     }
     ctx.store.set("stats", stats);
     ctx.emit("controleur-fiscal:verdict", { total, infractions: lignes.map((l) => l.code) });
+    if (total === 0) ctx.emit("progression:avance", { id: "controleur-fiscal:propre", valeur: 1 });
     ctx.broadcast("verdict", verdict);
     geste(v, total >= GROSSE_AMENDE ? "triomphe" : total > 0 ? "joie" : "bredouille");
     const n = lignes.filter((l) => l.amende > 0).length;
     dire(v, total > 0 ? `${n} infraction${n > 1 ? "s" : ""}. ${euros(total)} d'amende. Bonne journée !` : lignes.length > 0 ? "Quelques remarques, mais pas d'amende. Pour cette fois." : PROPRE);
     return verdict;
   }
+
+  // Un objectif de la carte (plugin progression) : des comptes assez propres pour un contrôle sans amende.
+  ctx.on("progression:declarer", (d) => {
+    d.objectifs.push({
+      id: "controleur-fiscal:propre",
+      titre: "Passer un contrôle fiscal sans amende",
+      detail: "Le contrôleur passe de temps en temps au service compta : TVA liquidée, rien en compte d'attente, exercice clôturé…",
+    });
+  });
+
+  // Relance de prestige (plugin progression) : les compteurs repartent de zéro.
+  ctx.on("progression:relance", () => {
+    Object.assign(stats, { visites: 0, amendes: 0 });
+    ctx.store.set("stats", stats);
+  });
 
   ctx.on("controleur-fiscal:convoquer", () => {
     if (!visite) arriver();

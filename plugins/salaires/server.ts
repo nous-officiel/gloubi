@@ -86,6 +86,17 @@ export default function setup(ctx: ServerContext) {
   let erreurSignalee = false;
 
   const nomDe = (id: string) => ctx.component("player")?.get(id)?.name ?? "anonyme";
+
+  // Relance de prestige (plugin progression) : la compta repart de zéro, la paie aussi.
+  ctx.on("progression:relance", () => {
+    for (const k of Object.keys(fiches)) delete fiches[k];
+    numero = 0;
+    volontaires.clear();
+    presence.clear();
+    for (const [, s] of salaries.entries()) Object.assign(s, { brutCumule: 0, du: 0, enCours: 0 });
+    ctx.store.set("fiches", fiches);
+    ctx.store.set("numero", numero);
+  });
   const joueurs = () => ctx.world.query("player");
 
   const enregistrer = (d: GameEvents["compta:enregistrer"]) => {

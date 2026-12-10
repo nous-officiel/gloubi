@@ -22,6 +22,7 @@ import type {} from "../combat/types.js";
 import { grille, solMonde } from "../ile-sauvage/terrain.js";
 import type {} from "../peeps/types.js";
 import type {} from "../physics/types.js";
+import type {} from "../progression/types.js";
 import type {} from "../render/types.js";
 import { affiche, BALCON, butin, DEMI, HALL, multiplicateur, SCENE } from "./regles.js";
 import type { Espece, Representation } from "./types.js";
@@ -344,11 +345,15 @@ export default function setup(ctx: ServerContext) {
     const salle = hall.base + index;
     construireSalle(hall, index);
     const centre = hall.origines[index]!;
+    // Le prestige (plugin progression) rend le boss plus coriace : ses pv, pas son multiplicateur.
+    const difficulte = { facteur: 1, prestige: 0 };
+    ctx.emit("progression:difficulte", difficulte);
     const mult = multiplicateur(joueurs.length);
     const e = hall.e;
+    const pv = Math.round(e.pv * mult * Math.max(1, difficulte.facteur));
     const boss = ctx.world.create();
     T().add(boss, { x: centre.x, y: centre.y + SCENE.y + e.corps.hauteur / 2, z: centre.z + SCENE.z - 3 });
-    ctx.component("vie")?.add(boss, { pv: Math.round(e.pv * mult), max: Math.round(e.pv * mult), nom: e.nom });
+    ctx.component("vie")?.add(boss, { pv, max: pv, nom: e.nom });
     bossC.add(boss, { espece: hall.espece, nom: e.nom, mult, phase: "", message: "", teinte: "", haut: e.corps.hauteur, salle });
     ctx.component("body")?.add(boss, { shape: "capsule", sx: e.corps.diametre, sy: e.corps.hauteur, sz: e.corps.diametre, mass: 0, kinematic: true });
     const rep: Rep = {
@@ -435,6 +440,7 @@ export default function setup(ctx: ServerContext) {
     rep.annonce("Bravo !", `${e.nom} est vaincu à ${affiche(rep.mult)} : le butin est sur scène. Retour au hall dans ${RAPPEL} s.`);
     ctx.broadcast("nouvelle", { texte: `${rep.noms.join(", ")} ${rep.noms.length > 1 ? "ont" : "a"} vaincu ${e.nom} à ${affiche(rep.mult)} !` });
     ctx.emit("boss:vaincu", { espece: rep.hall.espece, mult: rep.mult, joueurs: [...rep.vivantsSet] });
+    ctx.emit("progression:avance", { id: `${rep.hall.espece}:vaincre`, valeur: 1, par: rep.noms.join(", ") });
     // Le record de l'espèce (une écriture par victoire : rare).
     const cle = `stats:${rep.hall.espece}`;
     const s = ctx.store.get<Stats>(cle) ?? { victoires: 0, record: 0, par: "" };
@@ -482,6 +488,20 @@ export default function setup(ctx: ServerContext) {
   ctx.on("world:ready", () => {
     pret = true;
     for (const [id, e] of especes) batir(id, e);
+  });
+  // Relance de prestige : victoires et records repartent de zéro.
+  ctx.on("progression:relance", () => {
+    for (const hall of halls.values()) {
+      ctx.store.delete(`stats:${hall.espece}`);
+      const p = pupitres.get(hall.pupitre);
+      if (p) p.record = "";
+    }
+  });
+  // Un objectif par espèce (plugin progression) : la vaincre, toute la carte en profite.
+  ctx.on("progression:declarer", (d) => {
+    for (const [id, e] of especes) {
+      d.objectifs.push({ id: `${id}:vaincre`, titre: `Vaincre ${e.nom}`, detail: `${e.lieu.nom}, sur l'Île Sauvage : maintenir E au pupitre pour lever le rideau.` });
+    }
   });
 
   ctx.onMessage("diriger", z.object({ agite: z.boolean() }), (from, { agite: a }) => {

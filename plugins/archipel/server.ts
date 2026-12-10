@@ -14,6 +14,7 @@
  * La géographie est dans lieux.ts.
  */
 import type { ServerContext } from "@gloubi/server/context";
+import type {} from "../progression/types.js";
 import {
   ARRIVEE,
   BALAYEURS,
@@ -399,7 +400,22 @@ export default function setup(ctx: ServerContext) {
     const payload: Exploit = { name, lieu, fois: rec.fois, premier: rec.premier };
     ctx.broadcast("exploit", payload);
     ctx.emit("archipel:exploit", { id, name, lieu });
+    const objectif = OBJECTIFS.find((o) => o.lieu === lieu);
+    if (objectif) ctx.emit("progression:avance", { id: objectif.id, valeur: 1, par: name });
   }
+  // Les exploits sont aussi des objectifs de la carte (plugin progression).
+  const OBJECTIFS = [
+    { id: "archipel:tour", lieu: "le sommet de la Tour du Vertige", titre: "Atteindre le sommet de la Tour du Vertige", detail: "Au nord de la Place : 46 marches, et des planches qui tombent." },
+    { id: "archipel:celeste", lieu: "l'Île Céleste", titre: "Poser le pied sur l'Île Céleste", detail: "À l'est, de champignon en champignon jusqu'à l'île qui flotte dans le ciel." },
+  ];
+  ctx.on("progression:declarer", (d) => {
+    for (const { id, titre, detail } of OBJECTIFS) d.objectifs.push({ id, titre, detail });
+  });
+  // Relance de prestige : les records d'exploits repartent de zéro.
+  ctx.on("progression:relance", () => {
+    for (const k of Object.keys(exploits)) delete exploits[k];
+    ctx.store.set("exploits", exploits);
+  });
 
   ctx.on("player:leave", ({ id }) => {
     lastY.delete(id);

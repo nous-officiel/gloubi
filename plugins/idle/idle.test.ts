@@ -164,6 +164,15 @@ describe("idle (serveur)", () => {
     expect(data.get("state-v2")).toMatchObject({ owned: { cuillere: expect.any(Number) } });
   });
 
+  it("repart d'une marmite neuve à la relance de prestige (plugin progression)", () => {
+    const { ctx, handlers, data } = fakeCtx();
+    for (let i = 0; i < 20; i++) handlers.click!(`p${i}`, {});
+    handlers.buy!("a", { machine: "cuillere" });
+    const relance = ctx.on.mock.calls.find(([ev]) => ev === "progression:relance")![1];
+    relance({ prestige: 1, par: "Zorg" });
+    expect(data.get("state-v2")).toMatchObject({ gloubis: 0, lifetime: 0, essence: 0, owned: {} });
+  });
+
   it("refuse les messages mal formés", () => {
     const { handlers } = fakeCtx();
     expect(() => handlers.buy!("a", { machine: "cuillere", count: 1e9 })).toThrow();
