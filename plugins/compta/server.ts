@@ -22,9 +22,11 @@ import {
   preparerExtourne,
   preparerJournal,
   preparerLettrage,
+  preparerReouverture,
 } from "./livre.js";
 import { DUREE_MAX, preparerCession, preparerDotations, preparerImmobilisation, preparerSuppressionImmo } from "./immobilisations.js";
 import { auditer } from "./rapports.js";
+import { etapes } from "./regularisation.js";
 import type {} from "../progression/types.js";
 import "./types.js";
 
@@ -104,6 +106,18 @@ export default function setup(ctx: ServerContext) {
     tresorerie();
   });
 
+  // Réparation : un exercice clôturé avant sa fin bloque toutes les saisies du jour. On le rouvre au démarrage.
+  for (const ex of [...livre.exercices].reverse()) {
+    if (!ex.cloture || ex.fin < aujourdhui()) continue;
+    try {
+      executer(preparerReouverture(livre, ex.id));
+      ctx.log(`exercice ${ex.id} clôturé avant sa fin : rouvert`);
+    } catch (err) {
+      if (!(err instanceof ErreurCompta)) throw err;
+      ctx.log(`exercice ${ex.id} clôturé trop tôt, impossible de le rouvrir : ${err.message}`);
+    }
+  }
+
   /** Enregistre une commande : `preparer` fabrique l'opération ou lève une ErreurCompta (renvoyée au joueur). */
   /** Des ordinateurs, mais aucun en état de marche (logiciel « saisi » : voir plugins/banquier). */
   const toutSaisi = () => {
@@ -168,7 +182,13 @@ export default function setup(ctx: ServerContext) {
     return [op, op.type === "exercice" ? `Exercice ${op.exercice.id} ouvert.` : ""];
   });
 
-  commande("cloturer", { exercice: Texte(10) }, (from, { exercice }) => [preparerCloture(livre, exercice, nomDe(from), Date.now()), `Exercice ${exercice} clôturé, à-nouveaux reportés.`]);
+  commande("cloturer", { exercice: Texte(10) }, (from, { exercice }) => {
+    // Clôturer avant la fin de l'exercice verrouillerait les dates d'aujourd'hui : plus aucune saisie possible.
+    const ex = livre.exercices.find((e) => e.id === exercice);
+    if (ex && ex.fin >= aujourdhui()) throw new ErreurCompta(`l'exercice ${exercice} n'est pas terminé : il se clôture après le ${ex.fin.split("-").reverse().join("/")}`);
+    return [preparerCloture(livre, exercice, nomDe(from), Date.now()), `Exercice ${exercice} clôturé, à-nouveaux reportés.`];
+  });
+
 
   // Immobilisations et amortissements
   commande(
@@ -203,6 +223,25 @@ export default function setup(ctx: ServerContext) {
 
   // Le livre vu par un contrôleur (voir plugins/controleur-fiscal).
   ctx.on("compta:audit", (d) => void d.constats.push(...auditer(livre, aujourdhui())));
+
+  // Un comptable (voir plugins/comptable) régularise ce que l'audit reproche : TVA, compte
+  // d'attente, amendes, dotations, clôture. Comme une saisie : impossible si les ordinateurs sont saisis.
+  ctx.on("compta:regulariser", (d) => {
+    const faits: string[] = [];
+    try {
+      if (toutSaisi()) throw new ErreurCompta("les ordinateurs ont été saisis par la banque");
+      for (const etape of etapes(d.code, aujourdhui(), d.auteur ?? "comptable", Date.now())) {
+        const r = etape(livre);
+        if (!r) continue;
+        executer(r.op);
+        faits.push(r.texte);
+      }
+      d.resultat = { ok: true, faits };
+    } catch (err) {
+      if (!(err instanceof ErreurCompta)) throw err;
+      d.resultat = { ok: false, faits, erreur: err.message };
+    }
+  });
 
   // Soldes de quelques comptes (voir plugins/salaires). Les à-nouveaux sont exclus : ils
   // reprennent ce qui est déjà compté dans l'exercice précédent.

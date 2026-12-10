@@ -33,6 +33,14 @@ declare module "@gloubi/shared" {
      *   const d = { comptes: ["421DUPONT"], soldes: {} }; ctx.emit("compta:soldes", d);
      */
     "compta:soldes": { comptes: string[]; soldes: Record<string, number> };
+    /**
+     * Serveur : régularise un constat de l'audit (`code` : dotations | cloture | tva | attente | impaye),
+     * en passant les écritures qu'un comptable passerait (liquidation et paiement de la TVA,
+     * apurement du 471, paiement des amendes du 447, dotations, clôture). Après `emit`, `resultat.faits`
+     * décrit ce qui a été fait (vide : rien à faire, ou un code qu'on ne sait pas régulariser).
+     *   const d = { code: "tva", auteur: "Cabinet Dupont" }; ctx.emit("compta:regulariser", d);
+     */
+    "compta:regulariser": { code: string; auteur?: string; resultat?: { ok: boolean; faits: string[]; erreur?: string } };
     "compta:enregistrer": { saisie: Saisie; auteur?: string; comptes?: Record<string, string>; resultat?: { ok: true; id: string } | { ok: false; erreur: string } };
   }
 }

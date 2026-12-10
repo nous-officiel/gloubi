@@ -266,8 +266,14 @@ export interface DeclarationTva {
 }
 
 /** Déclaration de TVA d'après les soldes des comptes de TVA au `au` (inclus). */
+/**
+ * Soldes cumulés à une date, sans les à-nouveaux : ceux-ci reprennent ce que les écritures des
+ * exercices précédents comptent déjà (même convention que `compta:soldes`).
+ */
+export const soldesCumules = (livre: Livre, au: string) => soldesDe(ecrituresDe(livre, { au }).filter((e) => e.journal !== "AN"));
+
 export function declarationTva(livre: Livre, au: string): DeclarationTva {
-  const s = soldesDe(ecrituresDe(livre, { au }));
+  const s = soldesCumules(livre, au);
   const collectee = 0 - somme(s, "4457");
   const deductibleImmobilisations = somme(s, "44562");
   const deductibleAutres = somme(s, "44566");
@@ -448,7 +454,7 @@ export interface Constat {
 }
 
 /** Veille du premier jour du mois de `date`. */
-function finMoisPrecedent(date: string): string {
+export function finMoisPrecedent(date: string): string {
   const t = new Date(`${date.slice(0, 7)}-01T00:00:00Z`);
   t.setUTCDate(0);
   return t.toISOString().slice(0, 10);
@@ -461,7 +467,7 @@ export function auditer(livre: Livre, aujourdhui: string): Constat[] {
   const anomalies = verifier(livre);
   if (anomalies.length > 0) c.push({ code: "integrite", message: `Livre incohérent : ${anomalies[0]}${anomalies.length > 1 ? ` (+${anomalies.length - 1})` : ""}` });
 
-  const s = soldesDe(ecrituresDe(livre, { au: aujourdhui }));
+  const s = soldesCumules(livre, aujourdhui);
   const attente = somme(s, "471");
   if (attente !== 0) c.push({ code: "attente", message: `Compte d'attente 471 non soldé (${formatMontant(Math.abs(attente))} €)`, montant: Math.abs(attente) });
 

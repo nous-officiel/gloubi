@@ -15,10 +15,12 @@ import {
   preparerExerciceSuivant,
   preparerExtourne,
   preparerLettrage,
+  preparerReouverture,
   type Saisie,
   verifier,
 } from "./livre.js";
 import { auditer, balance, bilan, compteDeResultat, declarationTva, fec, grandLivre, saisieFacture, saisieLiquidationTva, saisieReglement, tableauDeBord } from "./rapports.js";
+import { etapes, REGULARISABLES } from "./regularisation.js";
 import setup from "./server.js";
 
 const T = 1_700_000_000_000;
@@ -221,10 +223,11 @@ describe("exercices", () => {
   });
 });
 
-function fakeCtx() {
+function fakeCtx(livreInitial?: Livre) {
   const handlers: Record<string, (from: string, p: unknown) => void> = {};
   const listeners: Record<string, (d: unknown) => void> = {};
   const data = new Map<string, unknown>();
+  if (livreInitial) data.set("livre", livreInitial);
   const ordinateurs = new Map<string, { logiciel: string }>();
   const ctx = {
     name: "compta",
@@ -246,6 +249,7 @@ function fakeCtx() {
   setup(ctx as never);
   return { ctx, handlers, listeners, data, ordinateurs };
 }
+fakeCtx.avec = (livre: Livre) => fakeCtx(livre);
 describe("serveur", () => {
   const saisie = (montant: number) => ({
     journal: "OD",
@@ -369,5 +373,88 @@ describe("ordinateurs saisis", () => {
     ordinateurs.set("pc2", { logiciel: "compta" });
     handlers["compte"]!("p1", { numero: "411DUPONT", libelle: "Client Dupont", demande: 2 });
     expect(ctx.sendTo).toHaveBeenLastCalledWith("p1", "reponse", expect.objectContaining({ ok: true }));
+  });
+});
+
+describe("régularisations (le comptable)", () => {
+  const regulariser = (l: Livre, code: string, jour: string) => {
+    const faits: string[] = [];
+    for (const etape of etapes(code, jour, "Cabinet", T)) {
+      const r = etape(l);
+      if (!r) continue;
+      appliquer(l, r.op);
+      faits.push(r.texte);
+    }
+    return faits;
+  };
+
+  it("après le passage du comptable, l'audit ne reproche plus que le découvert", () => {
+    const l = annee();
+    passer(l, { journal: "OD", date: "2026-04-02", libelle: "?", lignes: [{ compte: "471", debit: 5_000, credit: 0 }, { compte: "512", debit: 0, credit: 5_000 }] });
+    passer(l, { journal: "BQ", date: "2026-04-03", libelle: "Gros chèque", lignes: [{ compte: "627", debit: 3_000_000, credit: 0 }, { compte: "512", debit: 0, credit: 3_000_000 }] });
+    passer(l, { journal: "OD", date: "2026-04-04", libelle: "Amende", lignes: [{ compte: "6712", debit: 10_000, credit: 0 }, { compte: "447", debit: 0, credit: 10_000 }] });
+    const jour = "2027-01-15";
+    const faits = REGULARISABLES.flatMap((code) => regulariser(l, code, jour));
+    expect(faits.join(" | ")).toMatch(/TVA liquidée.*TVA payée.*attente.*Amendes payées.*clôturé/);
+    expect(verifier(l)).toEqual([]);
+    expect(auditer(l, jour).map((c) => c.code)).toEqual(["decouvert"]);
+    // Une seconde fois : plus rien à faire.
+    expect(REGULARISABLES.flatMap((code) => regulariser(l, code, jour))).toEqual([]);
+  });
+
+  it("solde un compte d'attente créditeur en produits divers, et ignore ce qu'il ne sait pas faire", () => {
+    const l = annee();
+    passer(l, { journal: "OD", date: "2026-03-25", libelle: "?", lignes: [{ compte: "512", debit: 700, credit: 0 }, { compte: "471", debit: 0, credit: 700 }] });
+    expect(regulariser(l, "attente", "2026-03-28")).toHaveLength(1);
+    expect(l.ecritures.at(-1)!.lignes).toContainEqual({ compte: "758", debit: 0, credit: 700 });
+    expect(regulariser(l, "decouvert", "2026-03-28")).toEqual([]);
+  });
+
+  it("l'audit ne compte pas deux fois un solde reporté en à-nouveaux", () => {
+    const l = annee();
+    passer(l, { journal: "OD", date: "2026-04-04", libelle: "Amende", lignes: [{ compte: "6712", debit: 10_000, credit: 0 }, { compte: "447", debit: 0, credit: 10_000 }] });
+    appliquer(l, preparerCloture(l, l.exercices[0]!.id, "Zorg", T));
+    expect(auditer(l, "2027-01-15").find((c) => c.code === "impaye")!.montant).toBe(10_000);
+  });
+
+  it("le serveur répond à compta:regulariser", () => {
+    const { listeners } = fakeCtx();
+    const d = { code: "impaye" } as { code: string; resultat?: { ok: boolean; faits: string[] } };
+    listeners["compta:regulariser"]!(d);
+    expect(d.resultat).toEqual({ ok: true, faits: [] });
+  });
+});
+
+describe("clôture trop tôt", () => {
+  const annee = new Date().getUTCFullYear();
+  const livreClos = () => {
+    const l = nouveauLivre(`${annee}-01-10`);
+    passer(l, { journal: "BQ", date: `${annee}-01-10`, libelle: "Capital", lignes: [{ compte: "512", debit: 100_000, credit: 0 }, { compte: "101", debit: 0, credit: 100_000 }] });
+    passer(l, { journal: "BQ", date: `${annee}-01-11`, libelle: "Frais", lignes: [{ compte: "627", debit: 1_000, credit: 0 }, { compte: "512", debit: 0, credit: 1_000 }] });
+    appliquer(l, preparerCloture(l, String(annee), "Zorg", T));
+    return l;
+  };
+
+  it("on peut annuler une clôture : écritures CL et AN retirées, exercice déverrouillé", () => {
+    const l = livreClos();
+    const avant = l.ecritures.length;
+    const op = preparerReouverture(l, String(annee));
+    appliquer(l, op);
+    expect(l.ecritures).toHaveLength(avant - 2);
+    expect(l.ecritures.every((e) => e.journal === "BQ")).toBe(true);
+    expect(l.exercices[0]!.cloture).toBe(false);
+    expect(verifier(l)).toEqual([]);
+    expect(() => preparerReouverture(l, String(annee))).toThrow(ErreurCompta);
+  });
+
+  it("au démarrage, le serveur rouvre un exercice clôturé avant sa fin, et refuse de le reclôturer", () => {
+    const { handlers, data, ctx } = fakeCtx.avec(livreClos());
+    const l = data.get("livre") as Livre;
+    expect(l.exercices[0]!.cloture).toBe(false);
+    handlers["cloturer"]!("p", { exercice: String(annee) });
+    expect(ctx.sendTo).toHaveBeenLastCalledWith("p", "reponse", expect.objectContaining({ ok: false, message: expect.stringContaining("pas terminé") }));
+    // On peut de nouveau saisir à la date du jour.
+    handlers["ecrire"]!("p", { journal: "BQ", date: new Date().toISOString().slice(0, 10), libelle: "Vente", lignes: [{ compte: "512", debit: 500, credit: 0 }, { compte: "706", debit: 0, credit: 500 }] });
+    expect(ctx.sendTo).toHaveBeenLastCalledWith("p", "reponse", expect.objectContaining({ ok: true }));
   });
 });
