@@ -189,7 +189,6 @@ export default function setup(ctx: ServerContext) {
     return [preparerCloture(livre, exercice, nomDe(from), Date.now()), `Exercice ${exercice} clôturé, à-nouveaux reportés.`];
   });
 
-
   // Immobilisations et amortissements
   commande(
     "immo",
