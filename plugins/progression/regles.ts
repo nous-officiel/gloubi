@@ -60,7 +60,14 @@ export function relire(raw: unknown, now: number): Sauvegarde {
 export function propre(o: Objectif): Required<Objectif> | undefined {
   if (!o || typeof o.id !== "string" || !o.id || typeof o.titre !== "string" || !o.titre) return undefined;
   const cible = typeof o.cible === "number" && Number.isFinite(o.cible) && o.cible > 0 ? o.cible : 1;
-  return { id: o.id.slice(0, 80), titre: o.titre.slice(0, 80), detail: (o.detail ?? "").slice(0, 200), cible, unite: (o.unite ?? "").slice(0, 20) };
+  return { id: o.id.slice(0, 80), titre: o.titre.slice(0, 80), detail: (o.detail ?? "").slice(0, 200), cible, unite: (o.unite ?? "").slice(0, 20), dessin: dessinPropre(o.dessin) };
+}
+
+/** Un chemin SVG acceptable pour le ciel (commandes et nombres seulement, pas trop long), sinon "". */
+export function dessinPropre(d: unknown): string {
+  if (typeof d !== "string") return "";
+  const t = d.trim();
+  return t.length <= 1200 && /^M[\sMLHVCSQTAZmlhvcsqtaz0-9.,eE+-]*$/.test(t) ? t : "";
 }
 
 /** Le plugin d'un objectif : ce qui précède le premier « : » de son id. */

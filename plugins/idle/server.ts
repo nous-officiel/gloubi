@@ -57,8 +57,14 @@ export default function setup(ctx: ServerContext) {
       detail: "Sur l'Île du Gloubi (touche I) : touiller, acheter des machines. Gloubis produits en tout.",
       cible: 1_000_000 * 10 ** d.prestige,
       unite: "gloubis",
+      dessin: "M24 46 L76 46 L72 76 Q50 92 28 76 Z M16 46 L84 46 M20 54 L12 50 M80 54 L88 50 M38 36 Q44 28 38 20 Q34 14 40 8 M52 36 Q58 28 52 20 Q48 14 54 8 M66 36 Q72 28 66 20",
     });
-    d.objectifs.push({ id: "idle:vendre", titre: "Vendre un lot de gloubis", detail: "Onglet Marché de Gloubi Idle : la vente passe dans GloubiCompta." });
+    d.objectifs.push({
+      id: "idle:vendre",
+      titre: "Vendre un lot de gloubis",
+      detail: "Onglet Marché de Gloubi Idle : la vente passe dans GloubiCompta.",
+      dessin: "M14 50 L44 18 L84 18 L84 56 L52 88 Z M66 30 A5 5 0 1 1 65.99 30 M34 58 L58 34 M42 66 L66 42",
+    });
   });
   // Relance de prestige (plugin progression) : une marmite neuve, sans essence ni machines.
   ctx.on("progression:relance", () => {

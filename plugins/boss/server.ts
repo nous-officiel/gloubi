@@ -500,7 +500,7 @@ export default function setup(ctx: ServerContext) {
   // Un objectif par espèce (plugin progression) : la vaincre, toute la carte en profite.
   ctx.on("progression:declarer", (d) => {
     for (const [id, e] of especes) {
-      d.objectifs.push({ id: `${id}:vaincre`, titre: `Vaincre ${e.nom}`, detail: `${e.lieu.nom}, sur l'Île Sauvage : maintenir E au pupitre pour lever le rideau.` });
+      d.objectifs.push({ id: `${id}:vaincre`, titre: `Vaincre ${e.nom}`, detail: `${e.lieu.nom}, sur l'Île Sauvage : maintenir E au pupitre pour lever le rideau.`, dessin: e.dessin });
     }
   });
 
