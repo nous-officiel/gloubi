@@ -83,6 +83,13 @@ declare module "@gloubi/shared" {
      */
     "physics:terrain": { id: string; x: number; y: number; z: number; size: number; n: number; heights: Float32Array };
     /**
+     * Un sol immobile fait de triangles quelconques (le relief d'une planète), à émettre des deux
+     * côtés comme `physics:terrain`. `positions` : x, y, z de chaque sommet (monde) ; `indices` :
+     * trois sommets par triangle. Même `id` : remplace le précédent, et il partage la place des
+     * terrains (un `physics:terrain` du même id le remplace aussi).
+     */
+    "physics:maillage": { id: string; positions: Float32Array; indices: Uint32Array };
+    /**
      * Lancer de rayon, rempli par le plugin physics pendant l'appel à emit : après
      * `ctx.emit("physics:raycast", q)`, `q.hit` dit ce qui a été touché en premier (rien :
      * undefined). `hit.id` : l'entité touchée ("" pour un terrain). `ignore` : entités à traverser.

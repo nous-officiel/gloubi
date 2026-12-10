@@ -34,7 +34,7 @@ import {
 } from "@babylonjs/core";
 import HavokPhysics from "@babylonjs/havok";
 import type { ServerContext } from "@gloubi/server/context";
-import { applyGravity, bodyKey, brake, type Flight, fly, gravite, hasRest, hautDe, isKinematic, jointKey, makeJoint, makeShape, makeTerrainShape, pilot, raycast, restOf, SANS_PESANTEUR, SUB_STEPS } from "./sim.js";
+import { applyGravity, bodyKey, brake, type Flight, fly, gravite, hasRest, hautDe, isKinematic, jointKey, makeJoint, makeShape, pilot, poserSol, raycast, restOf, SANS_PESANTEUR, type Sols, SUB_STEPS } from "./sim.js";
 import "./types.js";
 
 const EPSILON = 1e-3;
@@ -166,21 +166,10 @@ export default async function setup(ctx: ServerContext) {
     if (s && s.body.getMotionType() === PhysicsMotionType.DYNAMIC) s.launch = new Vector3(x, y, z);
   });
 
-  // Terrains : des corps immobiles sans entité (rien à synchroniser, chaque côté a ses hauteurs).
-  const terrains = new Map<string, { node: TransformNode; body: PhysicsBody }>();
-  ctx.on("physics:terrain", (t) => {
-    const old = terrains.get(t.id);
-    if (old) {
-      old.body.shape?.dispose();
-      old.body.dispose();
-      old.node.dispose();
-    }
-    const node = new TransformNode(`terrain-${t.id}`, scene);
-    node.position.set(t.x, t.y, t.z);
-    const body = new PhysicsBody(node, PhysicsMotionType.STATIC, false, scene);
-    body.shape = makeTerrainShape(t, scene);
-    terrains.set(t.id, { node, body });
-  });
+  // Sols (terrains, maillages) : des corps immobiles sans entité (rien à synchroniser, chaque côté a les siens).
+  const sols: Sols = new Map();
+  ctx.on("physics:terrain", (terrain) => poserSol(scene, sols, { terrain }));
+  ctx.on("physics:maillage", (maillage) => poserSol(scene, sols, { maillage }));
 
   ctx.on("physics:raycast", (q) => {
     raycast(physics as never, (body) => {

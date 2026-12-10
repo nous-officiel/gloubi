@@ -10,15 +10,19 @@ import {
   PhysicsShapeCapsule,
   PhysicsShapeCylinder,
   PhysicsShapeHeightField,
+  PhysicsShapeMesh,
+  Mesh,
+  VertexData,
   PhysicsShapeSphere,
   type Physics6DoFLimit,
-  type PhysicsBody,
+  PhysicsBody,
   type PhysicsEngine,
   type PhysicsEngineV2,
   type PhysicsShape,
+  PhysicsMotionType,
   Quaternion,
   type Scene,
-  type TransformNode,
+  TransformNode,
   Vector3,
 } from "@babylonjs/core";
 import type { Components, GameEvents } from "@gloubi/shared";
@@ -252,6 +256,50 @@ export function makeTerrainShape(t: Terrain, scene: Scene): PhysicsShape {
   const data = new Float32Array(n * n);
   for (let iz = 0; iz < n; iz++) data.set(heights.subarray(iz * n, iz * n + n), (n - 1 - iz) * n);
   return new PhysicsShapeHeightField(size, size, n, n, data, scene);
+}
+
+/** Un maillage (événement `physics:maillage`). */
+export type Maillage = GameEvents["physics:maillage"];
+
+/**
+ * Forme Havok d'un maillage. Le Mesh qui la porte n'est jamais affiché : à libérer avec la forme.
+ */
+export function makeMeshShape(m: Maillage, scene: Scene): { shape: PhysicsShape; mesh: Mesh } {
+  if (m.positions.length % 3 || m.indices.length % 3) throw new Error(`maillage ${m.id} : il faut des triplets`);
+  const mesh = new Mesh(`maillage-${m.id}`, scene);
+  const data = new VertexData();
+  data.positions = m.positions;
+  data.indices = m.indices;
+  data.applyToMesh(mesh);
+  mesh.setEnabled(false);
+  mesh.isPickable = false;
+  return { shape: new PhysicsShapeMesh(mesh, scene), mesh };
+}
+
+/** Les sols immobiles (terrains et maillages), rangés par id. */
+export type Sols = Map<string, { node: TransformNode; body: PhysicsBody; mesh?: Mesh }>;
+
+/** Pose (ou remplace) un sol : un `physics:terrain` ou un `physics:maillage`. */
+export function poserSol(scene: Scene, sols: Sols, s: { terrain: Terrain } | { maillage: Maillage }): void {
+  const id = "terrain" in s ? s.terrain.id : s.maillage.id;
+  const old = sols.get(id);
+  if (old) {
+    old.body.shape?.dispose();
+    old.body.dispose();
+    old.node.dispose();
+    old.mesh?.dispose();
+    sols.delete(id);
+  }
+  const node = new TransformNode(`sol-${id}`, scene);
+  let mesh: Mesh | undefined;
+  let shape: PhysicsShape;
+  if ("terrain" in s) {
+    node.position.set(s.terrain.x, s.terrain.y, s.terrain.z);
+    shape = makeTerrainShape(s.terrain, scene);
+  } else ({ shape, mesh } = makeMeshShape(s.maillage, scene));
+  const body = new PhysicsBody(node, PhysicsMotionType.STATIC, false, scene);
+  body.shape = shape;
+  sols.set(id, { node, body, mesh });
 }
 
 /**

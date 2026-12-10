@@ -3,7 +3,7 @@ import HavokPhysics from "@babylonjs/havok";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
-import { altitude, haut, type Planete, redresse, versLocal, versMonde } from "./planete.js";
+import { altitude, aplatir, haut, planetiser, type Planete, redresse, surCarte, surPlanete, versLocal, versMonde } from "./planete.js";
 import { type Flight, fly, gravite, horizontal, monde, onGround, pilot, SANS_PESANTEUR, SUB_STEPS } from "./sim.js";
 
 const P: Planete = { x: 0, y: -550, z: 0, rayon: 400 };
@@ -145,5 +145,56 @@ describe("la pesanteur de la planète", () => {
     expect(f.flying).toBe(0);
     expect(Math.hypot(f.flyVel!.x, f.flyVel!.y, f.flyVel!.z)).toBeCloseTo(5, 6);
     expect(f.flyVel!.x).toBeCloseTo(0, 9); // rien le long du haut
+  });
+});
+
+describe("du monde plat à la planète", () => {
+  it("carte ↔ planète : aller-retour, distances au sol gardées, pôle nord inchangé", () => {
+    const pt = { x: 0, y: 0, z: 0 };
+    surPlanete(0, -150, 0, pt, P);
+    expect(pt.x).toBeCloseTo(0, 9);
+    expect(pt.y).toBeCloseTo(-150, 9);
+    for (const [x, y, z] of [[100, -140, 50], [-290, -150, 10], [0, 0, 56], [900, -170, -300]] as const) {
+      surPlanete(x, y, z, pt, P);
+      expect(altitude(pt.x, pt.y, pt.z, P)).toBeCloseTo(y + 150, 6);
+      surCarte(pt.x, pt.y, pt.z, pt, P);
+      expect(pt.x).toBeCloseTo(x, 6);
+      expect(pt.y).toBeCloseTo(y, 6);
+      expect(pt.z).toBeCloseTo(z, 6);
+    }
+    // Le long d'un méridien, la distance au sol est celle de la carte.
+    const a = surPlanete(200, -150, 0, { x: 0, y: 0, z: 0 }, P);
+    const b = surPlanete(201, -150, 0, { x: 0, y: 0, z: 0 }, P);
+    expect(Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)).toBeCloseTo(1, 4);
+  });
+
+  it("un objet posé d'un bloc garde sa forme et se tient droit sur le sol", () => {
+    const ancre = { x: 150, y: -140, z: -80 };
+    const coins = [
+      { x: 148, y: -140, z: -80, qx: 0, qy: 0, qz: 0, qw: 1 },
+      { x: 152, y: -137, z: -77, qx: 0, qy: Math.sin(0.3), qz: 0, qw: Math.cos(0.3) },
+    ];
+    const poses = coins.map((c) => planetiser({ ...c }, ancre, P));
+    const d0 = Math.hypot(coins[0]!.x - coins[1]!.x, coins[0]!.y - coins[1]!.y, coins[0]!.z - coins[1]!.z);
+    const d1 = Math.hypot(poses[0]!.x - poses[1]!.x, poses[0]!.y - poses[1]!.y, poses[0]!.z - poses[1]!.z);
+    expect(d1).toBeCloseTo(d0, 6);
+    // Le haut de l'objet (son Y tourné) est le haut local à l'ancre.
+    const p = poses[0]!;
+    const yy = new Vector3(0, 1, 0).applyRotationQuaternion(new Quaternion(p.qx, p.qy, p.qz, p.qw));
+    const a = surPlanete(ancre.x, ancre.y, ancre.z, { x: 0, y: 0, z: 0 }, P);
+    expect(dot(yy, haut(a.x, a.y, a.z, { x: 0, y: 0, z: 0 }, P))).toBeCloseTo(1, 9);
+    // Et aplatir le remet à sa place sur la carte, rotation comprise (pour un point à l'ancre).
+    const seul = planetiser({ x: 10, y: -150, z: 20, qx: 0, qy: Math.sin(0.4), qz: 0, qw: Math.cos(0.4) }, undefined, P);
+    aplatir(seul, P);
+    expect(seul.x).toBeCloseTo(10, 6);
+    expect(seul.y).toBeCloseTo(-150, 6);
+    expect(seul.z).toBeCloseTo(20, 6);
+    expect(Math.abs(seul.qy!)).toBeCloseTo(Math.sin(0.4), 6);
+  });
+
+  it("sans planète, rien ne bouge", () => {
+    const t = { x: 1, y: 2, z: 3, qx: 0, qy: 0, qz: 0, qw: 1 };
+    expect(planetiser({ ...t }, undefined, undefined)).toEqual(t);
+    expect(aplatir({ ...t }, undefined)).toEqual(t);
   });
 });

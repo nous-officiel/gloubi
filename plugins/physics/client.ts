@@ -24,7 +24,7 @@ import {
 import HavokPhysics from "@babylonjs/havok";
 import havokWasm from "@babylonjs/havok/lib/esm/HavokPhysics.wasm?url";
 import type { ClientContext, GameEvents, Predictor } from "@gloubi/client/context";
-import { applyGravity, bodyKey, brake, type Flight, gravite, hautDe, isKinematic, jointKey, makeJoint, makeShape, makeTerrainShape, pilot, raycast, SANS_PESANTEUR, SUB_STEPS, type Terrain } from "./sim.js";
+import { applyGravity, bodyKey, brake, type Flight, gravite, hautDe, isKinematic, jointKey, makeJoint, makeShape, type Maillage, pilot, poserSol, raycast, SANS_PESANTEUR, type Sols, SUB_STEPS, type Terrain } from "./sim.js";
 import "./types.js";
 
 /** Ce que devient un corps dans la simulation locale. */
@@ -53,14 +53,16 @@ interface Local extends Flight {
 
 /** Ce qui arrive avant que Havok soit chargé : gardé pour plus tard. */
 interface Early {
-  terrains: Map<string, Terrain>;
-  terrain?: (t: Terrain) => void;
+  sols: Map<string, { terrain: Terrain } | { maillage: Maillage }>;
+  sol?: (s: { terrain: Terrain } | { maillage: Maillage }) => void;
   raycast?: (q: GameEvents["physics:raycast"]) => void;
 }
 
 export default function setup(ctx: ClientContext) {
-  const early: Early = { terrains: new Map() };
-  ctx.on("physics:terrain", (t) => (early.terrain ? early.terrain(t) : void early.terrains.set(t.id, t)));
+  const early: Early = { sols: new Map() };
+  const sol = (s: { terrain: Terrain } | { maillage: Maillage }) => (early.sol ? early.sol(s) : void early.sols.set("terrain" in s ? s.terrain.id : s.maillage.id, s));
+  ctx.on("physics:terrain", (terrain) => sol({ terrain }));
+  ctx.on("physics:maillage", (maillage) => sol({ maillage }));
   ctx.on("physics:raycast", (q) => early.raycast?.(q));
   // Chargé en arrière-plan : le jeu s'affiche sans attendre les 2 Mo de Havok.
   HavokPhysics({ locateFile: () => havokWasm })
@@ -87,22 +89,10 @@ function start(ctx: ClientContext, havok: unknown, early: Early) {
 
   const locals = new Map<string, Local>();
 
-  const terrains = new Map<string, { node: TransformNode; body: PhysicsBody }>();
-  early.terrain = (t) => {
-    const old = terrains.get(t.id);
-    if (old) {
-      old.body.shape?.dispose();
-      old.body.dispose();
-      old.node.dispose();
-    }
-    const node = new TransformNode(`terrain-${t.id}`, scene);
-    node.position.set(t.x, t.y, t.z);
-    const body = new PhysicsBody(node, PhysicsMotionType.STATIC, false, scene);
-    body.shape = makeTerrainShape(t, scene);
-    terrains.set(t.id, { node, body });
-  };
-  for (const t of early.terrains.values()) early.terrain(t);
-  early.terrains.clear();
+  const sols: Sols = new Map();
+  early.sol = (s) => poserSol(scene, sols, s);
+  for (const s of early.sols.values()) early.sol(s);
+  early.sols.clear();
   early.raycast = (q) =>
     raycast(physics as never, (body) => {
       for (const [id, l] of locals) if (l.body === body) return id;
