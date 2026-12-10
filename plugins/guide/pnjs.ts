@@ -431,6 +431,44 @@ export const PNJS: Pnj[] = [
     ],
   },
   {
+    cle: "bestioles",
+    nom: "Mireille Fougère",
+    role: "Naturaliste, spécialiste des bestioles",
+    requiert: "bestiole",
+    x: 10,
+    z: -12,
+    regarde: { x: 0, z: 0 },
+    allure: { corps: "#4e7a3a", chapeau: "beret", couleur: "#e0b04a" },
+    salut: "Chut… tu les entends ? L'île est pleine de bestioles : huit espèces, au moins. Aide-moi à toutes les recenser !",
+    touches: [
+      ["C", "lancer une bulle sur la bestiole la plus proche"],
+      ["B", "ouvrir ton bestiaire (et choisir qui t'accompagne)"],
+      ["F", "utiliser le pouvoir de ta bestiole"],
+    ],
+    questions: [
+      {
+        q: "Comment on les attrape ?",
+        r: "Approche-toi et appuie sur C. Une bestiole qui te voit venir détale, et en fuite elle s'échappe souvent de la bulle. Mais elle s'essouffle vite : quand elle halète (😮‍💨), ou si elle dort (💤), c'est gagné à coup sûr. À plusieurs, on la rabat plus facilement.",
+      },
+      {
+        q: "Où vivent-elles ?",
+        r: "Bondouille dans les prairies, Pelotin sous les arbres, Flaquette sur les plages, Galetou dans la montagne au nord-est, Clignotte autour des villages et des cabanes, Zéphyrin tout en haut des sommets. La Lucioline ne sort que la nuit. Et le Ronflaon… on l'entend ronfler de loin.",
+      },
+      {
+        q: "Et le Ronflaon ?",
+        r: "Il dort tout le temps et ne fuit jamais, mais il est bien trop lourd pour une seule personne : seul, une bulle sur dix le prend. Venez à deux, à moins de 6 m de lui, et il est à vous.",
+      },
+      {
+        q: "À quoi servent-elles ?",
+        r: "Chacune a un pouvoir. Ouvre ton bestiaire (B) et prends-en une avec toi : elle flotte dans sa bulle près de ta tête, et F déclenche son pouvoir. Bond, soin, vague, carapace, téléportation, rafale, et la Berceuse du Ronflaon qui endort toutes les bestioles autour.",
+      },
+      {
+        q: "Et si on relance la partie ?",
+        r: "Au prestige, tout repart de zéro, les bestiaires aussi. Les bestioles, elles, ne bougent pas de l'île.",
+      },
+    ],
+  },
+  {
     cle: "opera",
     nom: "Madame Loge",
     role: "Ouvreuse de l'Opéra",

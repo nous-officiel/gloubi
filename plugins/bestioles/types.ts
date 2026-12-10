@@ -1,0 +1,22 @@
+declare module "@gloubi/shared" {
+  interface Components {
+    /**
+     * Une bestiole sauvage de l'Île Sauvage (elle porte aussi `transform`). `espece` : sa clé
+     * dans plugins/bestioles/especes.ts ; `etat` : 0 flâne, 1 fuit, 2 essoufflée, 3 dort.
+     */
+    bestiole: { espece: string; etat: number };
+    /**
+     * Sur chaque joueur : sa collection ("bondouille:3,pelotin:1") et la bestiole qui
+     * l'accompagne (`actif`, "" = aucune), dont il peut utiliser le pouvoir (F) ; `carapace` : protégé
+     * par le pouvoir du Galetou.
+     */
+    dresseur: { collection: string; actif: string; carapace: boolean };
+  }
+  interface GameEvents {
+    /** Serveur : un joueur vient de capturer une bestiole. `nouvelle` : première de cette espèce pour lui. */
+    "bestioles:capture": { id: string; espece: string; nouvelle: boolean };
+    /** Serveur : un joueur vient d'utiliser le pouvoir de sa bestiole. */
+    "bestioles:pouvoir": { id: string; espece: string };
+  }
+}
+export {};

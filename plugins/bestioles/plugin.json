@@ -1,0 +1,6 @@
+{
+  "name": "bestioles",
+  "description": "Huit espèces de petites bestioles vivent sur l'Île Sauvage (prairies, forêts, plages, montagne, villages, la nuit…). Approche-toi et lance une bulle avec C pour les capturer, B ouvre ton bestiaire, et la bestiole qui t'accompagne te prête son pouvoir avec F (bond, soin, vague, carapace, téléportation, rafale…). Objectifs de carte : remplir le bestiaire et capturer des bestioles.",
+  "dependsOn": ["ile-sauvage"],
+  "priority": 25
+}
