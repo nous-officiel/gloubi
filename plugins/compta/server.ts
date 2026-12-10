@@ -22,6 +22,7 @@ import {
   preparerExtourne,
   preparerJournal,
   preparerLettrage,
+  preparerReouverture,
 } from "./livre.js";
 import { DUREE_MAX, preparerCession, preparerDotations, preparerImmobilisation, preparerSuppressionImmo } from "./immobilisations.js";
 import { auditer } from "./rapports.js";
@@ -104,6 +105,18 @@ export default function setup(ctx: ServerContext) {
     tresorerie();
   });
 
+  // Réparation : un exercice clôturé avant sa fin bloque toutes les saisies du jour. On le rouvre au démarrage.
+  for (const ex of [...livre.exercices].reverse()) {
+    if (!ex.cloture || ex.fin < aujourdhui()) continue;
+    try {
+      executer(preparerReouverture(livre, ex.id));
+      ctx.log(`exercice ${ex.id} clôturé avant sa fin : rouvert`);
+    } catch (err) {
+      if (!(err instanceof ErreurCompta)) throw err;
+      ctx.log(`exercice ${ex.id} clôturé trop tôt, impossible de le rouvrir : ${err.message}`);
+    }
+  }
+
   /** Enregistre une commande : `preparer` fabrique l'opération ou lève une ErreurCompta (renvoyée au joueur). */
   /** Des ordinateurs, mais aucun en état de marche (logiciel « saisi » : voir plugins/banquier). */
   const toutSaisi = () => {
@@ -168,7 +181,12 @@ export default function setup(ctx: ServerContext) {
     return [op, op.type === "exercice" ? `Exercice ${op.exercice.id} ouvert.` : ""];
   });
 
-  commande("cloturer", { exercice: Texte(10) }, (from, { exercice }) => [preparerCloture(livre, exercice, nomDe(from), Date.now()), `Exercice ${exercice} clôturé, à-nouveaux reportés.`]);
+  commande("cloturer", { exercice: Texte(10) }, (from, { exercice }) => {
+    // Clôturer avant la fin de l'exercice verrouillerait les dates d'aujourd'hui : plus aucune saisie possible.
+    const ex = livre.exercices.find((e) => e.id === exercice);
+    if (ex && ex.fin >= aujourdhui()) throw new ErreurCompta(`l'exercice ${exercice} n'est pas terminé : il se clôture après le ${ex.fin.split("-").reverse().join("/")}`);
+    return [preparerCloture(livre, exercice, nomDe(from), Date.now()), `Exercice ${exercice} clôturé, à-nouveaux reportés.`];
+  });
 
   // Immobilisations et amortissements
   commande(

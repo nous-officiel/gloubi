@@ -15,6 +15,7 @@ import {
   preparerExerciceSuivant,
   preparerExtourne,
   preparerLettrage,
+  preparerReouverture,
   type Saisie,
   verifier,
 } from "./livre.js";
@@ -221,10 +222,11 @@ describe("exercices", () => {
   });
 });
 
-function fakeCtx() {
+function fakeCtx(livreInitial?: Livre) {
   const handlers: Record<string, (from: string, p: unknown) => void> = {};
   const listeners: Record<string, (d: unknown) => void> = {};
   const data = new Map<string, unknown>();
+  if (livreInitial) data.set("livre", livreInitial);
   const ordinateurs = new Map<string, { logiciel: string }>();
   const ctx = {
     name: "compta",
@@ -246,6 +248,7 @@ function fakeCtx() {
   setup(ctx as never);
   return { ctx, handlers, listeners, data, ordinateurs };
 }
+fakeCtx.avec = (livre: Livre) => fakeCtx(livre);
 describe("serveur", () => {
   const saisie = (montant: number) => ({
     journal: "OD",
@@ -369,5 +372,39 @@ describe("ordinateurs saisis", () => {
     ordinateurs.set("pc2", { logiciel: "compta" });
     handlers["compte"]!("p1", { numero: "411DUPONT", libelle: "Client Dupont", demande: 2 });
     expect(ctx.sendTo).toHaveBeenLastCalledWith("p1", "reponse", expect.objectContaining({ ok: true }));
+  });
+});
+
+describe("clôture trop tôt", () => {
+  const annee = new Date().getUTCFullYear();
+  const livreClos = () => {
+    const l = nouveauLivre(`${annee}-01-10`);
+    passer(l, { journal: "BQ", date: `${annee}-01-10`, libelle: "Capital", lignes: [{ compte: "512", debit: 100_000, credit: 0 }, { compte: "101", debit: 0, credit: 100_000 }] });
+    passer(l, { journal: "BQ", date: `${annee}-01-11`, libelle: "Frais", lignes: [{ compte: "627", debit: 1_000, credit: 0 }, { compte: "512", debit: 0, credit: 1_000 }] });
+    appliquer(l, preparerCloture(l, String(annee), "Zorg", T));
+    return l;
+  };
+
+  it("on peut annuler une clôture : écritures CL et AN retirées, exercice déverrouillé", () => {
+    const l = livreClos();
+    const avant = l.ecritures.length;
+    const op = preparerReouverture(l, String(annee));
+    appliquer(l, op);
+    expect(l.ecritures).toHaveLength(avant - 2);
+    expect(l.ecritures.every((e) => e.journal === "BQ")).toBe(true);
+    expect(l.exercices[0]!.cloture).toBe(false);
+    expect(verifier(l)).toEqual([]);
+    expect(() => preparerReouverture(l, String(annee))).toThrow(ErreurCompta);
+  });
+
+  it("au démarrage, le serveur rouvre un exercice clôturé avant sa fin, et refuse de le reclôturer", () => {
+    const { handlers, data, ctx } = fakeCtx.avec(livreClos());
+    const l = data.get("livre") as Livre;
+    expect(l.exercices[0]!.cloture).toBe(false);
+    handlers["cloturer"]!("p", { exercice: String(annee) });
+    expect(ctx.sendTo).toHaveBeenLastCalledWith("p", "reponse", expect.objectContaining({ ok: false, message: expect.stringContaining("pas terminé") }));
+    // On peut de nouveau saisir à la date du jour.
+    handlers["ecrire"]!("p", { journal: "BQ", date: new Date().toISOString().slice(0, 10), libelle: "Vente", lignes: [{ compte: "512", debit: 500, credit: 0 }, { compte: "706", debit: 0, credit: 500 }] });
+    expect(ctx.sendTo).toHaveBeenLastCalledWith("p", "reponse", expect.objectContaining({ ok: true }));
   });
 });
