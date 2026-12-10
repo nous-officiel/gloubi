@@ -7,7 +7,8 @@
  * Pour la téléporter : modifier son `transform`, ce plugin le détecte.
  * Pour la pousser : ctx.emit("physics:impulse", { id, x, y, z }).
  * Les entités qui ont le composant `move` (plugin movement) sont pilotées
- * en vitesse horizontale ; `move.jump` les fait sauter si elles touchent le sol.
+ * en vitesse horizontale ; `move.jump` les fait sauter (avec ce qui leur est articulé) si elles
+ * touchent le sol ou viennent de le quitter (réglages : JUMP dans sim.ts).
  * Pour relier deux corps (pantin, chaîne, porte) : le composant `joint`.
  * Pour la lancer (vitesse imposée) : ctx.emit("physics:launch", { id, x, y, z }) ; après un
  * lancer horizontal, une entité pilotée vole librement jusqu'à retoucher le sol.
@@ -83,7 +84,7 @@ export default async function setup(ctx: ServerContext) {
 
   const motions = ctx.defineComponent(
     "motion",
-    { vx: "float32", vy: "float32", vz: "float32", wx: "float32", wy: "float32", wz: "float32", fly: { type: "float32", default: -1 }, fvx: "float32", fvz: "float32" },
+    { vx: "float32", vy: "float32", vz: "float32", wx: "float32", wy: "float32", wz: "float32", fly: { type: "float32", default: -1 }, fvx: "float32", fvz: "float32", air: "float32", lift: "float32", wantJump: "float32" },
     { ephemeral: true },
   );
 
@@ -246,7 +247,12 @@ export default async function setup(ctx: ServerContext) {
       }
       const m = moves?.get(id);
       if (m && s.body.getMotionType() === PhysicsMotionType.DYNAMIC) {
-        pilot(s.body, m, m.jump, s, dt, vel);
+        const group: PhysicsBody[] = [];
+        for (const other of connected(id)) {
+          const o = sims.get(other);
+          if (o && o.body.getMotionType() === PhysicsMotionType.DYNAMIC) group.push(o.body);
+        }
+        pilot(s.body, m, m.jump, s, dt, vel, group);
         m.jump = false;
         // Parachute : ce qui est attaché descend aussi doucement (sinon le pantin tire vers le bas).
         if (m.fall > 0) {
@@ -323,6 +329,9 @@ export default async function setup(ctx: ServerContext) {
       mo.fly = s.flying ?? -1;
       mo.fvx = s.flyVel?.x ?? 0;
       mo.fvz = s.flyVel?.z ?? 0;
+      mo.air = s.air ?? 0;
+      mo.lift = s.lift ?? 0;
+      mo.wantJump = s.wantJump ?? 0;
     }
   });
 }

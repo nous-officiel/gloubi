@@ -4,7 +4,7 @@ import "./types.js";
 export default function setup(ctx: ServerContext) {
   const moves = ctx.defineComponent(
     "move",
-    { x: "float32", z: "float32", speed: { type: "float32", default: 5 }, jump: "boolean", jumpSpeed: { type: "float32", default: 6 }, fall: "float32" },
+    { x: "float32", z: "float32", speed: { type: "float32", default: 5 }, jump: "boolean", jumpSpeed: { type: "float32", default: 6.5 }, fall: "float32" },
     { ephemeral: true },
   );
   // Le client envoie une direction et un appui, jamais une position.

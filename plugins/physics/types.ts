@@ -58,9 +58,14 @@ declare module "@gloubi/shared" {
      * puisse reprendre la simulation exactement là où en est le serveur (prédiction).
      * Vitesse linéaire (vx vy vz, m/s), angulaire (wx wy wz, rad/s), et vol après un
      * lancer : `fly` = secondes écoulées (-1 = pas en vol), `fvx fvz` = vitesse tenue.
+     * Saut (voir `Flight` dans sim.ts) : `air` = secondes depuis le sol, `lift` = sol ignoré
+     * juste après un saut, `wantJump` = appui gardé en attendant le sol.
      * Posé et lu par le plugin physics seulement.
      */
-    motion: { vx: number; vy: number; vz: number; wx: number; wy: number; wz: number; fly: number; fvx: number; fvz: number };
+    motion: {
+      vx: number; vy: number; vz: number; wx: number; wy: number; wz: number;
+      fly: number; fvx: number; fvz: number; air: number; lift: number; wantJump: number;
+    };
   }
   interface GameEvents {
     /** Demande d'impulsion (ex. explosion, saut). Ignoré si l'entité n'a pas de corps. */
