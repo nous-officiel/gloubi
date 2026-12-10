@@ -1,0 +1,6 @@
+{
+  "name": "santiag-air-race",
+  "description": "Santiag Air Race : enfourche une santiag volante (E près du tremplin) et cours un circuit de portes gonflées façon Red Bull Air Race au-dessus de l'archipel. Espace : grimper, Maj : boost, E : descendre. Chrono, portes dans l'ordre, record par joueur.",
+  "dependsOn": ["movement", "physics"],
+  "priority": 7
+}
