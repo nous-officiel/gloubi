@@ -6,6 +6,7 @@
  */
 import type { ClientContext } from "@gloubi/client/context";
 import type { IdleView } from "./game.js";
+import type {} from "../son/types.js";
 import { distXZ, MARMITE, STIR_RADIUS } from "./lieu.js";
 import { createScene3d } from "./scene3d.js";
 import { CAPACITY_GROWTH, COURS_MAX, COURS_MIN, COURS_MOYEN, ESSENCE_BONUS, euros, fmt, LEVEL_GROWTH, LOTS, prixHT } from "./game.js";
@@ -323,15 +324,41 @@ export default function setup(ctx: ClientContext) {
     if (s.votes === 0) myVote = false; // après une vidange, les votes repartent de zéro
     scene3d.update(s);
   });
-  ctx.onMessage<{ name: string; gain: number }>("pop", ({ name, gain }) => showPop(`${name} touille : +${fmt(gain)}`));
-  ctx.onMessage<{ name: string; label: string; count: number }>("bought", ({ name, label, count }) => showPop(`${name} achète ${count} × ${label}`));
-  ctx.onMessage<{ name: string; lot: number; ttc: number }>("sold", ({ name, lot, ttc }) => showPop(`${name} vend ${fmt(lot)} gloubis : ${euros(ttc)} TTC en compta`));
-  ctx.onMessage<{ text: string }>("sell-error", ({ text }) => showPop(text));
-  ctx.onMessage<{ text: string }>("news", ({ text }) => showPop(text));
+  // Sons (plugin son) : fort pour ce que je fais, discret pour les autres, et seulement si je suis
+  // à la marmite ou dans le panneau.
+  const son = (nom: string, volume: number, hauteur = 1) => ctx.emit("son:jouer", { son: nom, volume, hauteur });
+  const moi = (name: string) => name === ctx.component("player").get(ctx.selfId)?.name;
+  const sonDe = (name: string, nom: string, volume: number) => {
+    if (moi(name)) son(nom, volume);
+    else if (open || near) son(nom, volume * 0.4);
+  };
+  ctx.onMessage<{ name: string; gain: number }>("pop", ({ name, gain }) => {
+    showPop(`${name} touille : +${fmt(gain)}`);
+    if (near) son("bulle", 0.2, 0.8 + Math.random() * 0.4);
+  });
+  ctx.onMessage<{ name: string; label: string; count: number }>("bought", ({ name, label, count }) => {
+    showPop(`${name} achète ${count} × ${label}`);
+    sonDe(name, "achat", 0.6);
+  });
+  ctx.onMessage<{ name: string; lot: number; ttc: number }>("sold", ({ name, lot, ttc }) => {
+    showPop(`${name} vend ${fmt(lot)} gloubis : ${euros(ttc)} TTC en compta`);
+    sonDe(name, "vente", 0.7);
+  });
+  ctx.onMessage<{ text: string }>("sell-error", ({ text }) => {
+    showPop(text);
+    son("erreur", 0.5);
+  });
+  ctx.onMessage<{ text: string }>("news", ({ text }) => {
+    showPop(text);
+    son("annonce", 0.5);
+  });
 
   // ---------------------------------------------------------------- touiller (près de la marmite seulement)
   const scene3d = createScene3d(ctx);
-  ctx.onMessage<{ gain: number }>("vidange-fx", () => scene3d.vidange());
+  ctx.onMessage<{ gain: number }>("vidange-fx", () => {
+    scene3d.vidange();
+    son("vidange", 0.8);
+  });
 
   let near = false;
   let holdingE = false;
@@ -342,6 +369,7 @@ export default function setup(ctx: ClientContext) {
     // Retour immédiat ; le serveur corrige au prochain état.
     if (v) extra += v.clickValue;
     lastStir = performance.now();
+    son("bulle", 0.5, 0.8 + Math.random() * 0.4);
     stir.style.transform = "scale(.92)";
     setTimeout(() => (stir.style.transform = ""), 70);
   };

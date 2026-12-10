@@ -45,13 +45,13 @@ export interface Arme {
 
 export const ARMES: Record<string, Arme> = {
   "": { nom: "Poings", degats: 9, cadence: 0.45, portee: 2.4, dispersion: 0, auto: false, chargeur: 0, son: "choc", rarete: "commune", sansMunitions: true },
-  pistolet: { nom: "Pistolet", degats: 22, cadence: 0.3, portee: 120, dispersion: 0.012, auto: false, chargeur: 24, son: [1.2, 0.05, 420, 0, 0.02, 0.08, 4, 2.2, -8, 0, 0, 0, 0, 1.6, 0, 0.3, 0, 0.6, 0.03], rarete: "commune" },
-  mitraillette: { nom: "Mitraillette", degats: 12, cadence: 0.09, portee: 90, dispersion: 0.04, auto: true, chargeur: 45, son: [0.8, 0.05, 300, 0, 0.01, 0.05, 4, 2, -10, 0, 0, 0, 0, 2, 0, 0.4, 0, 0.5, 0.02], rarete: "rare" },
-  arbalete: { nom: "Arbalète", degats: 75, cadence: 1.1, portee: 220, dispersion: 0, auto: false, chargeur: 8, son: [1.5, 0.05, 160, 0.01, 0.02, 0.15, 0, 0.6, 12, 0, 0, 0, 0, 0, 0, 0, 0, 0.7, 0.05], rarete: "epique" },
+  pistolet: { nom: "Pistolet", degats: 22, cadence: 0.3, portee: 120, dispersion: 0.012, auto: false, chargeur: 24, son: "tir", rarete: "commune" },
+  mitraillette: { nom: "Mitraillette", degats: 12, cadence: 0.09, portee: 90, dispersion: 0.04, auto: true, chargeur: 45, son: "rafale", rarete: "rare" },
+  arbalete: { nom: "Arbalète", degats: 75, cadence: 1.1, portee: 220, dispersion: 0, auto: false, chargeur: 8, son: "elan", rarete: "epique" },
   // Objets uniques du Maestro Baguette (plugin maestro) : on ne les trouve qu'en battant un boss.
   baguette: {
     nom: "Baguette du Maestro", degats: 26, cadence: 0.55, portee: 90, dispersion: 0.006, auto: false, chargeur: 30,
-    son: [1.1, 0.05, 880, 0.01, 0.05, 0.25, 0, 1.8, 0, 0, 220, 0.04, 0.05, 0, 0, 0, 0, 0.7, 0.05], rarete: "unique", explosion: 3, serie: 0.08,
+    son: "magie", rarete: "unique", explosion: 3, serie: 0.08,
   },
   violon: {
     nom: "Violon Fantôme", degats: 38, cadence: 0.5, portee: 3.2, dispersion: 0, auto: false, chargeur: 0,

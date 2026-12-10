@@ -19,9 +19,10 @@ const TREMPLIN = { x: 16, z: 8 };
 type Porte = [number, number, number];
 
 // Sons (paramètres ZzFX, joués par le plugin son).
-const ENVOLE = [0.9, 0.1, 320, 0.02, 0.18, 0.35, 2, 1, -0.4, 0, 0, 0, 0, 0.4];
-const DING = [0.7, 0.05, 1675, 0, 0.06, 0.24, 1, 1.82, 0, 0, 837, 0.06];
-const PIED = [0.5, 0, 140, 0, 0.02, 0.1, 3, 1, 0, 0, 0, 0, 0, 0.6];
+// Sons du plugin son.
+const ENVOLE = "souffle";
+const DING = "piece";
+const PIED = "atterrir";
 
 /** Vrai si l'utilisateur tape dans un champ (chat…) : on ignore alors le clavier. */
 const isTyping = () => {
@@ -39,7 +40,7 @@ export default function setup(ctx: ClientContext) {
     portes = p;
     enCourse.total = p.length;
   });
-  const sonne = (son: number[], volume: number, hauteur = 1) => ctx.emit("son:jouer", { son, volume, hauteur });
+  const sonne = (son: string, volume: number, hauteur = 1) => ctx.emit("son:jouer", { son, volume, hauteur });
 
   // ---------- retour textuel (toasts) ----------
   const toast = document.createElement("div");

@@ -573,8 +573,8 @@ export default function setup(ctx: ClientContext) {
     const sons: Record<string, { son: string; volume: number; hauteur?: number }> = {
       separation: { son: "pop", volume: vol(0.9), hauteur: 0.5 },
       explosion: { son: "explosion", volume: vol(1) },
-      decollage: { son: "explosion", volume: vol(0.9), hauteur: 0.35 },
-      bip: { son: "piece", volume: vol(0.4), hauteur: 1.5 },
+      decollage: { son: "decollage", volume: vol(0.9) },
+      bip: { son: "clic", volume: vol(0.5) },
       contrat: { son: "bonus", volume: 0.8 },
     };
     const s = sons[nom];

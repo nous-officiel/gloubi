@@ -50,7 +50,7 @@ export default function setup(ctx: ClientContext) {
     for (const m of [dome, fils]) m.isPickable = false;
     racine.scaling.setAll(0.05);
     voiles.set(id, { racine, mat, t: 0 });
-    ctx.emit("son:jouer", { son: [1.4, 0.1, 140, 0.02, 0.08, 0.25, 4, 0.5, 4, 0, 0, 0, 0, 0.8, 0, 0, 0, 0.5, 0.1], sur: id, volume: 0.8 });
+    ctx.emit("son:jouer", { son: "souffle", sur: id, volume: 0.9 });
   };
   const jeter = (id: string) => {
     const v = voiles.get(id);

@@ -196,7 +196,7 @@ export default function setup(ctx: ClientContext) {
     if (now < prochain) return;
     if (!arme.sansMunitions && sac.munitions <= 0) {
       prochain = now + 0.4;
-      ctx.emit("son:jouer", { son: [0.6, 0, 1800, 0, 0.01, 0.02, 0, 1, 0, 0, 0, 0, 0, 0.3], volume: 0.6 });
+      ctx.emit("son:jouer", { son: "declic", volume: 0.5 });
       return;
     }
     prochain = now + arme.cadence;
@@ -245,7 +245,7 @@ export default function setup(ctx: ClientContext) {
     const sac = ctx.component("sac").get(ctx.selfId);
     if (!sac || (arme !== "" && !sac.armes.split(",").includes(arme))) return;
     ctx.send("choisir", { arme });
-    ctx.emit("son:jouer", { son: [0.5, 0, 600, 0, 0.01, 0.03, 0, 1, 0, 0, 0, 0, 0, 0.2], volume: 0.5 });
+    ctx.emit("son:jouer", { son: "arme", volume: 0.6 });
   });
 
   // --- Traçantes ----------------------------------------------------------------------------------
@@ -283,7 +283,8 @@ export default function setup(ctx: ClientContext) {
       eclats.push({ m, fin: performance.now() + 120 });
     }
     const son = ARMES[arme]?.son ?? "choc";
-    ctx.emit("son:jouer", { son, sur: de, volume: de === ctx.selfId ? 0.7 : 1 });
+    const doux = arme === "mitraillette" ? 0.7 : 1; // 11 coups par seconde : plus bas
+    ctx.emit("son:jouer", { son, sur: de, volume: (de === ctx.selfId ? 0.6 : 0.8) * doux });
   }
 
   ctx.onMessage<{ de: string; arme: string; x: number; y: number; z: number; hx: number; hy: number; hz: number; touche: number }>("tir", (m) => {
@@ -306,7 +307,7 @@ export default function setup(ctx: ClientContext) {
   };
   ctx.onMessage<{ x: number; y: number; z: number; r: number }>("explosion", ({ x, y, z, r }) => {
     bulle(x, y, z, r, new Color3(1, 0.7, 0.15), 380);
-    ctx.emit("son:jouer", { son: [1.4, 0.1, 90, 0.01, 0.1, 0.5, 4, 1.5, 0, 0, 0, 0, 0, 1.2, 0, 0.4, 0, 0.5, 0.1], volume: 0.8 });
+    ctx.emit("son:jouer", { son: "explosion", volume: 0.7 });
   });
   ctx.onMessage<{ de: string; x: number; y: number; z: number; r: number }>("onde", ({ de, x, y, z, r }) => {
     bulle(x, y, z, r, new Color3(0.6, 0.85, 1), 700, true);
@@ -330,6 +331,7 @@ export default function setup(ctx: ClientContext) {
   });
 
   // --- Ce qui arrive au joueur ------------------------------------------------------------------
+  let dernierAie = 0;
   ctx.onMessage<{ montant: number; cause: string }>("aie", ({ montant }) => {
     rouge.style.transition = "none";
     rouge.style.opacity = String(Math.min(0.9, 0.25 + montant / 60));
@@ -337,12 +339,17 @@ export default function setup(ctx: ClientContext) {
       rouge.style.transition = "opacity .6s";
       rouge.style.opacity = "0";
     });
-    ctx.emit("son:jouer", { son: [1, 0.1, 180, 0, 0.02, 0.12, 2, 1, -6, 0, 0, 0, 0, 0.6], volume: 0.8 });
+    // Plus fort pour un gros coup, jamais plus d'un toutes les 150 ms (une rafale reste supportable).
+    const now = performance.now();
+    if (now - dernierAie > 150) {
+      dernierAie = now;
+      ctx.emit("son:jouer", { son: "aie", volume: Math.min(0.5, 0.2 + montant / 80) });
+    }
   });
   ctx.onMessage<{ montant: number; mort: boolean }>("touche", ({ mort }) => {
     viseur.style.setProperty("--teinte", mort ? "#ff4d4d" : "#ffe66d");
     setTimeout(() => viseur.style.setProperty("--teinte", "#fff"), 160);
-    ctx.emit("son:jouer", { son: mort ? "bonus" : [0.4, 0, 1200, 0, 0.01, 0.03, 0, 1, 0, 0, 0, 0, 0, 0], volume: 0.6 });
+    ctx.emit("son:jouer", { son: mort ? "bonus" : "clic", volume: 0.4 });
   });
   ctx.onMessage<{ sorte: string }>("ramasse", ({ sorte }) => {
     ctx.emit("son:jouer", { son: sorte === "soin" ? "bonus" : "piece", volume: 0.7 });
@@ -350,7 +357,7 @@ export default function setup(ctx: ClientContext) {
     aide.style.display = "block";
     setTimeout(() => (aide.style.display = "none"), 1500);
   });
-  ctx.onMessage("vide", () => ctx.emit("son:jouer", { son: [0.6, 0, 1800, 0, 0.01, 0.02, 0, 1, 0, 0, 0, 0, 0, 0.3], volume: 0.6 }));
+  ctx.onMessage("vide", () => ctx.emit("son:jouer", { son: "declic", volume: 0.5 }));
   ctx.onMessage<{ par: string; cause: string }>("toi", ({ par, cause }) => {
     if (capture()) void document.exitPointerLock();
     annonce("Tu es mort·e", par ? `par ${par}` : cause === "noyade" ? "noyé·e" : cause === "chute" ? "la chute était trop haute" : "");

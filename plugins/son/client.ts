@@ -1,13 +1,16 @@
 /**
  * Le son. Les autres plugins (côté client) jouent un son par un événement :
  *
- *   ctx.emit("son:jouer", { son: "saut" });                    // un son prêt à l'emploi
+ *   ctx.emit("son:jouer", { son: "saut" });                    // un son prêt à l'emploi (voir SONS)
  *   ctx.emit("son:jouer", { son: "choc", sur: entityId });     // vient d'une entité : spatialisé
  *   ctx.emit("son:jouer", { son: [1, .05, 400, , .1, .2] });  // tes paramètres ZzFX
  *   ctx.emit("son:jouer", { son: url });                       // un fichier : import url from "./assets/x.ogg?url"
  *
- * Les paramètres ZzFX se règlent à l'oreille sur https://killedbyapixel.github.io/ZzFX/
- * (bouton « copy » puis colle le tableau). Aucun fichier, aucune licence, quelques octets.
+ * Les sons prêts à l'emploi sont de vrais enregistrements (assets/, Kenney et OpenGameArt, CC0),
+ * filtrés et mis au même volume (voir assets/CREDITS.md). Préfère-les : ils vont ensemble. ZzFX (synthèse, aucun fichier) reste là pour les notes
+ * de musique et les essais ; il se règle à l'oreille sur https://killedbyapixel.github.io/ZzFX/.
+ * Tout passe par un filtre doux et un compresseur : rien ne doit faire mal aux oreilles, même
+ * quand dix sons partent en même temps. Un même son ne se superpose pas plus de 4 fois.
  * Un son déclenché côté serveur : le server.ts envoie un message à son client.ts, qui émet.
  */
 import type { ClientContext } from "@gloubi/client/context";
@@ -15,18 +18,21 @@ import { Vector3 } from "@babylonjs/core";
 import { ZZFX } from "zzfx";
 import "./types.js";
 
-/** Sons prêts à l'emploi (paramètres ZzFX). Ajoute les tiens ici, ou par `son:definir`. */
-const SONS: Record<string, number[]> = {
-  saut: [0.8, 0.05, 220, 0.01, 0.04, 0.12, 1, 1.5, 9],
-  pop: [1, 0.1, 520, 0, 0.01, 0.06, 0, 2, -12, 0, 0, 0, 0, 0.1],
-  piece: [0.7, 0.05, 1675, 0, 0.06, 0.24, 1, 1.82, 0, 0, 837, 0.06],
-  choc: [1, 0.1, 90, 0, 0.02, 0.15, 4, 1, -4, 0, 0, 0, 0, 0.8],
-  explosion: [1, 0.2, 55, 0.01, 0.2, 0.7, 4, 1, -0.5, 0, 0, 0, 0, 1.2, 0, 0.3, 0, 0.5],
-  laser: [0.6, 0.05, 900, 0, 0.02, 0.12, 2, 1, -28],
-  bonus: [0.7, 0.05, 330, 0.02, 0.15, 0.25, 1, 1, 3, 0, 220, 0.08],
-};
+/** Sons prêts à l'emploi : nom → fichier de assets/ (sans .ogg). Ajoute les tiens ici, ou par `son:definir`. */
+const FICHIERS = import.meta.glob("./assets/*.ogg", { eager: true, query: "?url", import: "default" }) as Record<string, string>;
+const SONS: Record<string, string | number[]> = Object.fromEntries(
+  Object.entries(FICHIERS).map(([chemin, url]) => [chemin.slice("./assets/".length, -".ogg".length), url]),
+);
+/** Anciens noms, gardés pour les plugins qui les utilisent. */
+SONS.laser = SONS.tir!;
 
-const MASTER = 0.5;
+const MASTER = 0.6;
+/** Un même son joué plus souvent que ça (ms) : on ne le rejoue pas (une rafale reste nette). */
+const ECART = 35;
+/** Exemplaires d'un même son qui sonnent à la fois, au plus. */
+const VOIX = 4;
+/** Variation de hauteur au hasard pour les fichiers (0,04 = ±4 %) : une rafale sonne moins robot. */
+const VARIATION = 0.04;
 /** Au-delà, on n'entend plus rien (mètres). */
 const PORTEE = 40;
 
@@ -34,7 +40,10 @@ export default function setup(ctx: ClientContext) {
   const audio = new AudioContext();
   const master = audio.createGain();
   master.gain.value = MASTER;
-  master.connect(audio.destination);
+  // Les aigus perçants (surtout ZzFX) adoucis, puis un compresseur qui tient les pics.
+  const doux = new BiquadFilterNode(audio, { type: "lowpass", frequency: 9000, Q: 0.5 });
+  const compresseur = new DynamicsCompressorNode(audio, { threshold: -18, knee: 12, ratio: 4, attack: 0.003, release: 0.2 });
+  master.connect(doux).connect(compresseur).connect(audio.destination);
 
   // Le navigateur bloque le son jusqu'au premier geste du joueur.
   const unlock = () => void audio.resume().catch(() => {});
@@ -65,12 +74,19 @@ export default function setup(ctx: ClientContext) {
     return b;
   };
 
+  /** Par son : quand il a été lancé pour la dernière fois, et combien sonnent encore. */
+  const voix = new Map<string, { dernier: number; actives: number }>();
+
   const self = new Vector3();
   const from = new Vector3();
   const play = (son: string | number[], sur?: string, volume = 1, hauteur = 1) => {
     if (audio.state !== "running") return; // pas encore de geste : on ne fait pas la queue
     const def = typeof son === "string" ? (named.get(son) ?? son) : son;
-    const alea = Array.isArray(def) ? (def[1] ?? 0.05) : 0;
+    const key = typeof def === "string" ? def : JSON.stringify(def);
+    const v = voix.get(key) ?? { dernier: -Infinity, actives: 0 };
+    const now = performance.now();
+    if (now - v.dernier < ECART || v.actives >= VOIX) return;
+    const alea = Array.isArray(def) ? (def[1] ?? 0.05) : VARIATION;
     let gain = volume;
     let pan = 0;
     if (sur && sur !== ctx.selfId) {
@@ -86,14 +102,21 @@ export default function setup(ctx: ClientContext) {
         pan = Math.max(-1, Math.min(1, Vector3.Dot(from.subtractInPlace(ctx.camera.position).normalize(), right))) * 0.8;
       }
     }
+    v.dernier = now;
+    v.actives++;
+    voix.set(key, v);
     void buffer(def).then((b) => {
-      if (!b) return;
+      if (!b) {
+        v.actives--;
+        return;
+      }
       const src = audio.createBufferSource();
       src.buffer = b;
       src.playbackRate.value = hauteur * (1 + alea * (Math.random() * 2 - 1));
       const g = audio.createGain();
       g.gain.value = gain;
       src.connect(new StereoPannerNode(audio, { pan })).connect(g).connect(master);
+      src.onended = () => v.actives--;
       src.start();
     });
   };

@@ -13,6 +13,7 @@ import { resumeEcran } from "./rapports.js";
 import type { Reponse } from "./server.js";
 import { CSS } from "./style.js";
 import "./types.js";
+import type {} from "../son/types.js";
 
 const PORTEE = 2.8; // distance (au sol) pour utiliser un écran
 const TEX_L = 512;
@@ -70,7 +71,11 @@ export default function setup(ctx: ClientContext) {
     livre: () => livre,
     commander(type, payload, fn) {
       const id = ++demande;
-      if (fn) attentes.set(id, fn);
+      // Une écriture passée claque comme un registre qu'on pose ; un refus, un petit « non ».
+      attentes.set(id, (r) => {
+        son(r.ok ? "ecriture" : "erreur", 0.5);
+        fn?.(r);
+      });
       ctx.send(type, { ...payload, demande: id });
     },
     utilisateur: () => ctx.component("player").get(ctx.selfId)?.name ?? "?",
@@ -84,12 +89,15 @@ export default function setup(ctx: ClientContext) {
   indice.textContent = "E : allumer GloubiCompta 3000";
   ctx.ui.append(indice);
 
+  const son = (nom: string, volume: number) => ctx.emit("son:jouer", { son: nom, volume });
   const ouvrir = () => {
     if (!livre) demanderLivre();
+    son("ouvrir", 0.6);
     app.ouvrir();
     indice.hidden = true;
   };
   const fermer = () => {
+    if (app.ouvert) son("fermer", 0.5);
     app.fermer();
     ctx.canvas.focus();
   };
