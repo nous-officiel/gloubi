@@ -34,7 +34,7 @@ import {
 } from "@babylonjs/core";
 import HavokPhysics from "@babylonjs/havok";
 import type { ServerContext } from "@gloubi/server/context";
-import { applyGravity, bodyKey, brake, type Flight, fly, hasRest, isKinematic, jointKey, makeJoint, makeShape, makeTerrainShape, pilot, raycast, restOf, SUB_STEPS } from "./sim.js";
+import { applyGravity, bodyKey, brake, type Flight, fly, gravite, hasRest, hautDe, isKinematic, jointKey, makeJoint, makeShape, makeTerrainShape, pilot, raycast, restOf, SANS_PESANTEUR, SUB_STEPS } from "./sim.js";
 import "./types.js";
 
 const EPSILON = 1e-3;
@@ -48,7 +48,7 @@ export default async function setup(ctx: ServerContext) {
   const engine = new NullEngine();
   const scene = new Scene(engine);
   new FreeCamera("unused", Vector3.Zero(), scene);
-  scene.enablePhysics(new Vector3(0, -9.81, 0), new HavokPlugin(false, havok));
+  scene.enablePhysics(SANS_PESANTEUR.clone(), new HavokPlugin(false, havok)); // pesanteur : `gravite` (sim.ts)
   const physics = scene.getPhysicsEngine()!;
 
   const bodies = ctx.defineComponent("body", {
@@ -84,7 +84,7 @@ export default async function setup(ctx: ServerContext) {
 
   const motions = ctx.defineComponent(
     "motion",
-    { vx: "float32", vy: "float32", vz: "float32", wx: "float32", wy: "float32", wz: "float32", fly: { type: "float32", default: -1 }, fvx: "float32", fvz: "float32", air: "float32", lift: "float32", wantJump: "float32" },
+    { vx: "float32", vy: "float32", vz: "float32", wx: "float32", wy: "float32", wz: "float32", fly: { type: "float32", default: -1 }, fvx: "float32", fvy: "float32", fvz: "float32", air: "float32", lift: "float32", wantJump: "float32" },
     { ephemeral: true },
   );
 
@@ -159,7 +159,7 @@ export default async function setup(ctx: ServerContext) {
     if (!s || s.body.getMotionType() !== PhysicsMotionType.DYNAMIC) return;
     s.body.applyImpulse(new Vector3(x, y, z), s.node.position);
     s.body.getLinearVelocityToRef(tmpVel);
-    fly(s, tmpVel);
+    fly(s, tmpVel, s.node.position);
   });
   ctx.on("physics:launch", ({ id, x, y, z }) => {
     const s = sims.get(id);
@@ -226,6 +226,7 @@ export default async function setup(ctx: ServerContext) {
 
     // 2. Téléportations (un autre plugin a modifié le transform) et pilotage.
     const vel = new Vector3();
+    const up = new Vector3();
     for (const [id, s] of sims) {
       const t = transforms.get(id)!;
       if (s.from) continue; // cinématique : voir l'étape 3
@@ -242,7 +243,7 @@ export default async function setup(ctx: ServerContext) {
       if (s.launch) {
         // Tout ce qui y est attaché (articulations) part avec : un pantin se lance d'un bloc.
         for (const other of connected(id)) sims.get(other)?.body.setLinearVelocity(s.launch);
-        fly(s, s.launch);
+        fly(s, s.launch, s.node.position);
         s.launch = undefined;
       }
       const m = moves?.get(id);
@@ -260,7 +261,7 @@ export default async function setup(ctx: ServerContext) {
             const o = sims.get(other);
             if (other === id || !o || o.body.getMotionType() !== PhysicsMotionType.DYNAMIC) continue;
             o.body.getLinearVelocityToRef(vel);
-            brake(vel, m.fall, dt);
+            brake(vel, m.fall, dt, hautDe(o.body, up));
             o.body.setLinearVelocity(vel);
           }
         }
@@ -281,6 +282,7 @@ export default async function setup(ctx: ServerContext) {
         Vector3.LerpToRef(s.from.p, target, k, s.node.position);
         Quaternion.SlerpToRef(s.from.q, targetQ, k, s.node.rotationQuaternion!);
       }
+      for (const s of sims.values()) if (!s.from && s.body.getMotionType() === PhysicsMotionType.DYNAMIC) gravite(s, dt / SUB_STEPS);
       physics._step(dt / SUB_STEPS);
     }
     for (const [id, s] of sims) {
@@ -328,6 +330,7 @@ export default async function setup(ctx: ServerContext) {
       mo.wz = vel.z;
       mo.fly = s.flying ?? -1;
       mo.fvx = s.flyVel?.x ?? 0;
+      mo.fvy = s.flyVel?.y ?? 0;
       mo.fvz = s.flyVel?.z ?? 0;
       mo.air = s.air ?? 0;
       mo.lift = s.lift ?? 0;

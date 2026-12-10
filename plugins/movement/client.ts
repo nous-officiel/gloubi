@@ -34,6 +34,7 @@ export default function setup(ctx: ClientContext) {
     const len = Math.hypot(x, z);
     if (len > 1) [x, z] = [x / len, z / len]; // en diagonale, pas plus vite (le serveur le vérifie aussi)
     input.x = x;
+    input.y = 0;
     input.z = z;
   };
 

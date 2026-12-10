@@ -57,14 +57,14 @@ declare module "@gloubi/shared" {
      * Mouvement d'un corps du joueur (et de ce qui lui est articulé), pour que son client
      * puisse reprendre la simulation exactement là où en est le serveur (prédiction).
      * Vitesse linéaire (vx vy vz, m/s), angulaire (wx wy wz, rad/s), et vol après un
-     * lancer : `fly` = secondes écoulées (-1 = pas en vol), `fvx fvz` = vitesse tenue.
+     * lancer : `fly` = secondes écoulées (-1 = pas en vol), `fvx fvy fvz` = vitesse horizontale tenue (monde).
      * Saut (voir `Flight` dans sim.ts) : `air` = secondes depuis le sol, `lift` = sol ignoré
      * juste après un saut, `wantJump` = appui gardé en attendant le sol.
      * Posé et lu par le plugin physics seulement.
      */
     motion: {
       vx: number; vy: number; vz: number; wx: number; wy: number; wz: number;
-      fly: number; fvx: number; fvz: number; air: number; lift: number; wantJump: number;
+      fly: number; fvx: number; fvy: number; fvz: number; air: number; lift: number; wantJump: number;
     };
   }
   interface GameEvents {

@@ -34,9 +34,9 @@ vers tous les clients). Un joueur est une entité dont l'id est son id de sessio
 | `player` | cœur | `name` |
 | `transform` | cœur | `x y z` (position), `qx qy qz qw` (rotation, quaternion) — éphémère |
 | `shape` | plugin `render` | `kind` (`box`/`sphere`/`ellipsoid`/`cylinder`/`cone`/`torus`, tailles détaillées dans `plugins/render/types.ts`), `sx sy sz`, `color` (`#rrggbb`), `glow` (0 à 1 : brille, même la nuit) |
-| `body` | plugin `physics` | `shape` (`box`/`sphere`/`capsule`/`cylinder`), `sx sy sz`, `mass` (0 = fixe), `friction`, `restitution`, `lockRotation`, `layers` `collidesWith` (masques de collision), `kinematic` (fixe que tu déplaces toi-même à chaque tick : plateforme, bras tournant), `gravity` (pesanteur du corps : 1 normal, 0 flotte, -1 tombe vers le haut) |
+| `body` | plugin `physics` | `shape` (`box`/`sphere`/`capsule`/`cylinder`), `sx sy sz`, `mass` (0 = fixe), `friction`, `restitution`, `lockRotation`, `layers` `collidesWith` (masques de collision), `kinematic` (fixe que tu déplaces toi-même à chaque tick : plateforme, bras tournant), `gravity` (pesanteur du corps : 1 normal, 0 flotte, -1 tombe vers le haut ; « le bas » est le centre de la planète, voir `plugins/physics/planete.ts`) |
 | `joint` | plugin `physics` | `to` (entité à laquelle s'attacher), `px py pz` / `tx ty tz` (pivot dans chaque repère local), `swing` `twist` (angles max, 0 = libre), `rx ry rz rw` (pose de repos ; laissée à 0, le serveur la fixe à la création) |
-| `move` | plugin `movement` | `x z` (direction, longueur ≤ 1), `speed`, `jump`, `jumpSpeed`, `fall` (vitesse de chute max, pour planer ; 0 = chute libre) |
+| `move` | plugin `movement` | `x y z` (direction dans le monde, longueur ≤ 1 ; ramenée sur l'horizontale locale, voir `plugins/physics/planete.ts`), `speed`, `jump`, `jumpSpeed`, `fall` (vitesse de chute max, pour planer ; 0 = chute libre) |
 | `modele` | plugin `render` | `nom` (annoncé côté client par `render:modele`), `echelle`, `dy` (décalage vertical), `tourne` (rad/s) : un modèle 3D .glb à la place d'une forme |
 | `lumiere` | plugin `render` | `couleur`, `portee` (m), `intensite`, `dy` (hauteur au-dessus de l'entité), `nuit` (ne s'allume que la nuit), `vacille` (flamme) : une vraie lumière ; seules les plus proches de la caméra éclairent (6 à la fois), associe-la à une forme qui brille (`glow`) pour qu'elle se voie de loin |
 | `parachute` | plugin `parachute` | `ouvert` |
@@ -49,7 +49,7 @@ vers tous les clients). Un joueur est une entité dont l'id est son id de sessio
 | `sortie` | plugin `boss` | `salle`, `rayon` : une sortie de secours |
 | `etiquette` | plugin `boss` | `texte`, `taille`, `couleur` : un texte qui flotte, tourné vers la caméra (enseigne, panneau) |
 | `progression` | plugin `progression` | `prestige`, `difficulte` (×1, +0,5 par prestige), `faits`, `total` : une seule entité, le résumé des objectifs de la carte |
-| `motion` | plugin `physics` | vitesses (`vx vy vz`, `wx wy wz`) et vol (`fly fvx fvz`) des corps des joueurs : ce qu'il faut au client pour les prédire |
+| `motion` | plugin `physics` | vitesses (`vx vy vz`, `wx wy wz`) et vol (`fly fvx fvy fvz`) des corps des joueurs : ce qu'il faut au client pour les prédire |
 
 Une entité avec `transform` + `shape` est affichée. Avec `transform` + `body`, elle est simulée.
 Avec `move` en plus, elle se déplace. Combine-les librement, et ajoute les tiens.
