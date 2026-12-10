@@ -107,6 +107,7 @@ export type Operation =
   | { type: "exercice"; exercice: Exercice }
   | { type: "lettrage"; lignes: RefLigne[]; lettre: string | null }
   | { type: "cloture"; exercice: string; ecritures: Ecriture[]; suivant?: Exercice }
+  | { type: "reouverture"; exercice: string; retirees: string[] }
   | { type: "immo"; immo: Immobilisation; comptes: Record<string, string> }
   | { type: "immo-suppr"; id: string }
   | { type: "dotations"; exercice: string; ecritures: Ecriture[]; lignes: Array<{ immo: string; montant: number; ecriture: string }> }
@@ -399,6 +400,23 @@ export function preparerCloture(livre: Livre, id: string, auteur: string, mainte
   return { type: "cloture", exercice: id, ecritures, suivant: nouvel };
 }
 
+/**
+ * Annule une clôture : retire l'écriture de détermination du résultat (CL) et les à-nouveaux
+ * qu'elle a reportés dans l'exercice suivant, puis déverrouille l'exercice. Sert à réparer une
+ * clôture faite trop tôt (avant la fin de l'exercice, plus rien ne pouvait être saisi à la date du jour).
+ */
+export function preparerReouverture(livre: Livre, id: string): Operation {
+  const i = livre.exercices.findIndex((e) => e.id === id);
+  const ex = livre.exercices[i] ?? refuse("exercice introuvable");
+  if (!ex.cloture) refuse(`l'exercice ${id} n'est pas clôturé`);
+  if (livre.exercices.slice(i + 1).some((e) => e.cloture)) refuse("rouvre d'abord les exercices suivants");
+  const suivant = livre.exercices[i + 1];
+  const retirees = livre.ecritures
+    .filter((e) => (e.journal === "CL" && e.exercice === id) || (suivant && e.journal === "AN" && e.exercice === suivant.id && e.piece === `AN${suivant.id}`))
+    .map((e) => e.id);
+  return { type: "reouverture", exercice: id, retirees };
+}
+
 // ---------------------------------------------------------------- application
 
 export function ligneDe(livre: Livre, r: RefLigne): Ligne | undefined {
@@ -449,6 +467,13 @@ export function appliquer(livre: Livre, op: Operation): void {
       for (const e of op.ecritures) appliquer(livre, { type: "ecriture", ecriture: e });
       const ex = livre.exercices.find((e) => e.id === op.exercice);
       if (ex) ex.cloture = true;
+      break;
+    }
+    case "reouverture": {
+      const retirees = new Set(op.retirees);
+      livre.ecritures = livre.ecritures.filter((e) => !retirees.has(e.id));
+      const ex = livre.exercices.find((e) => e.id === op.exercice);
+      if (ex) ex.cloture = false;
       break;
     }
     case "immo":
