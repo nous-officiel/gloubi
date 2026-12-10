@@ -1,6 +1,6 @@
 {
   "name": "son",
-  "description": "Le son (client seulement) : bruitages générés par ZzFX sans aucun fichier, ou fichiers .ogg/.mp3, joués par les autres plugins avec ctx.emit(\"son:jouer\"), plus faibles au loin et placés à gauche ou à droite.",
+  "description": "Le son (client seulement) : bruitages prêts à l'emploi (vrais enregistrements CC0 au même volume), synthèse ZzFX ou fichiers .ogg/.mp3, joués par les autres plugins avec ctx.emit(\"son:jouer\"), plus faibles au loin et placés à gauche ou à droite.",
   "dependsOn": [],
   "priority": -10
 }

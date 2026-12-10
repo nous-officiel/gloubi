@@ -114,8 +114,10 @@ ctx.component("modele")?.add(id, { nom: "tonneau", echelle: 0.55, dy: -0.55 });
 ctx.component("body")?.add(id, { shape: "box", sx: 1, sy: 1.1, sz: 1, mass: 0 });
 ```
 
-Un son se joue avec le plugin `son`, sans fichier : `ctx.emit("son:jouer", { son: "choc", sur: id })`
-(sons prêts, ou tes paramètres [ZzFX](https://killedbyapixel.github.io/ZzFX/)), ou avec un
+Un son se joue avec le plugin `son` : `ctx.emit("son:jouer", { son: "choc", sur: id })`. Préfère
+ses sons prêts (`plugins/son/assets/`, liste dans `plugins/son/types.ts`) : ce sont de vrais
+enregistrements, tous au même volume. Sinon tes paramètres [ZzFX](https://killedbyapixel.github.io/ZzFX/)
+(synthèse, bien pour des notes de musique), ou un
 fichier pris par `pnpm asset` (`son: url`). Le serveur veut un son : il envoie un message à son
 client.ts, qui émet.
 
