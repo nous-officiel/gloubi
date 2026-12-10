@@ -1,6 +1,6 @@
 {
   "name": "guide",
-  "description": "Des PNJ guides devant chaque lieu (la Place, la compta, la marmite, la fusée, les îles, le phare, l'Opéra…) : approche-toi et appuie sur E pour leur poser tes questions. Ils expliquent à quoi ça sert, où c'est et quelles touches utiliser.",
+  "description": "Gloubinette, la guide de la Place : approche-toi, appuie sur E et pose-lui tes questions sur n'importe quel plugin (la compta, la marmite, le cours du gloubi, la fusée, les îles, le boss…). Choisis un sujet ou tape ta question.",
   "dependsOn": ["render"],
   "priority": 30
 }

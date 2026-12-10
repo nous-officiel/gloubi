@@ -1,6 +1,7 @@
 /**
  * Le ciel de l'archipel, entièrement côté client (aucun réseau) :
- * - un cycle jour/nuit de 20 minutes, calé sur l'horloge : tout le monde voit la même heure ;
+ * - un cycle jour/nuit de 20 minutes (16 min de jour, 4 min de nuit), calé sur l'horloge :
+ *   tout le monde voit la même heure ;
  * - un dôme dégradé (aube rose, jour bleu, nuit étoilée), un soleil, une lune, des étoiles ;
  * - une mer de nuages sous les îles, des nuages qui dérivent, du brouillard ;
  * - des ombres portées, un halo sur tout ce qui brille (`shape.glow`), des lucioles la nuit.
@@ -64,8 +65,24 @@ const mix = (a: Color3, b: Color3, t: number, out = new Color3()): Color3 => {
   return out;
 };
 
-/** Heure du jour (0..1) à partir de l'horloge. */
-export const heureDuJour = (now = Date.now()) => ((now % JOURNEE_MS) / JOURNEE_MS + 0.35) % 1;
+/** Part du cycle passée de jour (le reste : la nuit, aube et crépuscule à cheval sur les deux). */
+const PART_JOUR = 0.8;
+/** Heures du lever et du coucher : là où le ciel passe à moitié jour (voir `directionSoleil`). */
+const LEVER = 0.233;
+const COUCHER = 0.767;
+
+/**
+ * Heure du jour (0..1) à partir de l'horloge. Le soleil n'avance pas à vitesse constante : il
+ * traverse le ciel lentement (80 % du cycle) et file sous l'horizon (20 %), pour des nuits courtes.
+ */
+export const heureDuJour = (now = Date.now()) => {
+  const t = (now % JOURNEE_MS) / JOURNEE_MS; // 0 = lever
+  const heure =
+    t < PART_JOUR
+      ? LEVER + (t / PART_JOUR) * (COUCHER - LEVER)
+      : COUCHER + ((t - PART_JOUR) / (1 - PART_JOUR)) * (1 - COUCHER + LEVER);
+  return heure % 1;
+};
 
 /** Direction du soleil pour une heure donnée (y > 0 : au-dessus de l'horizon). */
 function directionSoleil(heure: number, out: Vector3) {

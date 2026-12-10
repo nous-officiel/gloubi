@@ -1,11 +1,12 @@
 /**
- * Les PNJ guides, côté client : leur nom flotte au-dessus d'eux, et près de l'un d'eux, E ouvre
- * la conversation (sa présentation, les touches du lieu, les questions qu'on peut lui poser).
- * Tout le texte est dans pnjs.ts ; les corps sont des `shape` posées par server.ts.
+ * Le PNJ guide, côté client : son nom flotte au-dessus de lui, et tout près, E ouvre la
+ * conversation. On y choisit un sujet (ses touches, ses questions) ou on tape sa question : la
+ * recherche (`chercher`, sujets.ts) trouve les réponses les plus proches. Tout le texte est dans
+ * sujets.ts ; le corps est fait de `shape` posées par server.ts.
  */
 import { Matrix, Quaternion, Vector3 } from "@babylonjs/core";
 import type { ClientContext } from "@gloubi/client/context";
-import { type Pnj, PNJS, PORTEE } from "./pnjs.js";
+import { chercher, GUIDE, PORTEE, type Sujet, SUJETS } from "./sujets.js";
 import "./types.js";
 
 const CSS = `
@@ -14,19 +15,25 @@ const CSS = `
   font:700 12px system-ui, sans-serif; white-space:nowrap; pointer-events:none; border:1px solid #ffcc4d88; }
 .gd-indice { position:absolute; left:50%; bottom:31%; transform:translateX(-50%); padding:6px 14px; border-radius:6px; background:#1c1530e6;
   color:#ffe08a; font:600 14px system-ui, sans-serif; border:1px solid #ffcc4d; pointer-events:none; }
-.gd-fen { position:absolute; left:50%; bottom:4vh; transform:translateX(-50%); width:min(640px,94vw); max-height:72vh; overflow:auto;
+.gd-fen { position:absolute; left:50%; bottom:4vh; transform:translateX(-50%); width:min(680px,94vw); max-height:80vh; overflow:auto;
   padding:14px 16px; background:#fffaf0; color:#2a2238; font:14px/1.45 system-ui, sans-serif; border:3px solid #ffcc4d; border-radius:12px;
   box-shadow:0 10px 40px #000b; pointer-events:auto; }
 .gd-tete { display:flex; align-items:baseline; gap:10px; margin-bottom:8px; }
 .gd-tete b { font-size:18px; color:#5b2a86; } .gd-tete span { font-size:12px; color:#7a6f88; }
-.gd-bulle { position:relative; padding:10px 12px; border-radius:10px; background:#f1e9ff; border:1px solid #c9b4ec; margin-bottom:10px; min-height:2.6em; }
+.gd-bulle { padding:10px 12px; border-radius:10px; background:#f1e9ff; border:1px solid #c9b4ec; margin-bottom:10px; min-height:2.6em; }
+.gd-bulle .de { display:block; font-size:11px; font-weight:700; color:#8a6fb0; margin-bottom:2px; }
+.gd-bulle .rep + .rep { margin-top:10px; padding-top:8px; border-top:1px dashed #c9b4ec; }
+.gd-demande { display:flex; gap:6px; margin-bottom:10px; }
+.gd-demande input { flex:1; padding:7px 10px; border-radius:8px; border:1px solid #b28ae6; font:14px system-ui, sans-serif; outline:none; }
+.gd-demande input:focus { border-color:#7a2fd0; box-shadow:0 0 0 2px #d79bff66; }
 .gd-touches { display:grid; grid-template-columns:auto 1fr; gap:3px 10px; margin:0 0 10px; font-size:13px; }
 .gd-touches kbd { justify-self:start; padding:1px 7px; border-radius:4px; background:#2a2238; color:#fff; font:600 12px ui-monospace, Menlo, monospace; white-space:nowrap; }
 .gd-sous { font:700 11px system-ui, sans-serif; text-transform:uppercase; letter-spacing:.06em; color:#9a8fb0; margin:4px 0 4px; }
-.gd-questions { display:flex; flex-wrap:wrap; gap:6px; }
-.gd-questions button { padding:6px 10px; border-radius:16px; border:1px solid #b28ae6; background:#fff; color:#4b2577; font:600 13px system-ui, sans-serif; cursor:pointer; }
-.gd-questions button:hover { background:#efe4ff; } .gd-questions button.lu { border-color:#ddd; color:#8a7f99; }
-.gd-questions button.fermer { border-color:#ccc; color:#555; background:#eee; }
+.gd-boutons { display:flex; flex-wrap:wrap; gap:6px; }
+.gd-fen button { padding:6px 10px; border-radius:16px; border:1px solid #b28ae6; background:#fff; color:#4b2577; font:600 13px system-ui, sans-serif; cursor:pointer; }
+.gd-fen button:hover { background:#efe4ff; } .gd-fen button.lu { border-color:#ddd; color:#8a7f99; }
+.gd-fen button.gris { border-color:#ccc; color:#555; background:#eee; }
+.gd-fen button.plein { background:#7a2fd0; border-color:#7a2fd0; color:#fff; }
 `;
 
 const el = (tag: string, className = "", texte = "") => {
@@ -39,76 +46,135 @@ const isTyping = () => {
   const a = document.activeElement;
   return a instanceof HTMLInputElement || a instanceof HTMLTextAreaElement || a instanceof HTMLSelectElement || !!(a as HTMLElement | null)?.isContentEditable;
 };
-const FICHES = new Map(PNJS.map((p) => [p.cle, p]));
 
 export default function setup(ctx: ClientContext) {
   const racine = el("div", "gd");
   const style = el("style");
   style.textContent = CSS;
-  const indice = el("div", "gd-indice");
+  const indice = el("div", "gd-indice", `E : parler à ${GUIDE.nom}`);
+  const nom = el("div", "gd-nom", `💬 ${GUIDE.nom} · guide`);
   const fen = el("div", "gd-fen");
-  indice.hidden = fen.hidden = true;
-  racine.append(style, indice, fen);
+  indice.hidden = fen.hidden = nom.hidden = true;
+  racine.append(style, nom, indice, fen);
   ctx.ui.append(racine);
 
-  // ---------------------------------------------------------------- les noms au-dessus des têtes
-  const noms = new Map<string, HTMLElement>();
-  ctx.component("pnj").onAdd((v, id) => {
-    const fiche = FICHES.get(v.cle);
-    if (!fiche) return;
-    const n = el("div", "gd-nom", `💬 ${fiche.nom}`);
-    n.hidden = true;
-    racine.append(n);
-    noms.set(id, n);
-  });
-  ctx.component("pnj").onRemove((_v, id) => {
-    noms.get(id)?.remove();
-    noms.delete(id);
-  });
+  /** Les sujets dont le plugin est chargé (le serveur les note sur le guide). */
+  const sujets = (): Sujet[] => {
+    for (const [, v] of ctx.component("pnj").entries()) {
+      const cles = new Set(v.sujets.split(","));
+      return SUJETS.filter((s) => cles.has(s.cle));
+    }
+    return SUJETS;
+  };
 
   // ---------------------------------------------------------------- la conversation
-  let ouvert: { id: string; fiche: Pnj } | undefined;
+  const tete = el("div", "gd-tete");
+  tete.append(el("b", "", GUIDE.nom), el("span", "", GUIDE.role));
   const bulle = el("div", "gd-bulle");
-  const questions = el("div", "gd-questions");
-  function ouvrir(id: string, fiche: Pnj) {
-    ouvert = { id, fiche };
-    const tete = el("div", "gd-tete");
-    tete.append(el("b", "", fiche.nom), el("span", "", fiche.role));
-    bulle.textContent = fiche.salut;
+  const demande = el("form", "gd-demande");
+  const champ = el("input") as HTMLInputElement;
+  champ.placeholder = "Pose ta question… (ex. : comment on touille ?)";
+  champ.maxLength = 120;
+  const demander = el("button", "plein", "Demander") as HTMLButtonElement;
+  demande.append(champ, demander);
+  const corps = el("div");
+  fen.append(tete, bulle, demande, corps);
+
+  const dire = (...reponses: Array<{ de?: string; texte: string }>) => {
+    bulle.replaceChildren(
+      ...reponses.map(({ de, texte }) => {
+        const r = el("div", "rep");
+        if (de) r.append(el("span", "de", de));
+        r.append(document.createTextNode(texte));
+        return r;
+      }),
+    );
+  };
+  const bouton = (texte: string, quoi: () => void, classe = "") => {
+    const b = el("button", classe, texte) as HTMLButtonElement;
+    b.type = "button";
+    b.onclick = () => {
+      try {
+        quoi();
+      } catch (err) {
+        console.error("[guide]", err);
+      }
+    };
+    return b;
+  };
+  const pop = () => ctx.emit("son:jouer", { son: "pop", volume: 0.3 });
+
+  function accueil() {
+    const liste = el("div", "gd-boutons");
+    for (const s of sujets()) liste.append(bouton(`${s.emoji} ${s.titre}`, () => sujet(s)));
+    liste.append(bouton("Merci, au revoir ! (E)", fermer, "gris"));
+    corps.replaceChildren(el("div", "gd-sous", "Les sujets"), liste);
+  }
+  function sujet(s: Sujet) {
+    pop();
+    dire({ de: `${s.emoji} ${s.titre}`, texte: "Qu'est-ce que tu veux savoir ? Les touches sont juste en dessous." });
     const touches = el("div", "gd-touches");
-    for (const [k, quoi] of fiche.touches) touches.append(el("kbd", "", k), el("div", "", quoi));
-    const boutons = fiche.questions.map(({ q, r }) => {
-      const b = el("button", "", q) as HTMLButtonElement;
-      b.onclick = () => {
-        bulle.textContent = r;
+    for (const [k, quoi] of s.touches) touches.append(el("kbd", "", k), el("div", "", quoi));
+    const questions = el("div", "gd-boutons");
+    for (const { q, r } of s.questions) {
+      const b = bouton(q, () => {
+        dire({ de: `${s.emoji} ${q}`, texte: r });
         b.classList.add("lu");
-        ctx.emit("son:jouer", { son: "pop", volume: 0.3 });
-      };
-      return b;
-    });
-    const fermerBtn = el("button", "fermer", "Merci, au revoir ! (E)") as HTMLButtonElement;
-    fermerBtn.onclick = fermer;
-    questions.replaceChildren(...boutons, fermerBtn);
-    const parties: Node[] = [tete, bulle];
-    if (fiche.touches.length) parties.push(el("div", "gd-sous", "Les touches ici"), touches);
+        pop();
+      });
+      questions.append(b);
+    }
+    questions.append(bouton("← Tous les sujets", () => (accueil(), dire({ texte: GUIDE.salut })), "gris"));
+    const parties: Node[] = [];
+    if (s.touches.length) parties.push(el("div", "gd-sous", "Les touches"), touches);
     parties.push(el("div", "gd-sous", "Tes questions"), questions);
-    fen.replaceChildren(...parties);
+    corps.replaceChildren(...parties);
+  }
+  function repondre() {
+    const question = champ.value.trim();
+    if (!question) return;
+    const trouves = chercher(question, sujets());
+    pop();
+    if (!trouves.length) {
+      dire({ texte: `Hmm, « ${question} »… je ne vois pas. Essaie avec d'autres mots (fusée, compta, gloubis, boss, parachute…), ou choisis un sujet en dessous.` });
+      return;
+    }
+    dire(...trouves.map((t) => ({ de: `${t.sujet.emoji} ${t.q}`, texte: t.r })));
+  }
+  demande.addEventListener("submit", (e) => {
+    e.preventDefault();
+    try {
+      repondre();
+    } catch (err) {
+      console.error("[guide]", err);
+    }
+  });
+  // Les touches tapées ici restent ici (sinon Entrée ouvre le chat, Z fait avancer…).
+  champ.addEventListener("keydown", (e) => {
+    e.stopPropagation();
+    if (e.key === "Escape") champ.blur();
+  });
+
+  function ouvrir() {
+    dire({ texte: GUIDE.salut });
+    accueil();
+    champ.value = "";
     fen.hidden = false;
-    ctx.emit("son:jouer", { son: "bonus", volume: 0.35, sur: id });
+    ctx.emit("son:jouer", { son: "bonus", volume: 0.35 });
   }
   function fermer() {
-    ouvert = undefined;
     fen.hidden = true;
+    champ.blur();
     ctx.canvas.focus();
   }
 
-  let proche: { id: string; fiche: Pnj } | undefined;
+  let proche = false;
   window.addEventListener("keydown", (e) => {
     try {
-      if (ouvert && e.code === "Escape") return fermer();
+      if (!fen.hidden && e.code === "Escape") return fermer();
       if (e.code !== "KeyE" || e.repeat || isTyping()) return;
-      if (ouvert) return fermer();
-      if (proche) ouvrir(proche.id, proche.fiche);
+      if (!fen.hidden) return fermer();
+      if (proche) ouvrir();
     } catch (err) {
       console.error("[guide]", err);
     }
@@ -125,47 +191,27 @@ export default function setup(ctx: ClientContext) {
   const largeurCanevas = () => (largeurCss ||= ctx.canvas.clientWidth);
   ctx.onFrame(() => {
     const moi = ctx.component("transform").get(ctx.selfId);
+    let guide: string | undefined;
+    for (const [id] of ctx.component("pnj").entries()) guide = id;
+    const t = guide ? (ctx.pose(guide) ?? ctx.component("transform").get(guide)) : undefined;
+    const d = t && moi ? Math.hypot(moi.x - t.x, moi.y - t.y, moi.z - t.z) : Infinity;
+    proche = d < PORTEE;
+    indice.hidden = !proche || !fen.hidden;
+    // On s'éloigne : la conversation se termine.
+    if (!fen.hidden && d > PORTEE + 4) fermer();
+
+    if (!t || d > 40) {
+      nom.hidden = true;
+      return;
+    }
+    q.set(t.qx ?? 0, t.qy ?? 0, t.qz ?? 0, t.qw ?? 1);
+    haut.set(0, 3.4, 0).rotateByQuaternionToRef(q, haut);
     const w = ctx.engine.getRenderWidth();
     const h = ctx.engine.getRenderHeight();
-    const vue = ctx.camera.viewport.toGlobal(w, h);
+    const p = Vector3.Project(proj.set(t.x + haut.x, t.y + haut.y, t.z + haut.z), Matrix.IdentityReadOnly, ctx.scene.getTransformMatrix(), ctx.camera.viewport.toGlobal(w, h));
     const echelle = largeurCanevas() / w;
-    let meilleur: typeof proche;
-    let dMin = PORTEE;
-    for (const [id, v] of ctx.component("pnj").entries()) {
-      const nom = noms.get(id);
-      const t = ctx.pose(id) ?? ctx.component("transform").get(id);
-      const fiche = FICHES.get(v.cle);
-      if (!t || !nom || !fiche || !moi) {
-        if (nom) nom.hidden = true;
-        continue;
-      }
-      const d = Math.hypot(moi.x - t.x, moi.y - t.y, moi.z - t.z);
-      if (d < dMin) {
-        dMin = d;
-        meilleur = { id, fiche };
-      }
-      if (d > 30) {
-        nom.hidden = true;
-        continue;
-      }
-      // Au-dessus du « ! », le long de son haut à lui (sur la planète, il penche).
-      q.set(t.qx ?? 0, t.qy ?? 0, t.qz ?? 0, t.qw ?? 1);
-      haut.set(0, 3.4, 0).rotateByQuaternionToRef(q, haut);
-      const p = Vector3.Project(proj.set(t.x + haut.x, t.y + haut.y, t.z + haut.z), Matrix.IdentityReadOnly, ctx.scene.getTransformMatrix(), vue);
-      nom.hidden = p.z < 0 || p.z > 1;
-      nom.style.left = `${p.x * echelle}px`;
-      nom.style.top = `${p.y * echelle}px`;
-    }
-    proche = meilleur;
-    indice.hidden = !proche || !!ouvert;
-    if (proche) {
-      const texte = `E : parler à ${proche.fiche.nom}`;
-      if (indice.textContent !== texte) indice.textContent = texte;
-    }
-    // On s'éloigne : la conversation se termine.
-    if (ouvert) {
-      const t = ctx.component("transform").get(ouvert.id);
-      if (!t || !moi || Math.hypot(moi.x - t.x, moi.y - t.y, moi.z - t.z) > PORTEE + 4) fermer();
-    }
+    nom.hidden = p.z < 0 || p.z > 1;
+    nom.style.left = `${p.x * echelle}px`;
+    nom.style.top = `${p.y * echelle}px`;
   });
 }
