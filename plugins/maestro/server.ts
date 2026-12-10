@@ -176,6 +176,7 @@ export default function setup(ctx: ServerContext) {
       pv: MAESTRO.pv,
       corps: MAESTRO.corps,
       uniques: ["baguette", "violon", "diapason", "cape"],
+      dessin: "M10 92 L46 34 M8 88 L16 94 M60 74 L60 36 L88 28 L88 66 M60 44 L88 36 M54 74 A6 5 0 1 1 53.99 74 M82 66 A6 5 0 1 1 81.99 66",
 
       debut(r) {
         const t = T().get(r.boss)!;

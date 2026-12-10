@@ -9,6 +9,11 @@ partie pour tout le monde avec **un niveau de prestige de plus**, et tout devien
 - Touche **O** (ou clic sur le badge à gauche) : la liste des objectifs, qui les a faits, où on en est.
 - Un objectif terminé s'annonce chez tout le monde.
 - Sur l'Île Céleste, un socle et un panneau montrent le pourcentage. À 100 %, le bouton rouge sort.
+- **Le ciel** (idée de Simon, 10 décembre 2026) : lever la caméra (jusqu'au zénith) montre une
+  constellation par objectif, en couronne tout autour de l'horizon, titre dessous. Ses traits
+  s'allument dans l'ordre avec l'avancement. Le jour, trait bleu nuit et or ; la nuit, or lumineux.
+  Éclat quand un objectif tombe ; à 100 %, tout pulse et un rayon descend sur l'Île Céleste ; une
+  petite étoile par prestige tourne au-dessus de l'île. Code : `ciel.ts`.
 - La **relance** : objectifs à zéro, prestige + 1, tout le monde revient sur la Place (sauf ceux
   enfermés avec un boss), et **tout repart de zéro** : marmite du clicker (essence comprise), livre
   comptable (la société garde son nom), prêt et saisie du banquier, paie, compteurs du contrôleur,
@@ -38,5 +43,7 @@ partie pour tout le monde avec **un niveau de prestige de plus**, et tout devien
 
 Voir la recette « Un objectif de la carte » dans `docs/recettes.md`. En bref : écouter
 `progression:declarer` pour pousser ses objectifs, émettre `progression:avance`, et effacer son
-état de partie sur `progression:relance`. Un objectif déclaré par un plugin éteint disparaît de la
+état de partie sur `progression:relance`. Donne-lui un `dessin` (chemin SVG au trait dans un carré
+100 × 100, chaque `M` commence un trait, dans l'ordre où il se trace) : c'est sa constellation dans
+le ciel. Sans dessin, une étoile. Un objectif déclaré par un plugin éteint disparaît de la
 liste au redémarrage suivant (il ne bloque pas le 100 %).

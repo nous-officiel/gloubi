@@ -514,7 +514,12 @@ export default function setup(ctx: ServerContext) {
   });
   // Un objectif de la carte (plugin progression) : trouver le phare et remonter par son Rayon.
   ctx.on("progression:declarer", (d) => {
-    d.objectifs.push({ id: "ile-sauvage:phare", titre: "Remonter par le Rayon du phare", detail: "Sauter de la Place, traverser l'Île Sauvage jusqu'au phare et rester 3 s dans son Rayon." });
+    d.objectifs.push({
+      id: "ile-sauvage:phare",
+      titre: "Remonter par le Rayon du phare",
+      detail: "Sauter de la Place, traverser l'Île Sauvage jusqu'au phare et rester 3 s dans son Rayon.",
+      dessin: "M30 90 L70 90 M38 90 L44 36 L56 36 L62 90 M40 36 L60 36 L57 24 L43 24 Z M44 24 Q50 12 56 24 M42 56 L58 54 M40 72 L60 70 M43 30 L10 18 M43 30 L10 42 M57 30 L90 18 M57 30 L90 42",
+    });
   });
   ctx.on("player:leave", ({ id }) => {
     sousLEau.delete(id);

@@ -92,6 +92,7 @@ export default function setup(ctx: ServerContext) {
       detail: "Le solde du compte 512 dans GloubiCompta : vendre des gloubis, facturer les appels, payer moins d'amendes…",
       cible: 1_000 * (1 + d.prestige),
       unite: "€",
+      dessin: "M12 50 A38 38 0 1 1 88 50 A38 38 0 1 1 12 50 M64 34 Q58 27 50 27 Q34 28 34 50 Q34 72 50 73 Q58 73 64 66 M26 44 L54 44 M26 56 L54 56",
     });
   });
   ctx.on("world:ready", tresorerie);

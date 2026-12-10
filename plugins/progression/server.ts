@@ -165,7 +165,7 @@ export default function setup(ctx: ServerContext) {
       const par = partie.suivis[o.id]!.par;
       ctx.emit("progression:fait", { id: o.id, titre: o.titre, par });
       const e = etat();
-      ctx.broadcast("fait", { titre: o.titre, par, faits: e.faits, total: e.total });
+      ctx.broadcast("fait", { id: o.id, titre: o.titre, par, faits: e.faits, total: e.total });
       if (complet(e.faits, e.total)) ctx.broadcast("complet", { prestige: partie.prestige });
     }
     majResume();
