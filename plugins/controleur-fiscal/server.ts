@@ -218,6 +218,7 @@ export default function setup(ctx: ServerContext) {
       id: "controleur-fiscal:propre",
       titre: "Passer un contrôle fiscal sans amende",
       detail: "Le contrôleur passe de temps en temps au service compta : TVA liquidée, rien en compte d'attente, exercice clôturé…",
+      dessin: "M24 8 L62 8 L78 24 L78 92 L24 92 Z M62 8 L62 24 L78 24 M34 36 L56 36 M34 48 L68 48 M36 70 L46 80 L66 56",
     });
   });
 

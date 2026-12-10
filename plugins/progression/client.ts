@@ -1,9 +1,11 @@
 /**
  * Progression côté client : un badge à gauche (objectifs faits, prestige), la liste complète
- * avec la touche O, un bandeau quand un objectif tombe, et l'annonce de la relance.
+ * avec la touche O, un bandeau quand un objectif tombe, et l'annonce de la relance. Et les
+ * objectifs en constellations dans le ciel (voir ciel.ts).
  */
 import type { ClientContext } from "@gloubi/client/context";
 import type {} from "../son/types.js";
+import { constellations } from "./ciel.js";
 import type { Etat } from "./types.js";
 
 const isTyping = () => document.activeElement instanceof HTMLInputElement || document.activeElement instanceof HTMLTextAreaElement;
@@ -20,6 +22,7 @@ const pourcent = (e: Etat) => (e.total ? Math.floor((100 * e.faits) / e.total) :
 
 export default function setup(ctx: ClientContext) {
   let etat: Etat | undefined;
+  const ciel = constellations(ctx);
 
   // --- Le badge (cliquable) --------------------------------------------------------------------------
   const badge = el(
@@ -126,10 +129,12 @@ export default function setup(ctx: ClientContext) {
 
   ctx.onMessage<Etat>("etat", (e) => {
     etat = e;
+    ciel.etat(e);
     dessinerBadge();
     dessinerListe();
   });
-  ctx.onMessage<{ titre: string; par: string; faits: number; total: number }>("fait", (m) => {
+  ctx.onMessage<{ id: string; titre: string; par: string; faits: number; total: number }>("fait", (m) => {
+    ciel.eclat(m.id);
     annoncer(`🏆 ${m.titre}`, `${m.par ? `${m.par} · ` : ""}objectif ${m.faits}/${m.total}`);
     ctx.emit("son:jouer", { son: "bonus" });
   });

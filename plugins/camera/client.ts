@@ -24,6 +24,7 @@ const HAUTEUR = 0.8; // le point regardé, au-dessus du centre de la tête
 const EPAULE_X = 1.25; // décalage à droite, par-dessus l'épaule
 const EPAULE_Y = 0.6;
 const MARGE = 0.2; // distance gardée avec un mur, en plus de l'épaisseur de la caméra
+const LEVE_Y = 1.2; // le nez en l'air : de combien le point regardé monte (la tête reste sous l'écran)
 const RAYON = 0.3; // « épaisseur » de la caméra : elle ne frôle jamais un mur ni le sol
 const SOURIS = 0.0024; // rad par pixel, souris capturée
 
@@ -33,7 +34,9 @@ export default function setup(ctx: ClientContext) {
   camera.lowerRadiusLimit = 0.15;
   camera.upperRadiusLimit = LOIN + 1;
   camera.lowerBetaLimit = 0.2; // presque à la verticale au-dessus
-  camera.upperBetaLimit = 1.85; // un peu sous l'horizontale (le sol arrête la caméra)
+  // Jusque sous la tête : on peut regarder droit en l'air (le ciel, ses constellations). Le sol
+  // arrête la caméra, qui vient alors se coller au joueur (devenu transparent).
+  camera.upperBetaLimit = Math.PI - 0.03;
   camera.minZ = 0.05; // pas de mur « coupé » quand la caméra s'en approche
   camera.radius = DISTANCE;
   camera.beta = 1.2;
@@ -110,7 +113,11 @@ export default function setup(ctx: ClientContext) {
     epaule += (voulu - epaule) * Math.min(1, dt * 8);
     sensibilite = r.sensibilite;
     camera.fov += (r.fov - camera.fov) * Math.min(1, dt * 10);
-    const distance = r.distance ?? voulue;
+    // Le nez en l'air : la caméra vient se mettre au-dessus de la tête (vue subjective), sinon,
+    // coincée sous le joueur par le sol, elle ne verrait que lui.
+    const leve = Math.min(1, Math.max(0, (camera.beta - 1.7) / 0.4));
+    const nez = leve * leve * (3 - 2 * leve);
+    const distance = (r.distance ?? voulue) * (1 - nez) + 0.3 * nez;
 
     // Les corps des joueurs (têtes et pantins) n'arrêtent pas la caméra.
     const ignore: string[] = [];
@@ -122,7 +129,7 @@ export default function setup(ctx: ClientContext) {
     const droiteX = -Math.sin(a);
     const droiteZ = Math.cos(a);
     tete.set(p.x, p.y, p.z);
-    pivot.set(p.x + droiteX * EPAULE_X * epaule, p.y + HAUTEUR + (EPAULE_Y - HAUTEUR) * epaule, p.z + droiteZ * EPAULE_X * epaule);
+    pivot.set(p.x + droiteX * EPAULE_X * epaule, p.y + HAUTEUR + (EPAULE_Y - HAUTEUR) * epaule + LEVE_Y * nez, p.z + droiteZ * EPAULE_X * epaule);
     // Un mur juste à droite : l'épaule rentre.
     pivot.subtractToRef(tete, vers);
     const ecart = vers.length();

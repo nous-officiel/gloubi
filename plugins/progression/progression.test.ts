@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { avancer, complet, degatsJoueurs, difficulte, neuve, propre, relancer, relire, vue } from "./regles.js";
+import { avancer, complet, degatsJoueurs, dessinPropre, difficulte, neuve, propre, relancer, relire, vue } from "./regles.js";
 import setup, { APPUI_S, BOUTON } from "./server.js";
 import type { Objectif } from "./types.js";
 
@@ -20,6 +20,15 @@ describe("règles de la progression", () => {
     expect(propre({ id: "", titre: "x" })).toBeUndefined();
     expect(propre({ id: "a:b", titre: "" })).toBeUndefined();
     expect(propre({ id: "a:b", titre: "B", cible: -3 })!.cible).toBe(1);
+  });
+
+  it("garde un dessin SVG simple, refuse le reste", () => {
+    expect(propre({ id: "a:b", titre: "B" })!.dessin).toBe("");
+    expect(dessinPropre(" M10 10 L90 90 Z M5,5 Q50 0 95 5 ")).toBe("M10 10 L90 90 Z M5,5 Q50 0 95 5");
+    expect(dessinPropre("<script>")).toBe("");
+    expect(dessinPropre("L10 10")).toBe(""); // doit commencer par M
+    expect(dessinPropre(42)).toBe("");
+    expect(dessinPropre(`M0 0 ${"L1 1 ".repeat(400)}`)).toBe("");
   });
 
   it("100 % seulement si tout est fait (et qu'il y a au moins un objectif)", () => {

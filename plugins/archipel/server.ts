@@ -405,11 +405,13 @@ export default function setup(ctx: ServerContext) {
   }
   // Les exploits sont aussi des objectifs de la carte (plugin progression).
   const OBJECTIFS = [
-    { id: "archipel:tour", lieu: "le sommet de la Tour du Vertige", titre: "Atteindre le sommet de la Tour du Vertige", detail: "Au nord de la Place : 46 marches, et des planches qui tombent." },
-    { id: "archipel:celeste", lieu: "l'Île Céleste", titre: "Poser le pied sur l'Île Céleste", detail: "À l'est, de champignon en champignon jusqu'à l'île qui flotte dans le ciel." },
+    { id: "archipel:tour", lieu: "le sommet de la Tour du Vertige", titre: "Atteindre le sommet de la Tour du Vertige", detail: "Au nord de la Place : 46 marches, et des planches qui tombent.",
+      dessin: "M34 92 L34 24 L66 24 L66 92 M28 24 L28 12 L36 12 L36 18 L46 18 L46 12 L54 12 L54 18 L64 18 L64 12 L72 12 L72 24 Z M34 84 L66 74 M34 66 L66 56 M34 48 L66 38 M46 92 L46 82 L54 82 L54 92" },
+    { id: "archipel:celeste", lieu: "l'Île Céleste", titre: "Poser le pied sur l'Île Céleste", detail: "À l'est, de champignon en champignon jusqu'à l'île qui flotte dans le ciel.",
+      dessin: "M10 48 L90 48 L70 68 L58 64 L50 90 L42 66 L28 66 Z M26 48 Q24 34 36 34 Q40 20 54 26 Q66 18 72 32 Q82 32 80 48 M14 30 L18 26 M84 16 L88 20 M50 8 L50 14" },
   ];
   ctx.on("progression:declarer", (d) => {
-    for (const { id, titre, detail } of OBJECTIFS) d.objectifs.push({ id, titre, detail });
+    for (const { id, titre, detail, dessin } of OBJECTIFS) d.objectifs.push({ id, titre, detail, dessin });
   });
   // Relance de prestige : les records d'exploits repartent de zéro.
   ctx.on("progression:relance", () => {

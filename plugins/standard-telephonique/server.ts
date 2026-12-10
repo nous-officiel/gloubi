@@ -319,6 +319,7 @@ export default function setup(ctx: ServerContext) {
       detail: "Sur la Place : brancher le cordon de chaque ligne qui sonne sur le bon poste.",
       cible: 15 * (1 + d.prestige),
       unite: "appels",
+      dessin: "M24 16 Q12 20 14 34 Q22 66 54 86 Q66 92 76 82 L84 72 L68 58 L57 66 Q44 58 36 44 L44 34 L32 14 Z M60 30 Q70 32 72 42 M62 16 Q84 20 86 42",
     });
   });
 

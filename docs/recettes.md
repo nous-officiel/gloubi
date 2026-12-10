@@ -180,7 +180,14 @@ import type {} from "../progression/types.js";
 
 ctx.on("progression:declarer", (d) => {
   // d.prestige : plus il monte, plus la cible peut être haute
-  d.objectifs.push({ id: "mon-plugin:pieges", titre: "Déclencher 20 pièges", cible: 20 * (1 + d.prestige), unite: "pièges" });
+  d.objectifs.push({
+    id: "mon-plugin:pieges",
+    titre: "Déclencher 20 pièges",
+    cible: 20 * (1 + d.prestige),
+    unite: "pièges",
+    // Sa constellation dans le ciel (facultatif) : un chemin SVG au trait dans 100 × 100.
+    dessin: "M20 80 L50 20 L80 80 Z M35 60 L65 60",
+  });
 });
 ctx.emit("progression:avance", { id: "mon-plugin:pieges", ajoute: 1, par: nom }); // ou { valeur: 1 } pour du fait / pas fait
 ```

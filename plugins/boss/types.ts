@@ -43,6 +43,8 @@ export interface Espece {
   pv: number;
   /** Corps de collision (capsule debout) : on le vise, il bouscule. */
   corps: { diametre: number; hauteur: number };
+  /** Son pictogramme dans le ciel des objectifs (chemin SVG 100 × 100, voir progression/types.ts). */
+  dessin?: string;
   /** Ses objets uniques (armes ou atours du plugin combat). */
   uniques: string[];
   /** Lever de rideau : le boss vient d'apparaître au centre de la scène. */

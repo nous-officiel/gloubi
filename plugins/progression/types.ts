@@ -24,6 +24,13 @@ export interface Objectif {
   cible?: number;
   /** Unité affichée avec la valeur (« gloubis », « € », « appels »). */
   unite?: string;
+  /**
+   * Son pictogramme dans le ciel : un chemin SVG au trait dans un carré 100 × 100 (y vers le bas),
+   * en commandes absolues, chaque « M » commençant un trait. Les traits s'allument dans l'ordre
+   * avec l'avancement, comme une constellation qu'on trace. Sans dessin : une étoile.
+   *   dessin: "M20 45 L80 45 L74 80 Q50 90 26 80 Z M38 35 Q42 25 38 18"
+   */
+  dessin?: string;
 }
 
 /** Un objectif et où on en est, tel que les clients le reçoivent. */
@@ -34,6 +41,8 @@ export interface ObjectifVu {
   detail: string;
   cible: number;
   unite: string;
+  /** Chemin SVG (100 × 100) ; "" = l'étoile par défaut. */
+  dessin: string;
   valeur: number;
   fait: boolean;
   /** Qui l'a terminé (nom), et quand (ms). */
