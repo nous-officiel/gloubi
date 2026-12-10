@@ -14,6 +14,7 @@ import {
   type Physics6DoFLimit,
   type PhysicsBody,
   type PhysicsEngine,
+  type PhysicsEngineV2,
   type PhysicsShape,
   Quaternion,
   type Scene,
@@ -109,12 +110,67 @@ export function applyGravity(l: { body: PhysicsBody; gravity?: number }, gravity
   l.gravity = g;
 }
 
-/** État de vol d'un corps lancé. */
+/** État de vol d'un corps lancé, et de ses sauts. */
 export interface Flight {
   /** Secondes de vol libre écoulées (piloté par `move` seulement quand undefined). */
   flying?: number;
   /** Vitesse horizontale tenue pendant le vol (rien ne freine un lancer, pas même un pantin). */
   flyVel?: { x: number; z: number };
+  /** Secondes depuis le dernier contact avec le sol (0 = au sol). */
+  air?: number;
+  /** Juste après un saut : secondes pendant lesquelles le sol (encore tout près) ne compte pas. */
+  lift?: number;
+  /** Appui sur saut gardé en attendant le sol : secondes restantes (0 = aucun). */
+  wantJump?: number;
+  /** Demi-hauteur de la forme du corps (calculée une fois), pour chercher le sol dessous. */
+  reach?: number;
+  /** Facteur de pesanteur appliqué (voir `body.gravity`). */
+  gravity?: number;
+}
+
+/**
+ * Réglages du saut. Avec le pantin des peeps, tout le corps part d'un bloc : hauteur ≈ jumpSpeed² / (2 × 9,81).
+ */
+export const JUMP = {
+  /** On peut encore sauter un court instant après avoir quitté le sol (bord d'une plateforme, bosse). */
+  coyote: 0.12,
+  /** Un appui un peu trop tôt (avant d'atterrir) est gardé ce temps-là. */
+  buffer: 0.15,
+  /** Après un saut, le sol tout proche ne compte plus pendant ce temps (pas de double saut au décollage). */
+  lift: 0.2,
+  /** Pesanteur en plus à la descente (× 9,81) : on monte franchement, on retombe vite, ça ne flotte pas. */
+  fallBoost: 0.6,
+  /** Le sol est cherché jusqu'à cette distance sous le corps, en plus de sa demi-hauteur (m), et un peu plus loin sur les pentes. */
+  margin: 0.15,
+};
+
+const GRAVITY = 9.81;
+const down = new Vector3();
+const from = new Vector3();
+
+/**
+ * Le corps touche-t-il le sol ? Un rayon part de son centre vers le bas et doit toucher
+ * autre chose que lui et son groupe (son pantin) juste sous lui.
+ */
+export function onGround(body: PhysicsBody, f: Flight, group: readonly PhysicsBody[] = []): boolean {
+  const physics = body.transformNode.getScene().getPhysicsEngine() as unknown as PhysicsEngineV2 | null;
+  if (!physics?.raycast) return false;
+  if (f.reach === undefined) {
+    const box = body.shape?.getBoundingBox();
+    f.reach = box ? Math.max(0.05, box.extendSize.y) : 0.5;
+  }
+  const p = body.transformNode.position;
+  from.copyFrom(p);
+  // Un peu plus loin que la demi-hauteur : une boule sur une pente touche le sol de biais.
+  down.set(p.x, p.y - f.reach * 1.45 - JUMP.margin, p.z);
+  for (let i = 0; i < 6; i++) {
+    const r = physics.raycast(from, down, { ignoreBody: body });
+    if (!r.hasHit) return false;
+    if (r.body && r.body !== body && !group.includes(r.body)) return true;
+    from.copyFrom(r.hitPoint).y -= 0.02; // c'est nous (un membre) : on passe à travers
+    if (from.y <= down.y) return false;
+  }
+  return false;
 }
 
 /** Un lancer avec une composante horizontale fait passer en vol libre. */
@@ -173,8 +229,10 @@ export function brake(vel: Vector3, fall: number, dt: number): void {
 
 /**
  * Pilotage d'un corps dynamique par une intention de déplacement (`move`) :
- * vitesse horizontale imposée, saut si au sol ; en vol, la trajectoire du lancer
- * est tenue jusqu'à l'atterrissage.
+ * vitesse horizontale imposée, saut si au sol (ou presque, voir JUMP) ; en vol, la
+ * trajectoire du lancer est tenue jusqu'à l'atterrissage.
+ * `group` : les corps qui lui sont articulés (le pantin d'un peep). Ils sautent avec lui,
+ * sinon leur poids retient la tête au sol.
  */
 export function pilot(
   body: PhysicsBody,
@@ -183,9 +241,12 @@ export function pilot(
   f: Flight,
   dt: number,
   vel: Vector3,
+  group: readonly PhysicsBody[] = [],
 ): void {
   body.getLinearVelocityToRef(vel);
-  const grounded = Math.abs(vel.y) < 0.05;
+  f.lift = Math.max(0, (f.lift ?? 0) - dt);
+  const grounded = f.lift <= 0 && onGround(body, f, group);
+  f.air = grounded ? 0 : (f.air ?? 0) + dt;
   if (f.flying !== undefined) {
     // Lancé : la trajectoire n'appartient plus au joueur jusqu'à l'atterrissage.
     f.flying += dt;
@@ -200,7 +261,33 @@ export function pilot(
   }
   vel.x = m.x * m.speed;
   vel.z = m.z * m.speed;
-  if (jump && grounded) vel.y = m.jumpSpeed;
-  brake(vel, m.fall ?? 0, dt);
+  f.wantJump = jump ? JUMP.buffer : Math.max(0, (f.wantJump ?? 0) - dt);
+  const fall = m.fall ?? 0;
+  if (f.wantJump > 0 && f.air <= JUMP.coyote && m.jumpSpeed > 0) {
+    // Tout le groupe décolle ensemble, à la même vitesse verticale.
+    vel.y = m.jumpSpeed;
+    for (const o of group) {
+      if (o === body) continue;
+      o.getLinearVelocityToRef(tmp);
+      tmp.y = m.jumpSpeed;
+      o.setLinearVelocity(tmp);
+    }
+    f.wantJump = 0;
+    f.air = JUMP.coyote + dt; // plus de « coyote » : un seul saut par décollage
+    f.lift = JUMP.lift;
+  } else if (!grounded && vel.y < 0 && fall <= 0 && (f.gravity ?? 1) > 0) {
+    // À la descente, on retombe un peu plus vite (tout le groupe, pour ne pas étirer le pantin).
+    const dv = GRAVITY * JUMP.fallBoost * (f.gravity ?? 1) * dt;
+    vel.y -= dv;
+    for (const o of group) {
+      if (o === body) continue;
+      o.getLinearVelocityToRef(tmp);
+      tmp.y -= dv;
+      o.setLinearVelocity(tmp);
+    }
+  }
+  brake(vel, fall, dt);
   body.setLinearVelocity(vel);
 }
+
+const tmp = new Vector3();

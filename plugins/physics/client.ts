@@ -163,8 +163,11 @@ function start(ctx: ClientContext, havok: unknown, early: Early) {
     a.x !== t.x || a.y !== t.y || a.z !== t.z || a.qx !== t.qx || a.qy !== t.qy || a.qz !== t.qz || a.qw !== t.qw;
 
   let predicted: string[] = [];
+  /** Corps simulés de chaque groupe articulé (par ancre), pour que tout un pantin saute d'un bloc. */
+  let groups = new Map<string, PhysicsBody[]>();
   /** Ancres des groupes simulés près de nous (hystérésis entre NEAR_IN et NEAR_OUT). */
   let nearAnchors = new Set<string>();
+  let groupAnchor = new Map<string, string>();
 
   /** Met la simulation locale au niveau des composants : corps créés, changés, déplacés. */
   function sync() {
@@ -179,6 +182,7 @@ function start(ctx: ClientContext, havok: unknown, early: Early) {
       if (Math.hypot(t.x - head.x, t.y - head.y, t.z - head.z) < (nearAnchors.has(anchor) ? NEAR_OUT : NEAR_IN)) near.add(anchor);
     }
     nearAnchors = near;
+    groupAnchor = anchorOf;
 
     for (const id of locals.keys()) if (!bodies.get(id) || !transforms.get(id)) destroy(id);
     for (const [id, b] of bodies.entries()) {
@@ -228,6 +232,14 @@ function start(ctx: ClientContext, havok: unknown, early: Early) {
       if (constraints.has(id) || !simulated(a) || !simulated(b) || id === j.to) continue;
       constraints.set(id, { constraint: makeJoint(scene, a!, b!, j), self: a!.body, to: b!.body, key: jointKey(j) });
     }
+    groups = new Map();
+    for (const [id, l] of locals) {
+      if (l.kind !== "self" && l.kind !== "near") continue;
+      const a = groupAnchor.get(id) ?? id;
+      const g = groups.get(a) ?? [];
+      g.push(l.body);
+      groups.set(a, g);
+    }
 
     // Prédire seulement quand tout notre groupe existe localement.
     const ids = [...anchorOf].filter(([id, anchor]) => anchor === mine && locals.get(id)?.kind === "self").map(([id]) => id);
@@ -235,6 +247,12 @@ function start(ctx: ClientContext, havok: unknown, early: Early) {
     if (ids.join("|") !== predicted.join("|")) predicted = ids.includes(self) ? ids : [];
   }
 
+  /** État du saut tel que le serveur l'a laissé (sans `motion` : comme au sol). */
+  const restoreJump = (l: Local, m: { air: number; lift: number; wantJump: number } | undefined) => {
+    l.air = m?.air ?? 0;
+    l.lift = m?.lift ?? 0;
+    l.wantJump = m?.wantJump ?? 0;
+  };
   const vel = new Vector3();
   const predictor: Predictor = {
     entities: () => predicted,
@@ -253,6 +271,7 @@ function start(ctx: ClientContext, havok: unknown, early: Early) {
           l.body.setAngularVelocity(vel.set(m.wx, m.wy, m.wz));
           l.flying = m.fly >= 0 ? m.fly : undefined;
           l.flyVel = { x: m.fvx, z: m.fvz };
+          restoreJump(l, m);
         } else {
           const dt = l.seen ? (now - l.seen.time) / 1000 : 0;
           if (l.seen && dt > 0.01 && dt < 0.25) vel.set((t.x - l.seen.x) / dt, (t.y - l.seen.y) / dt, (t.z - l.seen.z) / dt);
@@ -272,6 +291,7 @@ function start(ctx: ClientContext, havok: unknown, early: Early) {
         l.body.setAngularVelocity(vel.set(m?.wx ?? 0, m?.wy ?? 0, m?.wz ?? 0));
         l.flying = m && m.fly >= 0 ? m.fly : undefined;
         l.flyVel = { x: m?.fvx ?? 0, z: m?.fvz ?? 0 };
+        restoreJump(l, m);
       }
     },
     step(input, { dt }) {
@@ -282,7 +302,7 @@ function start(ctx: ClientContext, havok: unknown, early: Early) {
         // Comme le serveur (plugin movement) : jamais plus vite que la vitesse prévue.
         const len = Math.hypot(want.x, want.z);
         const k = len > 1 ? 1 / len : 1;
-        pilot(head.body, { x: want.x * k, z: want.z * k, speed: m.speed, jumpSpeed: m.jumpSpeed, fall: m.fall }, want.jump, head, dt, vel);
+        pilot(head.body, { x: want.x * k, z: want.z * k, speed: m.speed, jumpSpeed: m.jumpSpeed, fall: m.fall }, want.jump, head, dt, vel, groups.get(groupAnchor.get(self) ?? self));
         // Parachute : le pantin descend doucement aussi (comme sur le serveur).
         if (m.fall > 0) {
           for (const id of predicted) {
@@ -298,7 +318,7 @@ function start(ctx: ClientContext, havok: unknown, early: Early) {
       for (const [id, l] of locals) {
         if (l.kind !== "near") continue;
         const om = moves.get(id);
-        if (om && ctx.component("player").get(id)) pilot(l.body, om, false, l, dt, vel);
+        if (om && ctx.component("player").get(id)) pilot(l.body, om, false, l, dt, vel, groups.get(groupAnchor.get(id) ?? id));
       }
       for (let i = 0; i < SUB_STEPS; i++) physics._step(dt / SUB_STEPS);
     },
