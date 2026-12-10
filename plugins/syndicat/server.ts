@@ -86,6 +86,11 @@ export default function setup(ctx: ServerContext) {
   let chant = 0;
 
   const etat = () => (table ? negociations.get(table) : undefined);
+  // Relance de prestige (plugin progression) : les compteurs repartent de zéro.
+  ctx.on("progression:relance", () => {
+    Object.assign(stats, { manifs: 0, accords: 0, primes: 0 });
+    ctx.store.set("stats", stats);
+  });
   const nomDe = (id: string) => ctx.component("player")?.get(id)?.name ?? "quelqu'un";
   const grevistes = () => ctx.world.query("player").filter((id) => ctx.component("salarie")?.get(id)?.greve);
   const annoncer = (texte: string, type: string) => ctx.broadcast("annonce", { texte, type });

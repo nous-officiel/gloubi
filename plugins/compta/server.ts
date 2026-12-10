@@ -25,6 +25,7 @@ import {
 } from "./livre.js";
 import { DUREE_MAX, preparerCession, preparerDotations, preparerImmobilisation, preparerSuppressionImmo } from "./immobilisations.js";
 import { auditer } from "./rapports.js";
+import type {} from "../progression/types.js";
 import "./types.js";
 
 const aujourdhui = () => new Date().toISOString().slice(0, 10);
@@ -70,7 +71,38 @@ export default function setup(ctx: ServerContext) {
     const nouvelles =
       op.type === "ecriture" || op.type === "cession" ? [op.ecriture] : op.type === "cloture" || op.type === "dotations" ? op.ecritures : [];
     for (const ecriture of nouvelles) ctx.emit("compta:ecriture", { ecriture });
+    tresorerie();
   };
+
+  // Un objectif de la carte (plugin progression) : une trésorerie en bonne santé (comptes 512…, en €).
+  const tresorerie = () => {
+    let solde = 0;
+    for (const e of livre.ecritures) {
+      if (e.journal === "AN") continue;
+      for (const l of e.lignes) if (l.compte.startsWith("512")) solde += l.debit - l.credit;
+    }
+    ctx.emit("progression:avance", { id: "compta:tresorerie", valeur: Math.floor(solde / 100) });
+  };
+  ctx.on("progression:declarer", (d) => {
+    d.objectifs.push({
+      id: "compta:tresorerie",
+      titre: "Avoir de l'argent à la banque",
+      detail: "Le solde du compte 512 dans GloubiCompta : vendre des gloubis, facturer les appels, payer moins d'amendes…",
+      cible: 1_000 * (1 + d.prestige),
+      unite: "€",
+    });
+  });
+  ctx.on("world:ready", tresorerie);
+  // Relance de prestige (plugin progression) : un livre neuf. La société garde son nom ;
+  // `rev` continue de monter pour que les clients voient le changement, et on leur renvoie tout.
+  ctx.on("progression:relance", () => {
+    const { rev, societe } = livre;
+    for (const k of Object.keys(livre)) delete (livre as unknown as Record<string, unknown>)[k];
+    Object.assign(livre, nouveauLivre(aujourdhui()), { rev: rev + 1, societe });
+    ctx.store.set("livre", livre);
+    ctx.broadcast("livre", livre);
+    tresorerie();
+  });
 
   /** Enregistre une commande : `preparer` fabrique l'opération ou lève une ErreurCompta (renvoyée au joueur). */
   /** Des ordinateurs, mais aucun en état de marche (logiciel « saisi » : voir plugins/banquier). */

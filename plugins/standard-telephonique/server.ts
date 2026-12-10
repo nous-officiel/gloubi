@@ -1,6 +1,7 @@
 import type { ComponentStore, ServerContext } from "@gloubi/server/context";
 import type { Components } from "@gloubi/shared";
 import { z } from "zod";
+import type {} from "../progression/types.js";
 import "./types.js";
 
 /**
@@ -301,6 +302,24 @@ export default function setup(ctx: ServerContext) {
     hangUp(callId, `${call.caller} joint ${post}. Bel orchestre !`);
     ctx.sendTo(from, "feedback", { ok: true, text: `Parfait : ${call.caller} (${call.city}) joint ${post}. ${total} au compteur.` });
     ctx.emit("standard:patched", { id: from, caller: call.caller, city: call.city, dest: call.dest });
+    ctx.emit("progression:avance", { id: "standard-telephonique:appels", ajoute: 1, par: ctx.component("player")?.get(from)?.name });
+  });
+
+  // Relance de prestige : les compteurs des opératrices et opérateurs repartent de zéro.
+  ctx.on("progression:relance", () => {
+    for (const k of ctx.store.keys("total:")) ctx.store.delete(k);
+    for (const [, sc] of score.entries()) sc.points = 0;
+  });
+
+  // Un objectif de la carte (plugin progression) : tenir le standard. Plus de prestige, plus d'appels.
+  ctx.on("progression:declarer", (d) => {
+    d.objectifs.push({
+      id: "standard-telephonique:appels",
+      titre: "Tenir le standard téléphonique",
+      detail: "Sur la Place : brancher le cordon de chaque ligne qui sonne sur le bon poste.",
+      cible: 15 * (1 + d.prestige),
+      unite: "appels",
+    });
   });
 
   // Rendre le cordon.

@@ -110,6 +110,18 @@ export default function setup(ctx: ServerContext) {
     a.refus = etat.refus;
   };
 
+  // Relance de prestige (plugin progression) : la compta repart de zéro, la banque aussi.
+  ctx.on("progression:relance", () => {
+    for (const [, o] of ctx.component("ordinateur")?.entries() ?? []) if (o.logiciel === "saisi") o.logiciel = "compta";
+    partir();
+    for (const k of Object.keys(etat) as Array<keyof Etat>) delete etat[k];
+    etat.refus = 0;
+    decouvert = 0;
+    retour = 0;
+    sauver();
+    publier();
+  });
+
   ctx.on("world:ready", () => {
     agence = ctx.world.create();
     agences.add(agence);

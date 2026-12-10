@@ -263,6 +263,18 @@ describe("serveur", () => {
     expect(ctx.emit).toHaveBeenCalledWith("compta:ecriture", expect.anything());
   });
 
+  it("repart d'un livre neuf à la relance de prestige, et signale la trésorerie", () => {
+    const { ctx, handlers, listeners, data } = fakeCtx();
+    handlers.ecrire!("a", saisie(100));
+    expect(ctx.emit).toHaveBeenCalledWith("progression:avance", { id: "compta:tresorerie", valeur: -1 });
+    listeners["progression:relance"]!({ prestige: 1, par: "Zorg" });
+    const livre = data.get("livre") as Livre;
+    expect(livre.ecritures).toEqual([]);
+    expect(livre.rev).toBe(2);
+    expect(ctx.broadcast).toHaveBeenLastCalledWith("livre", livre);
+    expect(ctx.emit).toHaveBeenLastCalledWith("progression:avance", { id: "compta:tresorerie", valeur: 0 });
+  });
+
   it("explique les refus sans planter, et ignore les messages absurdes", () => {
     const { ctx, handlers } = fakeCtx();
     handlers.ecrire!("a", saisie(99));

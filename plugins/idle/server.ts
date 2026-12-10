@@ -4,9 +4,10 @@
  */
 import type { GameEvents, ServerContext } from "@gloubi/server/context";
 import { z } from "zod";
+import type {} from "../progression/types.js";
 import {
   advance, bougerCours, buy, buyCapacity, buyUpgrade, capacity, click, COURS_PERIODE_S, essenceGain, FRENZY_MAX, FRENZY_WINDOW_MS,
-  fmt, levelOf, loadState, LOTS, MACHINES, OFFLINE_CAP_S, saisieVente, vidange, view,
+  fmt, freshState, levelOf, loadState, LOTS, MACHINES, OFFLINE_CAP_S, saisieVente, vidange, view,
 } from "./game.js";
 import { distXZ, ILE, MARMITE, PASSERELLE, STIR_RADIUS_SERVER } from "./lieu.js";
 
@@ -46,6 +47,28 @@ export default function setup(ctx: ServerContext) {
   let sinceSync = 0;
   let sinceSave = 0;
   let sinceCours = 0;
+  let sinceObjectif = 0;
+
+  // Objectifs de la carte (plugin progression).
+  ctx.on("progression:declarer", (d) => {
+    d.objectifs.push({
+      id: "idle:produire",
+      titre: "Remplir la marmite de gloubis",
+      detail: "Sur l'Île du Gloubi (touche I) : touiller, acheter des machines. Gloubis produits en tout.",
+      cible: 1_000_000 * 10 ** d.prestige,
+      unite: "gloubis",
+    });
+    d.objectifs.push({ id: "idle:vendre", titre: "Vendre un lot de gloubis", detail: "Onglet Marché de Gloubi Idle : la vente passe dans GloubiCompta." });
+  });
+  // Relance de prestige (plugin progression) : une marmite neuve, sans essence ni machines.
+  ctx.on("progression:relance", () => {
+    Object.assign(state, freshState(Date.now()));
+    votes.clear();
+    lastClick.clear();
+    level = 1;
+    save();
+    sync();
+  });
 
   const nameOf = (id: string) => ctx.component("player")?.get(id)?.name ?? "?";
   const connected = () => [...(ctx.component("player")?.entries() ?? [])].length;
@@ -153,6 +176,11 @@ export default function setup(ctx: ServerContext) {
       sinceSync = 0;
       sync();
     }
+    sinceObjectif += dt;
+    if (sinceObjectif >= 2) {
+      sinceObjectif = 0;
+      ctx.emit("progression:avance", { id: "idle:produire", valeur: state.lifetime });
+    }
     if (sinceSave >= SAVE_EVERY_S) {
       sinceSave = 0;
       save();
@@ -219,6 +247,7 @@ export default function setup(ctx: ServerContext) {
     state.gloubis -= lot;
     ctx.broadcast("sold", { name, lot, ttc: ht + tva });
     ctx.emit("idle:vente", { id: from, name, lot, ht });
+    ctx.emit("progression:avance", { id: "idle:vendre", valeur: 1, par: name });
     sync();
     save();
   });

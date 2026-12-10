@@ -170,6 +170,26 @@ Un objet que ton boss lâche et que le combat ne connaît pas : pose un `butin` 
 écoute `combat:ramasse` (mets `pris = true`). Un unique : une ligne dans `plugins/combat/armes.ts`
 avec `rarete: "unique"`.
 
+## Un objectif de la carte (et le prestige)
+
+Les objectifs sont communs à tous et gardés en base (plugin `progression`, touche O). Ton plugin
+déclare les siens quand on les lui demande, et signale ses progrès ; pas besoin de `dependsOn` :
+
+```ts
+import type {} from "../progression/types.js";
+
+ctx.on("progression:declarer", (d) => {
+  // d.prestige : plus il monte, plus la cible peut être haute
+  d.objectifs.push({ id: "mon-plugin:pieges", titre: "Déclencher 20 pièges", cible: 20 * (1 + d.prestige), unite: "pièges" });
+});
+ctx.emit("progression:avance", { id: "mon-plugin:pieges", ajoute: 1, par: nom }); // ou { valeur: 1 } pour du fait / pas fait
+```
+
+À 100 %, un bouton sort sur l'Île Céleste et relance tout au prestige suivant : si ton plugin
+garde un état de partie (scores, stock, records), efface-le dans `ctx.on("progression:relance", …)`.
+Pour rendre ton idée plus dure avec le prestige : `const d = { facteur: 1, prestige: 0 };
+ctx.emit("progression:difficulte", d)` (exemple : les pv des boss). Détails dans `plugins/progression/README.md`.
+
 ## Réagir à ce que fait un autre plugin
 
 Écoute ses événements, lis ou modifie ses composants. Pour changer une règle d'un autre plugin,

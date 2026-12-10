@@ -1,0 +1,6 @@
+{
+  "name": "progression",
+  "description": "Les objectifs de la carte, partagés par tous et gardés en base : chaque plugin déclare les siens (vaincre le Maestro, produire des gloubis…). À 100 %, un bouton apparaît sur l'Île Céleste : il relance la partie pour tout le monde avec un niveau de prestige de plus, et tout devient plus dur. Touche O pour voir les objectifs.",
+  "dependsOn": [],
+  "priority": -2
+}
