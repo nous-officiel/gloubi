@@ -1,6 +1,7 @@
 import { Quaternion, Vector3 } from "@babylonjs/core";
 import { describe, expect, it } from "vitest";
-import { HEAD, PARTS, pivotIn, placeAround, restPoses, SCALE, UPSIDE_DOWN } from "./rig.js";
+import { haut, PLANETE_PREVUE } from "../physics/planete.js";
+import { HEAD, PARTS, pivotIn, placeAround, restPoses, SCALE, UPSIDE_DOWN, upsideDownAt } from "./rig.js";
 
 const close = (a: Vector3, b: Vector3) => expect(Vector3.Distance(a, b)).toBeLessThan(1e-5);
 
@@ -34,5 +35,18 @@ describe("pantin des peeps", () => {
     // Tête en bas : le torse est AU-DESSUS de la tête, à environ un rayon.
     const torso = placed.get("torso")!.pos;
     expect(torso.y).toBeGreaterThan(5 + HEAD.radius * SCALE * 0.9);
+  });
+
+  it("au départ, le corps est au-dessus de la tête selon le haut local, même sur le flanc de la planète", () => {
+    const p = PLANETE_PREVUE;
+    // Au pôle nord, sur l'équateur, et à mi-chemin.
+    for (const dir of [new Vector3(0, 1, 0), new Vector3(1, 0, 0), new Vector3(0, 1, -1).normalize(), new Vector3(-0.3, -0.2, 0.9).normalize()]) {
+      const head = dir.scale(p.rayon + 2).addInPlace(new Vector3(p.x, p.y, p.z));
+      const up = haut(head.x, head.y, head.z, new Vector3(), p);
+      const torso = placeAround(head, upsideDownAt(head, p)).get("torso")!.pos;
+      // Le torse s'éloigne de la tête le long du haut local (presque pas de côté).
+      const d = torso.subtract(head);
+      expect(Vector3.Dot(d, up)).toBeGreaterThan(d.length() * 0.95);
+    }
   });
 });
