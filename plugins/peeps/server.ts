@@ -11,11 +11,15 @@
  */
 import { Vector3 } from "@babylonjs/core";
 import type { ServerContext } from "@gloubi/server/context";
-import { capsuleSize, HEAD, LIMB_LAYER, PARTS, pivotIn, placeAround, restPoses, SCALE, UPSIDE_DOWN, type Pose } from "./rig.js";
+import { capsuleSize, HEAD, LIMB_LAYER, PARTS, pivotIn, placeAround, restPoses, SCALE, upsideDownAt, type Pose } from "./rig.js";
 import "./types.js";
 
-/** Au-delà, le corps est loin de la tête : elle a été téléportée (réapparition). */
-const TELEPORT_DISTANCE = 3;
+/**
+ * Au-delà, le corps est loin de la tête : elle a été téléportée (réapparition, salle du boss…).
+ * Le torse est à ~0,77 m de la tête et les articulations ne s'étirent pas : 1,5 m ne se voit
+ * qu'après une téléportation, même courte (une réapparition près de là où l'on est mort).
+ */
+const TELEPORT_DISTANCE = 1.5;
 
 export default function setup(ctx: ServerContext) {
   const peeps = ctx.defineComponent("peep", { color: { type: "string", default: "#ffffff" } });
@@ -29,11 +33,12 @@ export default function setup(ctx: ServerContext) {
     Object.assign(t, { x: p.pos.x, y: p.pos.y, z: p.pos.z, qx: p.rot.x, qy: p.rot.y, qz: p.rot.z, qw: p.rot.w });
   };
 
-  /** Pose tout le pantin tête en bas autour de la position actuelle de la tête. */
+  /** Pose tout le pantin tête en bas autour de la position actuelle de la tête (selon le haut local de la planète). */
   const reset = (owner: string) => {
     const t = ctx.component("transform")!.get(owner);
     if (!t) return;
-    const poses = placeAround(new Vector3(t.x, t.y, t.z), UPSIDE_DOWN, rest);
+    const head = new Vector3(t.x, t.y, t.z);
+    const poses = placeAround(head, upsideDownAt(head), rest);
     write(owner, poses.get("head")!);
     for (const [part, id] of rigs.get(owner) ?? []) write(id, poses.get(part)!);
   };

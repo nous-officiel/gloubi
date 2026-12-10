@@ -6,6 +6,7 @@
  * les positions des os (voir README.md) et ajuste les tailles.
  */
 import { Quaternion, Vector3 } from "@babylonjs/core";
+import { haut, type Planete, PLANETE, redresse } from "../physics/planete.js";
 
 /** Taille du peep dans le monde (le modèle mesure 1,9 de haut, la tête ~1,45 de large). */
 export const SCALE = 0.75;
@@ -111,6 +112,11 @@ export function pivotIn(rest: Pose, pivot: V3): Vector3 {
 
 /** Rotation de départ : la tête en bas, le corps en l'air. */
 export const UPSIDE_DOWN = Quaternion.RotationAxis(new Vector3(0, 0, 1), Math.PI);
+
+/** Rotation de départ à cet endroit : tête en bas selon le haut local de la planète (pas celui du monde). */
+export function upsideDownAt(at: Vector3, p: Planete | null = PLANETE): Quaternion {
+  return redresse(haut(at.x, at.y, at.z, new Vector3(), p), new Quaternion()).multiply(UPSIDE_DOWN);
+}
 
 /**
  * Place tout le pantin autour de la tête : la tête au centre `head`, le tout tourné de `rot`.
