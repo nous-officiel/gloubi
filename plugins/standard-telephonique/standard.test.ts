@@ -147,7 +147,7 @@ describe("standard-telephonique (serveur)", () => {
     expect(c.sent.at(-1)).toMatchObject({ to: "p1", type: "feedback", payload: { ok: true } });
     expect(c.scoreStore().get("p1")).toMatchObject({ points: 1 });
     expect(c.data.get("total:Zorg")).toBe(1);
-    expect(c.emitted).toContainEqual({ name: "standard:patched", data: { id: "p1", caller: call.caller, dest: call.dest } });
+    expect(c.emitted).toContainEqual({ name: "standard:patched", data: { id: "p1", caller: call.caller, city: call.city, dest: call.dest } });
     expect(c.cordStore().has(cordId)).toBe(false);
   });
 
@@ -165,6 +165,7 @@ describe("standard-telephonique (serveur)", () => {
     expect(c.callStore().size).toBe(0);
     expect(c.cordStore().size).toBe(0);
     expect(c.broadcasts.some((b) => b.type === "hangup")).toBe(true);
+    expect(c.emitted).toContainEqual({ name: "standard:perdu", data: { id: "p1", caller: call.caller, city: call.city, dest: call.dest, raison: "mauvais-poste" } });
   });
 
   it("refuse de prendre un cordon loin du standard", () => {
@@ -207,6 +208,7 @@ describe("standard-telephonique (serveur)", () => {
     expect(c.callStore().has(id)).toBe(false);
     expect(c.cordStore().size).toBe(0);
     expect(c.broadcasts.at(-1)?.type).toBe("hangup");
+    expect(c.emitted).toContainEqual({ name: "standard:perdu", data: { caller: call.caller, city: call.city, dest: call.dest, raison: "impatience" } });
   });
 
   it("rend le cordon au clic droit (cancel)", () => {
