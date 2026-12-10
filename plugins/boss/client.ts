@@ -245,13 +245,13 @@ export default function setup(ctx: ClientContext) {
     const pup = proche && ctx.component("pupitre").get(proche.id);
     if (proche && pup) {
       carte.style.display = "flex";
-      carteTitre.textContent = pup.nom;
-      carteMsg.textContent = pup.message;
+      ecrit(carteTitre, pup.nom);
+      ecrit(carteMsg, pup.message);
       jaugeR.style.width = `${Math.round(pup.jauge * 100)}%`;
-      carteInfo.textContent = `${pup.joueurs} joueur${pup.joueurs > 1 ? "s" : ""} dans le hall → puissance ${affiche(pup.mult)}`;
-      carteRecord.textContent = pup.record;
+      ecrit(carteInfo, `${pup.joueurs} joueur${pup.joueurs > 1 ? "s" : ""} dans le hall → puissance ${affiche(pup.mult)}`);
+      ecrit(carteRecord, pup.record);
       const ici = proche.d < pup.rayon;
-      invite.textContent = ici ? (dirige ? "Tu diriges ! Ne lâche pas E…" : "Maintiens E pour diriger l'orchestre") : "";
+      ecrit(invite, ici ? (dirige ? "Tu diriges ! Ne lâche pas E…" : "Maintiens E pour diriger l'orchestre") : "");
     } else carte.style.display = "none";
     aPortee = !!proche && !!pup && proche.d < pup.rayon;
     if (!aPortee) diriger(false);
@@ -265,11 +265,16 @@ export default function setup(ctx: ClientContext) {
       }
     }
     aide.style.display = surSortie ? "block" : "none";
-    aide.textContent = "Sortie de secours : reste dessus 2 s pour quitter la représentation";
+    ecrit(aide, "Sortie de secours : reste dessus 2 s pour quitter la représentation");
 
     if (grandFin && performance.now() > grandFin) {
       grand.style.opacity = "0";
       grandFin = 0;
     }
   });
+}
+
+/** N'écrit le texte que s'il change : le réécrire à chaque image refait la mise en page. */
+function ecrit(el: HTMLElement, texte: string) {
+  if (el.textContent !== texte) el.textContent = texte;
 }

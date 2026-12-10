@@ -148,6 +148,11 @@ export default function setup(ctx: ClientContext) {
 
   // ---------------------------------------------------------------- affichage
   const proj = new Vector3();
+  // Largeur CSS du canevas, relue seulement après un redimensionnement : la lire à chaque image
+  // force le navigateur à recalculer la mise en page (coûteux, voir la trace de perf).
+  let largeurCss = 0;
+  ctx.engine.onResizeObservable.add(() => void (largeurCss = 0));
+  const largeurCanevas = () => (largeurCss ||= ctx.canvas.clientWidth);
   ctx.onFrame(() => {
     if (finAnnonce && performance.now() > finAnnonce) annonce.hidden = !!(finAnnonce = 0);
 
@@ -169,7 +174,7 @@ export default function setup(ctx: ClientContext) {
     // Slogans sur les pancartes.
     const w = ctx.engine.getRenderWidth();
     const h = ctx.engine.getRenderHeight();
-    const echelle = ctx.canvas.clientWidth / w;
+    const echelle = largeurCanevas() / w;
     const vue = ctx.camera.viewport.toGlobal(w, h);
     let n = 0;
     for (const [id, p] of ctx.component("pancarte").entries()) {

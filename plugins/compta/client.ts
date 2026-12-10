@@ -241,7 +241,8 @@ export default function setup(ctx: ClientContext) {
       }
       proche = meilleur;
     }
-    indice.textContent = proche ? "E : allumer GloubiCompta 3000" : "🔒 Ordinateur saisi par la banque";
+    const texteIndice = proche ? "E : allumer GloubiCompta 3000" : "🔒 Ordinateur saisi par la banque";
+    if (indice.textContent !== texteIndice) indice.textContent = texteIndice;
     indice.hidden = (!proche && !saisiProche) || app.ouvert;
   });
 

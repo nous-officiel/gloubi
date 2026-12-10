@@ -310,11 +310,14 @@ export default function setup(ctx: ClientContext) {
     }
 
     const points = ctx.component("operatorScore").get(ctx.selfId)?.points ?? 0;
-    hud.textContent = `${points} appel${points > 1 ? "s" : ""} patché${points > 1 ? "s" : ""}`;
+    const texteHud = `${points} appel${points > 1 ? "s" : ""} patché${points > 1 ? "s" : ""}`;
+    if (hud.textContent !== texteHud) hud.textContent = texteHud;
 
-    carnet.textContent = lines.length
+    // N'écrire que si ça change : réécrire le texte à chaque image refait la mise en page.
+    const texteCarnet = lines.length
       ? lines.map((c) => `☎ L${c.line} → ${c.dest}\n   ${c.caller} (${c.city})`).join("\n")
       : "☎ Silence, ça respire";
+    if (carnet.textContent !== texteCarnet) carnet.textContent = texteCarnet;
 
     const me = transforms.get(ctx.selfId);
     const near = !!me && Math.hypot(me.x - DESK.x, me.z - DESK.z) <= RANGE;
