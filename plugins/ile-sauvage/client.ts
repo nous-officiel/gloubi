@@ -18,7 +18,9 @@ import {
 import type { ClientContext } from "@gloubi/client/context";
 import type {} from "../physics/types.js";
 import type {} from "../render/types.js";
-import { arbres, foret, grille, hasard, lieuEn, MER, N, nuance, rochers, solMonde, TAILLE, type Lieu } from "./terrain.js";
+import { altitude, aplatir, haut, planetiser } from "../physics/planete.js";
+import { direction, GLOBE, maillageFace, morceaux, versCarte } from "./globe.js";
+import { arbres, foret, hasard, hauteur, lieuEn, MER, nuance, rochers, type Lieu } from "./terrain.js";
 
 const modeles = import.meta.glob("./assets/*.glb", { eager: true, query: "?url", import: "default" }) as Record<string, string>;
 
@@ -37,88 +39,140 @@ export default function setup(ctx: ClientContext) {
     ctx.emit("render:modele", { nom: chemin.slice("./assets/".length, -".glb".length), url });
   }
 
-  const g = grille();
-  ctx.emit("physics:terrain", { id: "ile-sauvage", x: 0, y: MER, z: 0, size: TAILLE, n: N, heights: g });
+  // Le relief : les morceaux du globe (globe.ts), les mêmes triangles que les collisions.
+  const ms = morceaux();
+  for (let f = 0; f < 6; f++) ctx.emit("physics:maillage", { id: `planete-${f}`, ...maillageFace(ms, f) });
 
   // --- Le relief --------------------------------------------------------------------------------
-  const pas = TAILLE / (N - 1);
-  const positions = new Float32Array(N * N * 3);
-  const couleurs = new Float32Array(N * N * 4);
-  const uvs = new Float32Array(N * N * 2);
-  const bruit = hasard(5);
-  const c = new Color3();
-  for (let iz = 0; iz < N; iz++) {
-    for (let ix = 0; ix < N; ix++) {
-      const i = iz * N + ix;
-      const x = -TAILLE / 2 + ix * pas;
-      const z = -TAILLE / 2 + iz * pas;
-      const h = g[i]!;
-      positions.set([x, MER + h, z], i * 3);
-      uvs.set([x / 6, z / 6], i * 2);
-      // Pente : écart avec les voisins.
-      const hx = g[iz * N + Math.min(N - 1, ix + 1)]! - g[iz * N + Math.max(0, ix - 1)]!;
-      const hz = g[Math.min(N - 1, iz + 1) * N + ix]! - g[Math.max(0, iz - 1) * N + ix]!;
-      const pente = Math.hypot(hx, hz) / (2 * pas);
-      const v = bruit() * 0.08 - 0.04;
-      if (h < 0) Color3.LerpToRef(SABLE, FOND, Math.min(1, -h / 6), c);
-      else if (h < 2.2) c.copyFrom(SABLE);
-      else if (h < 4) Color3.LerpToRef(SABLE, HERBE, (h - 2.2) / 1.8, c);
-      else if (h < 30) {
-        // Herbe grasse ou sèche par plaques, plus sombre sous les arbres.
-        Color3.LerpToRef(HERBE, HERBE_SECHE, Math.max(0, Math.min(1, nuance(x, z) * 1.6 + 0.35)), c);
-        Color3.LerpToRef(c, FORET, Math.max(0, Math.min(0.85, (foret(x, z) + 0.05) * 3)), c);
-      }
-      else if (h < 50) Color3.LerpToRef(FORET, ROCHE, (h - 30) / 20, c);
-      else Color3.LerpToRef(ROCHE, NEIGE, Math.min(1, (h - 50) / 12), c);
-      // Les pentes raides sont de la roche nue.
-      if (h > 2 && pente > 0.55) Color3.LerpToRef(c, ROCHE, Math.min(1, (pente - 0.55) * 2.5), c);
-      couleurs.set([c.r + v, c.g + v, c.b + v, 1], i * 4);
-    }
-  }
-  const indices = new Uint32Array((N - 1) * (N - 1) * 6);
-  let k = 0;
-  for (let iz = 0; iz < N - 1; iz++) {
-    for (let ix = 0; ix < N - 1; ix++) {
-      const a = iz * N + ix;
-      // Même découpage que les collisions (diagonale de (ix+1, iz) à (ix, iz+1)).
-      indices.set([a, a + 1, a + N, a + 1, a + N + 1, a + N], k);
-      k += 6;
-    }
-  }
-  const normales = new Float32Array(N * N * 3);
-  VertexData.ComputeNormals(positions, indices, normales);
-  const data = new VertexData();
-  data.positions = positions;
-  data.indices = indices;
-  data.normals = normales;
-  data.colors = couleurs;
-  data.uvs = uvs;
-  const sol = new Mesh("ile-sauvage-sol", scene);
-  data.applyToMesh(sol);
   const solMat = new StandardMaterial("ile-sauvage-sol-mat", scene);
   solMat.diffuseTexture = grain(ctx, 7);
   solMat.specularColor = new Color3(0.03, 0.03, 0.03);
-  sol.material = solMat;
-  sol.receiveShadows = true;
-  sol.isPickable = false;
-  sol.freezeWorldMatrix();
+  const bruit = hasard(5);
+  const c = new Color3();
+  const up = { x: 0, y: 0, z: 0 };
+  for (const mo of ms) {
+    const m = mo.n + 1;
+    const nv = m * m;
+    // Une jupe : les sommets du bord, repris 4 m plus près du centre (cache les fentes entre morceaux).
+    const bord: number[] = [];
+    for (let i = 0; i < m; i++) bord.push(i);
+    for (let j = 1; j < m; j++) bord.push(j * m + m - 1);
+    for (let i = m - 2; i >= 0; i--) bord.push((m - 1) * m + i);
+    for (let j = m - 2; j > 0; j--) bord.push(j * m);
+    const total = nv + bord.length;
+    const positions = new Float32Array(total * 3);
+    positions.set(mo.positions);
+    const couleurs = new Float32Array(total * 4);
+    const uvs = new Float32Array(total * 2);
+    for (let k = 0; k < bord.length; k++) {
+      const v = bord[k]!;
+      const x = mo.positions[v * 3]! - GLOBE.x;
+      const y = mo.positions[v * 3 + 1]! - GLOBE.y;
+      const z = mo.positions[v * 3 + 2]! - GLOBE.z;
+      const r = Math.hypot(x, y, z);
+      const kk = (r - 4) / r;
+      positions.set([GLOBE.x + x * kk, GLOBE.y + y * kk, GLOBE.z + z * kk], (nv + k) * 3);
+    }
+    const nb = bord.length;
+    const indices = new Uint32Array(mo.indices.length + nb * 6);
+    indices.set(mo.indices);
+    let o = mo.indices.length;
+    for (let k = 0; k < nb; k++) {
+      // Un quad entre deux sommets du bord et leurs copies, dans le même sens que le bord.
+      const a = bord[k]!;
+      const b = bord[(k + 1) % nb]!;
+      const a2 = nv + k;
+      const b2 = nv + ((k + 1) % nb);
+      indices.set([a, b, a2, b, b2, a2], o);
+      o += 6;
+    }
+    const normales = new Float32Array(total * 3);
+    VertexData.ComputeNormals(positions, mo.indices, normales); // le relief seul
+    for (let v = 0; v < total; v++) {
+      const s = v < nv ? v : bord[v - nv]!;
+      const x = mo.carte[s * 2]!;
+      const z = mo.carte[s * 2 + 1]!;
+      const h = mo.altitudes[s]!;
+      uvs.set([x / 6, z / 6], v * 2);
+      if (v >= nv) normales.set(normales.subarray(s * 3, s * 3 + 3), v * 3);
+      // Pente : écart entre la normale et le haut local.
+      haut(mo.positions[s * 3]!, mo.positions[s * 3 + 1]!, mo.positions[s * 3 + 2]!, up, GLOBE);
+      const cos = Math.min(1, normales[s * 3]! * up.x + normales[s * 3 + 1]! * up.y + normales[s * 3 + 2]! * up.z);
+      const pente = Math.sqrt(Math.max(0, 1 - cos * cos)) / Math.max(0.05, cos);
+      const bv = bruit() * 0.08 - 0.04;
+      teinte(h, pente, x, z, c);
+      couleurs.set([c.r + bv, c.g + bv, c.b + bv, 1], v * 4);
+    }
+    const data = new VertexData();
+    data.positions = positions;
+    data.indices = indices;
+    data.normals = normales;
+    data.colors = couleurs;
+    data.uvs = uvs;
+    const sol = new Mesh(`ile-sauvage-sol-${mo.face}-${mo.ci}-${mo.cj}`, scene);
+    data.applyToMesh(sol);
+    sol.material = solMat;
+    sol.receiveShadows = true;
+    sol.isPickable = false;
+    sol.freezeWorldMatrix();
+  }
 
-  // --- La mer -----------------------------------------------------------------------------------
-  const mer = MeshBuilder.CreateGround("ile-sauvage-mer", { width: 6000, height: 6000, subdivisions: 2 }, scene);
-  mer.position.y = MER;
+  // --- La mer : une sphère au niveau de la mer, les vagues tracées sur la carte de l'île ---------
   const merMat = new StandardMaterial("ile-sauvage-mer-mat", scene);
   merMat.diffuseColor = new Color3(0.08, 0.32, 0.45);
   merMat.specularColor = new Color3(0.6, 0.6, 0.55);
   merMat.specularPower = 96;
   merMat.alpha = 0.82;
   const vagues = grain(ctx, 3, true);
-  vagues.uScale = vagues.vScale = 400;
+  vagues.uScale = vagues.vScale = 1 / 15;
   merMat.bumpTexture = vagues;
   merMat.bumpTexture.level = 0.35;
   merMat.backFaceCulling = false;
-  mer.material = merMat;
-  mer.isPickable = false;
-  mer.receiveShadows = true;
+  const D = 48;
+  const dir = { x: 0, y: 0, z: 0 };
+  const pc = { x: 0, z: 0, t: 0 };
+  for (let f = 0; f < 6; f++) {
+    const m = D + 1;
+    const positions = new Float32Array(m * m * 3);
+    const uvs = new Float32Array(m * m * 2);
+    const normales = new Float32Array(m * m * 3);
+    for (let j = 0; j < m; j++) {
+      for (let i = 0; i < m; i++) {
+        const k = j * m + i;
+        direction(f, -1 + (2 * i) / D, -1 + (2 * j) / D, dir);
+        versCarte(dir, pc);
+        positions.set([GLOBE.x + dir.x * GLOBE.rayon, GLOBE.y + dir.y * GLOBE.rayon, GLOBE.z + dir.z * GLOBE.rayon], k * 3);
+        normales.set([dir.x, dir.y, dir.z], k * 3);
+        uvs.set([pc.x, pc.z], k * 2);
+      }
+    }
+    const indices = new Uint32Array(D * D * 6);
+    let o = 0;
+    for (let j = 0; j < D; j++) {
+      for (let i = 0; i < D; i++) {
+        const a = j * m + i;
+        indices.set([a, a + m, a + 1, a + 1, a + m, a + m + 1], o);
+        o += 6;
+      }
+    }
+    const data = new VertexData();
+    data.positions = positions;
+    data.indices = indices;
+    data.normals = normales;
+    data.uvs = uvs;
+    const mer = new Mesh(`ile-sauvage-mer-${f}`, scene);
+    data.applyToMesh(mer);
+    mer.material = merMat;
+    mer.isPickable = false;
+    mer.receiveShadows = true;
+    mer.freezeWorldMatrix();
+  }
+
+  /** Matrice d'un objet posé sur l'île : (x, z) de la carte, y au-dessus du sol, tourné de `rot`, à l'échelle `e`. */
+  const poseIle = (x: number, y: number, z: number, rot: number, e: Vector3, out: Matrix) => {
+    const t = planetiser({ x, y: MER + hauteur(x, z) + y, z, ...quat(rot) });
+    Matrix.ComposeToRef(e, new Quaternion(t.qx, t.qy, t.qz, t.qw), new Vector3(t.x, t.y, t.z), out);
+  };
 
   // --- Les forêts (instances : pas d'entités, les troncs solides viennent du serveur) ----------
   const sapin = arbreModele(ctx, "sapin");
@@ -127,7 +181,7 @@ export default function setup(ctx: ClientContext) {
   const m = new Matrix();
   for (const a of arbres()) {
     const s = a.h;
-    Matrix.ComposeToRef(new Vector3(s, s, s), Quaternion.RotationAxis(Vector3.Up(), a.rot), new Vector3(a.x, solMonde(a.x, a.z, g) - 0.3, a.z), m);
+    poseIle(a.x, -0.35, a.z, a.rot, new Vector3(s, s, s), m);
     listes[a.sorte].push(...m.toArray());
   }
   sapin.thinInstanceSetBuffer("matrix", new Float32Array(listes.sapin), 16, true);
@@ -137,7 +191,7 @@ export default function setup(ctx: ClientContext) {
   const rocher = rocherModele(ctx);
   const pierres: number[] = [];
   for (const r of rochers()) {
-    Matrix.ComposeToRef(new Vector3(r.t * 1.4, r.t * 0.95, r.t * 1.2), Quaternion.RotationAxis(Vector3.Up(), r.rot), new Vector3(r.x, solMonde(r.x, r.z, g) + r.t * 0.25, r.z), m);
+    poseIle(r.x, r.t * 0.25 - 0.05, r.z, r.rot, new Vector3(r.t * 1.4, r.t * 0.95, r.t * 1.2), m);
     pierres.push(...m.toArray());
   }
   rocher.thinInstanceSetBuffer("matrix", new Float32Array(pierres), 16, true);
@@ -170,7 +224,9 @@ export default function setup(ctx: ClientContext) {
   const bleu = new Color3(0.05, 0.22, 0.32);
   ctx.onFrame((dt) => {
     if (efface > 0 && (efface -= dt) <= 0) panneau.style.opacity = "0";
-    const p = ctx.selfId ? ctx.pose(ctx.selfId) : undefined;
+    const vrai = ctx.selfId ? ctx.pose(ctx.selfId) : undefined;
+    // Sur la carte de l'île (y : la hauteur d'avant, la mer à MER).
+    const p = vrai ? aplatir({ x: vrai.x, y: vrai.y, z: vrai.z }) : undefined;
     if (p) {
       const ici = p.y < MER + 100 ? lieuEn(p.x, p.z) : undefined;
       if (ici && ici !== dernier) annonce(ici.nom);
@@ -180,7 +236,8 @@ export default function setup(ctx: ClientContext) {
       surIle = enBas;
     }
     // Caméra sous l'eau : brouillard bleu et dense (le plugin ciel reprend la main en sortant).
-    const dessous = ctx.camera.globalPosition.y < MER;
+    const cam = ctx.camera.globalPosition;
+    const dessous = altitude(cam.x, cam.y, cam.z) < 0;
     if (dessous && !brouillard) {
       brouillard = { couleur: scene.fogColor.clone(), densite: scene.fogDensity };
     }
@@ -193,6 +250,26 @@ export default function setup(ctx: ClientContext) {
       brouillard = undefined;
     }
   });
+}
+
+/** Lacet `rot` (rad) en quaternion. */
+function quat(rot: number) {
+  return { qx: 0, qy: Math.sin(rot / 2), qz: 0, qw: Math.cos(rot / 2) };
+}
+
+/** Couleur du sol : altitude `h`, pente (dénivelé par mètre), au point (x, z) de la carte. */
+function teinte(h: number, pente: number, x: number, z: number, c: Color3) {
+  if (h < 0) Color3.LerpToRef(SABLE, FOND, Math.min(1, -h / 6), c);
+  else if (h < 2.2) c.copyFrom(SABLE);
+  else if (h < 4) Color3.LerpToRef(SABLE, HERBE, (h - 2.2) / 1.8, c);
+  else if (h < 30) {
+    // Herbe grasse ou sèche par plaques, plus sombre sous les arbres.
+    Color3.LerpToRef(HERBE, HERBE_SECHE, Math.max(0, Math.min(1, nuance(x, z) * 1.6 + 0.35)), c);
+    Color3.LerpToRef(c, FORET, Math.max(0, Math.min(0.85, (foret(x, z) + 0.05) * 3)), c);
+  } else if (h < 50) Color3.LerpToRef(FORET, ROCHE, (h - 30) / 20, c);
+  else Color3.LerpToRef(ROCHE, NEIGE, Math.min(1, (h - 50) / 12), c);
+  // Les pentes raides sont de la roche nue.
+  if (h > 2 && pente > 0.55) Color3.LerpToRef(c, ROCHE, Math.min(1, (pente - 0.55) * 2.5), c);
 }
 
 /** Une petite texture de grain (gris clair), répétée : donne de la matière au sol et à la mer. */

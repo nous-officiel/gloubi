@@ -1,7 +1,8 @@
 import type { ServerContext } from "@gloubi/server/context";
+import { aplatir } from "../physics/planete.js";
 
 const SPAWN_HEIGHT = 3;
-const FALL_LIMIT = -300; // sous la mer de l'Île Sauvage (plugin ile-sauvage, y = -150)
+const FALL_LIMIT = -300; // 150 m sous la mer de la planète (y = -150 au pôle, voir physics/planete.ts)
 
 /** Couleur stable dérivée de l'id du joueur. */
 export function colorFor(id: string): string {
@@ -36,7 +37,9 @@ export default function setup(ctx: ServerContext) {
   ctx.on("tick", () => {
     const transforms = ctx.component("transform")!;
     for (const id of ctx.world.query("player", "transform")) {
-      if (transforms.get(id)!.y < FALL_LIMIT) spawn(id);
+      const t = transforms.get(id)!;
+      // Comparé à plat : l'altitude, comptée comme le y du monde d'avant (la mer à -150).
+      if (aplatir({ x: t.x, y: t.y, z: t.z }).y < FALL_LIMIT) spawn(id);
     }
   });
 }

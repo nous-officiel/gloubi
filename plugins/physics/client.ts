@@ -24,7 +24,7 @@ import {
 import HavokPhysics from "@babylonjs/havok";
 import havokWasm from "@babylonjs/havok/lib/esm/HavokPhysics.wasm?url";
 import type { ClientContext, GameEvents, Predictor } from "@gloubi/client/context";
-import { applyGravity, bodyKey, brake, type Flight, isKinematic, jointKey, makeJoint, makeShape, makeTerrainShape, pilot, raycast, SUB_STEPS, type Terrain } from "./sim.js";
+import { applyGravity, bodyKey, brake, type Flight, gravite, hautDe, isKinematic, jointKey, makeJoint, makeShape, type Maillage, pilot, poserSol, raycast, SANS_PESANTEUR, type Sols, SUB_STEPS, type Terrain } from "./sim.js";
 import "./types.js";
 
 /** Ce que devient un corps dans la simulation locale. */
@@ -53,14 +53,16 @@ interface Local extends Flight {
 
 /** Ce qui arrive avant que Havok soit chargé : gardé pour plus tard. */
 interface Early {
-  terrains: Map<string, Terrain>;
-  terrain?: (t: Terrain) => void;
+  sols: Map<string, { terrain: Terrain } | { maillage: Maillage }>;
+  sol?: (s: { terrain: Terrain } | { maillage: Maillage }) => void;
   raycast?: (q: GameEvents["physics:raycast"]) => void;
 }
 
 export default function setup(ctx: ClientContext) {
-  const early: Early = { terrains: new Map() };
-  ctx.on("physics:terrain", (t) => (early.terrain ? early.terrain(t) : void early.terrains.set(t.id, t)));
+  const early: Early = { sols: new Map() };
+  const sol = (s: { terrain: Terrain } | { maillage: Maillage }) => (early.sol ? early.sol(s) : void early.sols.set("terrain" in s ? s.terrain.id : s.maillage.id, s));
+  ctx.on("physics:terrain", (terrain) => sol({ terrain }));
+  ctx.on("physics:maillage", (maillage) => sol({ maillage }));
   ctx.on("physics:raycast", (q) => early.raycast?.(q));
   // Chargé en arrière-plan : le jeu s'affiche sans attendre les 2 Mo de Havok.
   HavokPhysics({ locateFile: () => havokWasm })
@@ -75,7 +77,7 @@ function start(ctx: ClientContext, havok: unknown, early: Early) {
   EngineStore._LastCreatedScene = ctx.scene;
   new FreeCamera("physics-unused", Vector3.Zero(), scene);
   const plugin = new HavokPlugin(false, havok);
-  scene.enablePhysics(new Vector3(0, -9.81, 0), plugin);
+  scene.enablePhysics(SANS_PESANTEUR.clone(), plugin); // pesanteur : `gravite` (sim.ts), comme le serveur
   const physics = scene.getPhysicsEngine()!;
 
   const bodies = ctx.component("body");
@@ -87,22 +89,10 @@ function start(ctx: ClientContext, havok: unknown, early: Early) {
 
   const locals = new Map<string, Local>();
 
-  const terrains = new Map<string, { node: TransformNode; body: PhysicsBody }>();
-  early.terrain = (t) => {
-    const old = terrains.get(t.id);
-    if (old) {
-      old.body.shape?.dispose();
-      old.body.dispose();
-      old.node.dispose();
-    }
-    const node = new TransformNode(`terrain-${t.id}`, scene);
-    node.position.set(t.x, t.y, t.z);
-    const body = new PhysicsBody(node, PhysicsMotionType.STATIC, false, scene);
-    body.shape = makeTerrainShape(t, scene);
-    terrains.set(t.id, { node, body });
-  };
-  for (const t of early.terrains.values()) early.terrain(t);
-  early.terrains.clear();
+  const sols: Sols = new Map();
+  early.sol = (s) => poserSol(scene, sols, s);
+  for (const s of early.sols.values()) early.sol(s);
+  early.sols.clear();
   early.raycast = (q) =>
     raycast(physics as never, (body) => {
       for (const [id, l] of locals) if (l.body === body) return id;
@@ -254,6 +244,7 @@ function start(ctx: ClientContext, havok: unknown, early: Early) {
     l.wantJump = m?.wantJump ?? 0;
   };
   const vel = new Vector3();
+  const up = new Vector3();
   const predictor: Predictor = {
     entities: () => predicted,
     adopt() {
@@ -270,7 +261,7 @@ function start(ctx: ClientContext, havok: unknown, early: Early) {
           l.body.setLinearVelocity(vel.set(m.vx, m.vy, m.vz));
           l.body.setAngularVelocity(vel.set(m.wx, m.wy, m.wz));
           l.flying = m.fly >= 0 ? m.fly : undefined;
-          l.flyVel = { x: m.fvx, z: m.fvz };
+          l.flyVel = { x: m.fvx, y: m.fvy ?? 0, z: m.fvz };
           restoreJump(l, m);
         } else {
           const dt = l.seen ? (now - l.seen.time) / 1000 : 0;
@@ -290,7 +281,7 @@ function start(ctx: ClientContext, havok: unknown, early: Early) {
         l.body.setLinearVelocity(vel.set(m?.vx ?? 0, m?.vy ?? 0, m?.vz ?? 0));
         l.body.setAngularVelocity(vel.set(m?.wx ?? 0, m?.wy ?? 0, m?.wz ?? 0));
         l.flying = m && m.fly >= 0 ? m.fly : undefined;
-        l.flyVel = { x: m?.fvx ?? 0, z: m?.fvz ?? 0 };
+        l.flyVel = { x: m?.fvx ?? 0, y: m?.fvy ?? 0, z: m?.fvz ?? 0 };
         restoreJump(l, m);
       }
     },
@@ -300,16 +291,16 @@ function start(ctx: ClientContext, havok: unknown, early: Early) {
       const want = input.move;
       if (head?.kind === "self" && m && want) {
         // Comme le serveur (plugin movement) : jamais plus vite que la vitesse prévue.
-        const len = Math.hypot(want.x, want.z);
+        const len = Math.hypot(want.x, want.y ?? 0, want.z);
         const k = len > 1 ? 1 / len : 1;
-        pilot(head.body, { x: want.x * k, z: want.z * k, speed: m.speed, jumpSpeed: m.jumpSpeed, fall: m.fall }, want.jump, head, dt, vel, groups.get(groupAnchor.get(self) ?? self));
+        pilot(head.body, { x: want.x * k, y: (want.y ?? 0) * k, z: want.z * k, speed: m.speed, jumpSpeed: m.jumpSpeed, fall: m.fall }, want.jump, head, dt, vel, groups.get(groupAnchor.get(self) ?? self));
         // Parachute : le pantin descend doucement aussi (comme sur le serveur).
         if (m.fall > 0) {
           for (const id of predicted) {
             const l = locals.get(id);
             if (id === self || !l) continue;
             l.body.getLinearVelocityToRef(vel);
-            brake(vel, m.fall, dt);
+            brake(vel, m.fall, dt, hautDe(l.body, up));
             l.body.setLinearVelocity(vel);
           }
         }
@@ -320,7 +311,10 @@ function start(ctx: ClientContext, havok: unknown, early: Early) {
         const om = moves.get(id);
         if (om && ctx.component("player").get(id)) pilot(l.body, om, false, l, dt, vel, groups.get(groupAnchor.get(id) ?? id));
       }
-      for (let i = 0; i < SUB_STEPS; i++) physics._step(dt / SUB_STEPS);
+      for (let i = 0; i < SUB_STEPS; i++) {
+        for (const l of locals.values()) if (l.kind === "self" || l.kind === "near") gravite(l, dt / SUB_STEPS);
+        physics._step(dt / SUB_STEPS);
+      }
     },
     read(id, out) {
       const l = locals.get(id);

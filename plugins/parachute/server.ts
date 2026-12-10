@@ -10,6 +10,7 @@
 import type { ServerContext } from "@gloubi/server/context";
 import type {} from "../peeps/types.js";
 import type {} from "../physics/types.js";
+import { aplatir, haut } from "../physics/planete.js";
 import "./types.js";
 
 const DESCENTE = 3.5; // m/s sous la voile
@@ -34,7 +35,9 @@ export default function setup(ctx: ServerContext) {
   function sol(id: string, x: number, y: number, z: number, portee: number): number {
     const ignore = [id];
     for (const [pid, p] of ctx.component("peepPart")?.entries() ?? []) if (p.owner === id) ignore.push(pid);
-    const q: Parameters<typeof ctx.emit<"physics:raycast">>[1] = { from: { x, y, z }, to: { x, y: y - portee, z }, ignore };
+    // Vers le bas local (le centre de la planète).
+    const u = haut(x, y, z, { x: 0, y: 0, z: 0 });
+    const q: Parameters<typeof ctx.emit<"physics:raycast">>[1] = { from: { x, y, z }, to: { x: x - u.x * portee, y: y - u.y * portee, z: z - u.z * portee }, ignore };
     ctx.emit("physics:raycast", q);
     return q.hit ? q.hit.distance : Infinity;
   }
@@ -70,11 +73,13 @@ export default function setup(ctx: ServerContext) {
       const m = moves.get(id);
       let e = etats.get(id);
       if (!e) {
-        e = { y: t.y, vy: 0, ouvert: -1, vitesse: m?.speed ?? 5, pose: 0 };
+        e = { y: aplatir({ x: t.x, y: t.y, z: t.z }).y, vy: 0, ouvert: -1, vitesse: m?.speed ?? 5, pose: 0 };
         etats.set(id, e);
       }
-      const vy = (t.y - e.y) / dt;
-      e.y = t.y;
+      // Vitesse le long du haut local (l'altitude, comptée à plat).
+      const y = aplatir({ x: t.x, y: t.y, z: t.z }).y;
+      const vy = (y - e.y) / dt;
+      e.y = y;
       // Une téléportation (respawn) : on repart de zéro.
       if (Math.abs(vy) > 150) {
         e.vy = 0;
@@ -85,7 +90,7 @@ export default function setup(ctx: ServerContext) {
       if (!m) continue;
       if (e.ouvert < 0) {
         if (vy > TOMBE) continue;
-        const auto = vy < AUTO_VITESSE && sol(id, t.x, t.y - 0.6, t.z, AUTO_SOL) < AUTO_SOL;
+        const auto = vy < AUTO_VITESSE && sol(id, t.x, t.y, t.z, AUTO_SOL + 0.6) - 0.6 < AUTO_SOL;
         if (m.jump || auto) {
           m.jump = false; // l'appui sert à ouvrir, pas à sauter
           ouvrir(id, e, m);
@@ -102,7 +107,7 @@ export default function setup(ctx: ServerContext) {
       }
       // Atterrissage : presque plus de vitesse verticale, ou le sol juste en dessous.
       e.pose = Math.abs(vy) < 0.4 ? e.pose + 1 : 0;
-      if (e.pose >= 3 || (e.ouvert > 0.3 && sol(id, t.x, t.y - 0.6, t.z, 1) < 0.8)) fermer(id, e, m);
+      if (e.pose >= 3 || (e.ouvert > 0.3 && sol(id, t.x, t.y, t.z, 1.6) - 0.6 < 0.8)) fermer(id, e, m);
     }
   });
 }

@@ -5,6 +5,9 @@
  * - une mer de nuages sous les îles, des nuages qui dérivent, du brouillard ;
  * - des ombres portées, un halo sur tout ce qui brille (`shape.glow`), des lucioles la nuit.
  *
+ * - sur la planète (physics/planete.ts) : le dôme, l'horizon et le jour suivent le haut local
+ *   (`camera.upVector`) : il fait nuit de l'autre côté du monde ; les mers de nuages l'enveloppent.
+ *
  * Pour les autres plugins : `ciel.heure()` (0 = minuit, 0.5 = midi) via l'événement
  * client "ciel:heure", émis chaque seconde.
  */
@@ -27,9 +30,11 @@ import {
   TransformNode,
   Vector3,
   VertexBuffer,
+  VertexData,
   type AbstractMesh,
 } from "@babylonjs/core";
 import type { ClientContext } from "@gloubi/client/context";
+import { directionCube, PLANETE, pole, redresse, surCarte } from "../physics/planete.js";
 
 declare module "@gloubi/shared" {
   interface GameEvents {
@@ -68,6 +73,45 @@ function directionSoleil(heure: number, out: Vector3) {
   // Le soleil monte haut : on décale vers le haut pour des journées plus longues que les nuits.
   out.set(Math.cos(a), Math.sin(a) * 0.9 + 0.18, 0.35);
   return out.normalize();
+}
+
+/** Une sphère de rayon `r` autour de la planète, vue des deux côtés, UV = carte de l'île en mètres. */
+function coquille(scene: Scene, nom: string, r: number): Mesh {
+  const P = PLANETE!;
+  const D = 32;
+  const m = D + 1;
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  const d = { x: 0, y: 0, z: 0 };
+  const c = { x: 0, y: 0, z: 0 };
+  for (let f = 0; f < 6; f++) {
+    const base = positions.length / 3;
+    for (let j = 0; j < m; j++) {
+      for (let i = 0; i < m; i++) {
+        directionCube(f, -1 + (2 * i) / D, -1 + (2 * j) / D, d);
+        positions.push(P.x + d.x * r, P.y + d.y * r, P.z + d.z * r);
+        surCarte(P.x + d.x * r, P.y + d.y * r, P.z + d.z * r, c, P);
+        uvs.push(c.x, c.z);
+      }
+    }
+    for (let j = 0; j < D; j++) {
+      for (let i = 0; i < D; i++) {
+        const a = base + j * m + i;
+        indices.push(a, a + m, a + 1, a + 1, a + m, a + m + 1);
+      }
+    }
+  }
+  const data = new VertexData();
+  data.positions = positions;
+  data.uvs = uvs;
+  data.indices = indices;
+  const normales: number[] = [];
+  VertexData.ComputeNormals(positions, indices, normales);
+  data.normals = normales;
+  const mesh = new Mesh(nom, scene);
+  data.applyToMesh(mesh);
+  return mesh;
 }
 
 /** Petite texture ronde et floue (particules, étoiles, nuages). */
@@ -237,11 +281,12 @@ export default function setup(ctx: ClientContext) {
     { y: -42, scale: 10, speed: 0.0016, alpha: 0.8, graine: 1 },
     { y: -30, scale: 6, speed: -0.0025, alpha: 0.55, graine: 2 },
   ].map(({ y, scale, speed, alpha, graine }) => {
-    const sol = MeshBuilder.CreateGround(`ciel-mer-${graine}`, { width: 4000, height: 4000 }, scene);
-    sol.position.y = y;
+    // Sur la planète : une coquille autour d'elle, à la même altitude (UV : la carte, en mètres).
+    const sol = PLANETE ? coquille(scene, `ciel-mer-${graine}`, PLANETE.rayon + y - pole(PLANETE)) : MeshBuilder.CreateGround(`ciel-mer-${graine}`, { width: 4000, height: 4000 }, scene);
+    if (!PLANETE) sol.position.y = y;
     const mat = new StandardMaterial(`ciel-mer-mat-${graine}`, scene);
     const tex = texNuages(scene, graine);
-    tex.uScale = tex.vScale = scale * 4;
+    tex.uScale = tex.vScale = PLANETE ? (scale * 4) / 4000 : scale * 4;
     mat.diffuseColor = Color3.Black();
     mat.specularColor = Color3.Black();
     mat.emissiveTexture = tex;
@@ -261,6 +306,7 @@ export default function setup(ctx: ClientContext) {
   fondMat.specularColor = Color3.Black();
   fond.material = fondMat;
   fond.isPickable = false;
+  fond.setEnabled(!PLANETE); // sur la planète, il y a toujours le sol en dessous
 
   const nuages = new TransformNode("ciel-nuages", scene);
   const bouffee = MeshBuilder.CreateSphere("ciel-bouffee", { diameter: 1, segments: 10 }, scene);
@@ -322,6 +368,9 @@ export default function setup(ctx: ClientContext) {
 
   // --- Animation. ----------------------------------------------------------------------------
   const sun = new Vector3();
+  const sunL = new Vector3();
+  const versLocal = new Quaternion();
+  const versMonde = new Quaternion();
   const tmp = new Color3();
   const zen = new Color3();
   const hor = new Color3();
@@ -332,7 +381,14 @@ export default function setup(ctx: ClientContext) {
   ctx.onFrame((dt) => {
     const heure = heureDuJour();
     directionSoleil(heure, sun);
-    const h = sun.y;
+    // Le repère local (haut = celui de la caméra, le haut local sur la planète) : le dôme y est
+    // tourné, et le soleil y est relu (« sunL ») pour savoir s'il fait jour ici.
+    redresse(camera.upVector, versLocal);
+    versLocal.conjugateToRef(versMonde);
+    sun.rotateByQuaternionToRef(versMonde, sunL);
+    dome.rotationQuaternion = versLocal;
+    ambiance.direction.copyFrom(camera.upVector);
+    const h = sunL.y;
     const jour = smooth(-0.12, 0.28, h); // 0 la nuit, 1 en plein jour
     const nuit = 1 - jour;
     const couchant = Math.exp(-(((h - 0.02) / 0.16) ** 2)); // pic à l'horizon
@@ -347,9 +403,9 @@ export default function setup(ctx: ClientContext) {
 
     // Soleil ou lune : c'est elle qui éclaire (et fait les ombres) quand le soleil est couché.
     const parLaLune = h < -0.05;
-    const source = parLaLune ? sun.negate() : sun.clone();
+    const source = parLaLune ? sunL.negate() : sunL.clone();
     if (parLaLune) source.y = Math.max(0.35, source.y); // la lune reste assez haute pour éclairer
-    source.normalize();
+    source.normalize().rotateByQuaternionToRef(versLocal, source);
     soleil.direction.copyFrom(source.negate());
     mix(SKY.soleil.jour, SKY.soleil.couchant, couchant, lumiere);
     soleil.diffuse.copyFrom(parLaLune ? SKY.lune : lumiere);
@@ -398,9 +454,9 @@ export default function setup(ctx: ClientContext) {
         const d = domeDirs[i]!;
         const y = d.y;
         const c = y >= 0 ? mix(hor, zen, smooth(0, 0.55, y), tmp) : mix(hor, Color3.Black(), smooth(0, -0.5, y) * 0.5, tmp);
-        const s = Math.max(0, Vector3.Dot(d, sun));
+        const s = Math.max(0, Vector3.Dot(d, sunL));
         const halo = s ** 80 * 1.5 + s ** 8 * (0.25 + couchant * 0.6) * (0.3 + 0.7 * jour);
-        const l = Math.max(0, -Vector3.Dot(d, sun));
+        const l = Math.max(0, -Vector3.Dot(d, sunL));
         const halol = l ** 60 * 0.4 * nuit;
         domeColors[i * 4] = c.r + sc.r * halo + 0.6 * halol;
         domeColors[i * 4 + 1] = c.g + sc.g * halo + 0.65 * halol;

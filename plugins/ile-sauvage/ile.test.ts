@@ -3,7 +3,7 @@ import HavokPhysics from "@babylonjs/havok";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { pilot, SUB_STEPS } from "../physics/sim.js";
+import { gravite, monde, pilot, SANS_PESANTEUR, SUB_STEPS } from "../physics/sim.js";
 import { arbres, grille, hauteur, LIEUX, MER, N, solMonde } from "./terrain.js";
 
 describe("l'île", () => {
@@ -45,7 +45,7 @@ describe("l'île", () => {
     const havok = await HavokPhysics({ wasmBinary: wasm.buffer.slice(wasm.byteOffset, wasm.byteOffset + wasm.byteLength) });
     const scene = new Scene(new NullEngine());
     new FreeCamera("c", Vector3.Zero(), scene);
-    scene.enablePhysics(new Vector3(0, -9.81, 0), new HavokPlugin(false, havok));
+    scene.enablePhysics(SANS_PESANTEUR.clone(), new HavokPlugin(false, havok));
     const physics = scene.getPhysicsEngine()!;
     const bloc = (x: number, y: number, z: number, sx: number, sy: number, sz: number) => {
       const n = new TransformNode("b", scene);
@@ -63,10 +63,16 @@ describe("l'île", () => {
     corps.setMassProperties({ mass: 1, inertia: Vector3.Zero() });
     const vel = new Vector3();
     const vol = {};
+    const duJeu = monde.planete;
+    monde.planete = null; // des blocs plats : pesanteur vers -Y
     for (let i = 0; i < 30 * 6 && tete.position.z < 9.5; i++) {
       pilot(corps, { x: 0, z: 1, speed: 5, jumpSpeed: 6 }, false, vol, 1 / 30, vel);
-      for (let s = 0; s < SUB_STEPS; s++) (physics as unknown as { _step(dt: number): void })._step(1 / 30 / SUB_STEPS);
+      for (let s = 0; s < SUB_STEPS; s++) {
+        gravite({ body: corps }, 1 / 30 / SUB_STEPS);
+        (physics as unknown as { _step(dt: number): void })._step(1 / 30 / SUB_STEPS);
+      }
     }
+    monde.planete = duJeu;
     expect(tete.position.y).toBeGreaterThan(3);
   });
 });

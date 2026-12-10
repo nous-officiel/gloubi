@@ -21,6 +21,7 @@ import { z } from "zod";
 import type {} from "../peeps/types.js";
 import type {} from "../physics/types.js";
 import type {} from "../render/types.js";
+import { aplatir } from "../physics/planete.js";
 import { ARMES, ATOURS, BOITE, PV_MAX, RAMASSE, RARETES, SOIN, ZONE_SURE_Y } from "./armes.js";
 import "./types.js";
 
@@ -73,7 +74,7 @@ export default function setup(ctx: ServerContext) {
   const nom = (id?: string) => (id ? (ctx.component("player")!.get(id)?.name ?? (vies.get(id)?.nom || "?")) : "");
 
   function sure(x: number, y: number, z: number): boolean {
-    const q = { x, y, z, sure: y > ZONE_SURE_Y };
+    const q = { x, y, z, sure: aplatir({ x, y, z }).y > ZONE_SURE_Y }; // la hauteur, comptée à plat (sur la planète : l'altitude)
     ctx.emit("combat:zone", q);
     return q.sure;
   }
@@ -314,7 +315,9 @@ export default function setup(ctx: ServerContext) {
       const t = T().get(id)!;
       // 2. Chutes : la vitesse d'impact, mesurée d'un pas à l'autre.
       const c = chute.get(id);
-      const vy = c ? (t.y - c.y) / dt : 0;
+      // La hauteur, comptée le long du haut local (sur la planète : l'altitude, à plat).
+      const y = aplatir({ x: t.x, y: t.y, z: t.z }).y;
+      const vy = c ? (y - c.y) / dt : 0;
       // Au-delà de VITESSE_TELEPORT, ou si l'on descend d'un coup bien plus vite qu'au pas d'avant,
       // c'est une téléportation (retour sur la Place, salle de boss, gradins…), pas une chute :
       // on ne tombe jamais aussi vite ici (~55 m/s depuis l'archipel).
@@ -323,8 +326,8 @@ export default function setup(ctx: ServerContext) {
         if (c.vy < -CHUTE_SEUIL && vy > c.vy + CHUTE_SEUIL * 0.6) {
           enAttente.push({ id, montant: (-c.vy - CHUTE_SEUIL) * CHUTE_PV, cause: "chute" });
         }
-        chute.set(id, { y: t.y, vy });
-      } else chute.set(id, { y: t.y, vy: 0 });
+        chute.set(id, { y, vy });
+      } else chute.set(id, { y, vy: 0 });
 
       // 3. Tirs.
       const i = ctx.input("tir", id);

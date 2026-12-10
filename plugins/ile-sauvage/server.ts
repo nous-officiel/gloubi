@@ -1,11 +1,15 @@
 /**
- * L'Île Sauvage : une grande île au milieu de la mer, 150 m sous l'archipel. On y tombe en
+ * L'Île Sauvage : une grande île au pôle nord de la planète, 150 m sous l'archipel. On y tombe en
  * sautant de la Place (le plugin parachute aide à arriver entier), on y fouille les maisons, on
- * s'y bat (plugin combat). Le relief est dans terrain.ts (le même calcul côté client et serveur) ;
- * ici on pose ce qui se touche : le sol (`physics:terrain`), les bâtiments (formes `shape` + `body`),
- * les meubles et objets (`modele`), les troncs des arbres, le butin, et la mer (on s'y noie).
+ * s'y bat (plugin combat). Le relief est dans terrain.ts (la carte de l'île) et globe.ts (la carte
+ * enroulée autour de la planète), le même calcul côté client et serveur ; ici on pose ce qui se
+ * touche : le sol (`physics:maillage`), les bâtiments (formes `shape` + `body`), les meubles et
+ * objets (`modele`), les troncs des arbres, le butin, et la mer (on s'y noie).
  *
- * Pour bâtir à ton tour sur l'île : `solMonde(x, z, g)` donne le y du sol, `LIEUX` les lieux.
+ * Tout est construit à plat, sur la carte, puis posé sur la planète (`planetiser`, physics/planete.ts) :
+ * chaque bâtiment d'un bloc autour de son origine.
+ * Pour bâtir à ton tour sur l'île : `MER + hauteur(x, z)` donne le y du sol sur la carte, `LIEUX`
+ * les lieux, puis `planetiser`.
  */
 import { Quaternion } from "@babylonjs/core";
 import type { ServerContext } from "@gloubi/server/context";
@@ -14,7 +18,12 @@ import type {} from "../physics/types.js";
 import type {} from "../progression/types.js";
 import type {} from "../render/types.js";
 import type {} from "./types.js";
-import { arbres, grille, LIEUX, type Lieu, MER, N, rochers, solMonde, TAILLE, hasard } from "./terrain.js";
+import { aplatir, planetiser, type Pose, repere, type Repere } from "../physics/planete.js";
+import { maillageFace, morceaux } from "./globe.js";
+import { arbres, hauteur, LIEUX, type Lieu, MER, rochers, hasard } from "./terrain.js";
+
+/** Au-delà de cette distance (m) de l'origine de son bâtiment, un objet se pose sur la planète tout seul. */
+const BLOC = 15;
 
 /** Un morceau de décor, dans le repère d'un bâtiment (origine au sol, au centre ; la porte regarde vers +z). */
 interface Bloc {
@@ -55,11 +64,21 @@ const APNEE = 4;
 const NOYADE = 15;
 
 export default function setup(ctx: ServerContext) {
-  const g = grille();
-  const sol = (x: number, z: number) => solMonde(x, z, g);
+  const sol = (x: number, z: number) => MER + hauteur(x, z) - 0.05;
   const alea = hasard(9);
 
   const T = () => ctx.component("transform")!;
+  /** Les repères des bâtiments (un par origine `o`) : tout un bâtiment se pose d'un bloc. */
+  const reperes = new WeakMap<object, Repere>();
+  /** Ajoute le transform `t` (carte plate) posé sur la planète, avec le bâtiment `o` s'il est proche. */
+  function ajouter(id: string, t: Pose, o?: { x: number; y: number; z: number }) {
+    if (o && Math.hypot(t.x - o.x, t.z - o.z) < BLOC) {
+      let r = reperes.get(o);
+      if (!r) reperes.set(o, (r = repere(o)));
+      r.versPlanete(t);
+    } else planetiser(t, { x: t.x, y: t.y, z: t.z });
+    return T().add(id, t);
+  }
 
   function quat(rot: number, pente = 0) {
     const q = Quaternion.RotationYawPitchRoll(rot, pente, 0);
@@ -71,7 +90,7 @@ export default function setup(ctx: ServerContext) {
     const c = Math.cos(o.rot);
     const s = Math.sin(o.rot);
     const id = ctx.world.create();
-    T().add(id, { x: o.x + b.x * c + b.z * s, y: o.y + b.y, z: o.z - b.x * s + b.z * c, ...quat(o.rot + (b.rot ?? 0), b.pente ?? 0) });
+    ajouter(id, { x: o.x + b.x * c + b.z * s, y: o.y + b.y, z: o.z - b.x * s + b.z * c, ...quat(o.rot + (b.rot ?? 0), b.pente ?? 0) }, o);
     const kind = b.kind ?? "box";
     ctx.component("shape")?.add(id, { kind, sx: b.sx, sy: b.sy, sz: b.sz, color: b.color, glow: b.glow ?? 0 });
     if (b.solide !== false && kind !== "cone") {
@@ -88,7 +107,7 @@ export default function setup(ctx: ServerContext) {
     const wz = o.z - x * s + z * c;
     const h = boite ? boite[1] / 2 : 0;
     const id = ctx.world.create();
-    T().add(id, { x: wx, y: o.y + y + h, z: wz, ...quat(o.rot + rot) });
+    ajouter(id, { x: wx, y: o.y + y + h, z: wz, ...quat(o.rot + rot) }, o);
     ctx.component("modele")?.add(id, { nom, echelle, dy: -h, tourne: 0 });
     if (boite) ctx.component("body")?.add(id, { shape: "box", sx: boite[0], sy: boite[1], sz: boite[2], mass: 0 });
     return id;
@@ -122,7 +141,7 @@ export default function setup(ctx: ServerContext) {
     const c = Math.cos(o.rot);
     const s = Math.sin(o.rot);
     const id = ctx.world.create();
-    T().add(id, { x: o.x + x * c + z * s, y: o.y + y + 0.5, z: o.z - x * s + z * c });
+    ajouter(id, { x: o.x + x * c + z * s, y: o.y + y + 0.5, z: o.z - x * s + z * c, qx: 0, qy: 0, qz: 0, qw: 1 }, o);
     butins.add(id, { sorte, retour: 45 + alea() * 30, attente: 0 });
   }
 
@@ -440,7 +459,8 @@ export default function setup(ctx: ServerContext) {
   // --- Mise en place ------------------------------------------------------------------------------
 
   ctx.on("world:ready", () => {
-    ctx.emit("physics:terrain", { id: "ile-sauvage", x: 0, y: MER, z: 0, size: TAILLE, n: N, heights: g });
+    const ms = morceaux();
+    for (let f = 0; f < 6; f++) ctx.emit("physics:maillage", { id: `planete-${f}`, ...maillageFace(ms, f) });
 
     for (const l of LIEUX) {
       if (l.sorte === "village") village(l);
@@ -457,7 +477,7 @@ export default function setup(ctx: ServerContext) {
       for (const a of arbres()) {
         const id = ctx.world.create();
         const h = (a.sorte === "sapin" ? 9 : 7) * a.h;
-        T().add(id, { x: a.x, y: sol(a.x, a.z) + h / 2 - 0.5, z: a.z });
+        ajouter(id, { x: a.x, y: sol(a.x, a.z) + h / 2 - 0.5, z: a.z, qx: 0, qy: 0, qz: 0, qw: 1 });
         bodies.add(id, { shape: "cylinder", sx: 0.55 * a.h, sy: h, sz: 0.55 * a.h, mass: 0 });
       }
     }
@@ -465,7 +485,7 @@ export default function setup(ctx: ServerContext) {
     if (bodies) {
       for (const r of rochers()) {
         const id = ctx.world.create();
-        T().add(id, { x: r.x, y: sol(r.x, r.z) + r.t * 0.4, z: r.z, ...quat(r.rot) });
+        ajouter(id, { x: r.x, y: sol(r.x, r.z) + r.t * 0.4, z: r.z, ...quat(r.rot) });
         bodies.add(id, { shape: "box", sx: r.t * 2.2, sy: r.t * 1.5, sz: r.t * 1.9, mass: 0 });
       }
     }
@@ -481,14 +501,16 @@ export default function setup(ctx: ServerContext) {
     const lumieres = ctx.component("lumiere");
     for (const id of ctx.world.query("player", "transform")) {
       const t = T().get(id)!;
+      // Où il est sur la carte de l'île (y : la hauteur d'avant, la mer à MER).
+      const c = aplatir({ x: t.x, y: t.y, z: t.z });
       // Sur l'île, chacun porte une petite lanterne la nuit (elle se voit de loin : on est repéré).
-      const enBas = t.y < -60;
+      const enBas = c.y < -60;
       if (lumieres && enBas !== lumieres.has(id)) {
         if (enBas) lumieres.add(id, { couleur: "#ffe2b8", portee: 9, intensite: 0.6, dy: 0.9, nuit: true });
         else lumieres.remove(id);
       }
       // Noyade : la tête sous l'eau trop longtemps.
-      if (t.y < MER - 0.9) {
+      if (c.y < MER - 0.9) {
         const s = (sousLEau.get(id) ?? 0) + dt;
         sousLEau.set(id, s);
         if (s > APNEE) {
@@ -500,7 +522,7 @@ export default function setup(ctx: ServerContext) {
         }
       } else sousLEau.delete(id);
       // Le Rayon du phare.
-      if (Math.hypot(t.x - rayon.x, t.z - rayon.z) < 1.6 && Math.abs(t.y - rayon.y - 1) < 2.5) {
+      if (Math.hypot(c.x - rayon.x, c.z - rayon.z) < 1.6 && Math.abs(c.y - rayon.y - 1) < 2.5) {
         const r = (dansLeRayon.get(id) ?? 0) + dt;
         dansLeRayon.set(id, r);
         if (Math.floor(r) !== Math.floor(r - dt)) ctx.sendTo(id, "rayon", { reste: Math.max(0, 3 - Math.floor(r)) });

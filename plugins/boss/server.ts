@@ -19,7 +19,8 @@ import { Quaternion } from "@babylonjs/core";
 import type { ServerContext } from "@gloubi/server/context";
 import { z } from "zod";
 import type {} from "../combat/types.js";
-import { grille, solMonde } from "../ile-sauvage/terrain.js";
+import { hauteur, MER } from "../ile-sauvage/terrain.js";
+import { type Pose, repere, type Repere as RepereP } from "../physics/planete.js";
 import type {} from "../peeps/types.js";
 import type {} from "../physics/types.js";
 import type {} from "../progression/types.js";
@@ -134,11 +135,19 @@ export default function setup(ctx: ServerContext) {
   const parJoueur = new Map<string, Rep>();
   const agite = new Set<string>();
   const surSortie = new Map<string, number>();
-  let g: Float32Array | undefined;
-  const sol = (x: number, z: number) => {
-    g ??= grille();
-    return solMonde(x, z, g);
+  /** Le y du sol de l'île, sur sa carte plate (les bâtiments y sont construits, puis posés sur la planète). */
+  const sol = (x: number, z: number) => MER + hauteur(x, z) - 0.05;
+  /**
+   * Chaque bâtiment est construit à plat autour de son origine `o`, puis posé d'un bloc sur la
+   * planète (physics/planete.ts). Les salles de spectacle sont « hors du monde » : rien n'y change.
+   */
+  const reperes = new WeakMap<Repere, RepereP>();
+  const rp = (o: Repere) => {
+    let r = reperes.get(o);
+    if (!r) reperes.set(o, (r = repere({ x: o.x, y: o.y, z: o.z })));
+    return r;
   };
+  const sansRotation = { qx: 0, qy: 0, qz: 0, qw: 1 };
 
   // --- Construire --------------------------------------------------------------------------------
 
@@ -161,7 +170,7 @@ export default function setup(ctx: ServerContext) {
   }
   function bloc(o: Repere, b: Bloc): string {
     const id = ctx.world.create();
-    T().add(id, { ...monde(o, b.x, b.y, b.z), ...quat(o.rot, b.pente ?? 0) });
+    T().add(id, rp(o).versPlanete({ ...monde(o, b.x, b.y, b.z), ...quat(o.rot, b.pente ?? 0) }));
     if (b.solide !== "invisible") {
       ctx.component("shape")?.add(id, { kind: b.kind ?? "box", sx: b.sx, sy: b.sy, sz: b.sz, color: b.color, glow: b.glow ?? 0 });
     }
@@ -173,13 +182,13 @@ export default function setup(ctx: ServerContext) {
   }
   function etiquette(o: Repere, x: number, y: number, z: number, texte: string, taille: number, couleur = "#ffffff"): string {
     const id = ctx.world.create();
-    T().add(id, monde(o, x, y, z));
+    T().add(id, rp(o).versPlanete({ ...monde(o, x, y, z), ...quat(o.rot) }));
     etiquettes.add(id, { texte, taille, couleur });
     return id;
   }
-  function objet(p: Vec, sorte: string, retour: number): string {
+  function objet(p: Vec, sorte: string, retour: number, o?: Repere): string {
     const id = ctx.world.create();
-    T().add(id, p);
+    T().add(id, o ? rp(o).versPlanete({ ...p, ...sansRotation }) : p);
     ctx.component("butin")?.add(id, { sorte, retour, attente: 0 });
     return id;
   }
@@ -245,12 +254,12 @@ export default function setup(ctx: ServerContext) {
     bloc(o, { x: 0, y: 0.55, z: pz, sx: 0.25, sy: 1.1, sz: 0.25, color: "#2b2b2b", kind: "cylinder" });
     bloc(o, { x: 0, y: 1.2, z: pz, sx: 1.1, sy: 0.08, sz: 0.8, color: "#2b2b2b", pente: -0.5, solide: false });
     const pupitre = ctx.world.create();
-    T().add(pupitre, monde(o, 0, 1.6, pz));
+    T().add(pupitre, rp(o).versPlanete({ ...monde(o, 0, 1.6, pz), ...sansRotation }));
     pupitres.add(pupitre, { espece: id, nom: e.nom, rayon: 2.4 });
     ctx.component("shape")?.add(pupitre, { kind: "cylinder", sx: 0.05, sy: 0.7, sz: 0.05, color: "#ffffff", glow: 0.8 });
     // De quoi se préparer.
     for (const [x, z, s] of [[-9, 6, "munitions"], [9, 6, "munitions"], [-9, 2, "soin"], [9, 2, "munitions"]] as const) {
-      objet(monde(o, x, 0.6, z), s, 40);
+      objet(monde(o, x, 0.6, z), s, 40, o);
     }
     const sortie = monde(o, 0, 1.2, d / 2 + 6);
     const origines = Array.from({ length: SALLES }, (_, i) => ({ x: 1200 + halls.size * 400, y: -100, z: -150 + i * 100 }));
@@ -316,13 +325,13 @@ export default function setup(ctx: ServerContext) {
       if (b && b.gravity !== gr) b.gravity = gr;
     }
   }
-  function teleporter(id: string, p: Vec) {
+  function teleporter(id: string, p: Vec | Pose) {
     const t = T().get(id);
-    if (t) Object.assign(t, { x: p.x, y: p.y, z: p.z, qx: 0, qy: 0, qz: 0, qw: 1 });
+    if (t) Object.assign(t, { qx: 0, qy: 0, qz: 0, qw: 1, ...p });
   }
   const hasard = (a: number) => (Math.random() - 0.5) * 2 * a;
   function versLeHall(hall: Hall, id: string) {
-    teleporter(id, { x: hall.sortie.x + hasard(2.5), y: hall.sortie.y, z: hall.sortie.z + hasard(1) });
+    teleporter(id, rp(hall.o).versPlanete({ x: hall.sortie.x + hasard(2.5), y: hall.sortie.y, z: hall.sortie.z + hasard(1), ...sansRotation }));
   }
   function dansLesGradins(rep: Rep): Vec {
     // Loin de la sortie des gradins (côté -x), pour ne pas sortir sans le vouloir.
@@ -570,15 +579,19 @@ export default function setup(ctx: ServerContext) {
       // Qui est dans le hall ?
       const dedans = joueurs.filter((id) => {
         if (parJoueur.has(id)) return false;
-        const l = local(hall.o, T().get(id)!);
+        const w = T().get(id)!;
+        const l = local(hall.o, rp(hall.o).versPlat({ x: w.x, y: w.y, z: w.z }));
         return Math.abs(l.x) < HALL.w / 2 && Math.abs(l.z) < HALL.d / 2 && l.y > -1 && l.y < HALL.h;
       });
       p.joueurs = dedans.length;
       p.mult = multiplicateur(Math.max(1, dedans.length));
       // Le chef d'orchestre : maintient E au pupitre.
+      // Comparés à plat, dans le hall (sur la planète, il penche).
+      const ptp = rp(hall.o).versPlat({ x: pt.x, y: pt.y, z: pt.z });
       const pres = (id: string) => {
-        const t = T().get(id);
-        return !!t && Math.hypot(t.x - pt.x, t.z - pt.z) < p.rayon && Math.abs(t.y - pt.y) < 2.5;
+        const w = T().get(id);
+        const t = w && rp(hall.o).versPlat({ x: w.x, y: w.y, z: w.z });
+        return !!t && Math.hypot(t.x - ptp.x, t.z - ptp.z) < p.rayon && Math.abs(t.y - ptp.y) < 2.5;
       };
       if (hall.chef && !(agite.has(hall.chef) && pres(hall.chef) && dedans.includes(hall.chef))) hall.chef = undefined;
       hall.chef ??= dedans.find((id) => agite.has(id) && pres(id));

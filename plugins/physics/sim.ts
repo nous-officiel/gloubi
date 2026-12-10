@@ -10,19 +10,30 @@ import {
   PhysicsShapeCapsule,
   PhysicsShapeCylinder,
   PhysicsShapeHeightField,
+  PhysicsShapeMesh,
+  Mesh,
+  VertexData,
   PhysicsShapeSphere,
   type Physics6DoFLimit,
-  type PhysicsBody,
+  PhysicsBody,
   type PhysicsEngine,
   type PhysicsEngineV2,
   type PhysicsShape,
+  PhysicsMotionType,
   Quaternion,
   type Scene,
-  type TransformNode,
+  TransformNode,
   Vector3,
 } from "@babylonjs/core";
 import type { Components, GameEvents } from "@gloubi/shared";
+import { G, haut, PLANETE, type Planete, type Vec } from "./planete.js";
 import "./types.js";
+
+/**
+ * Le monde simulé : `planete` null = monde plat (pesanteur vers -Y), sinon tout tombe
+ * vers le centre de la planète. Les tests le changent ; le jeu garde PLANETE.
+ */
+export const monde: { planete: Planete | null } = { planete: PLANETE };
 
 /** Sous-pas Havok par pas de jeu (le jeu tourne à 30 pas/s, la physique à 60). */
 export const SUB_STEPS = 2;
@@ -102,20 +113,51 @@ export function makeJoint(scene: Scene, self: { node: TransformNode; body: Physi
   return constraint;
 }
 
-/** Applique le facteur de pesanteur `body.gravity` s'il a changé (`g` retient le dernier appliqué). */
+/** Retient le facteur de pesanteur `body.gravity` (appliqué par `gravite` à chaque sous-pas). */
 export function applyGravity(l: { body: PhysicsBody; gravity?: number }, gravity: number): void {
-  const g = Number.isFinite(gravity) ? gravity : 1;
-  if (l.gravity === g) return;
-  l.body.setGravityFactor(g);
-  l.gravity = g;
+  l.gravity = Number.isFinite(gravity) ? gravity : 1;
+}
+
+/**
+ * La pesanteur, que nous appliquons nous-mêmes (Havok n'en connaît qu'une, la même partout) :
+ * la scène Havok est réglée sans pesanteur (`SANS_PESANTEUR`), et chaque corps dynamique éveillé
+ * gagne, à chaque sous-pas, `G × facteur × dt` de vitesse vers le bas local.
+ * Serveur et prédiction l'appellent de la même façon, juste avant chaque `_step`.
+ */
+export function gravite(l: { body: PhysicsBody; gravity?: number }, dt: number): void {
+  const k = l.gravity ?? 1;
+  if (k === 0 || dormant(l.body)) return;
+  const p = l.body.transformNode.position;
+  haut(p.x, p.y, p.z, up, monde.planete);
+  l.body.getLinearVelocityToRef(gv);
+  const dv = G * k * dt;
+  gv.x -= up.x * dv;
+  gv.y -= up.y * dv;
+  gv.z -= up.z * dv;
+  l.body.setLinearVelocity(gv);
+}
+const gv = new Vector3();
+/** Pesanteur de la scène Havok : aucune, `gravite` s'en charge. */
+export const SANS_PESANTEUR = Vector3.Zero();
+
+/** Un corps endormi par Havok (posé, immobile) : on ne le réveille pas pour rien. */
+function dormant(body: PhysicsBody): boolean {
+  const plugin = body.transformNode.getScene().getPhysicsEngine()?.getPhysicsPlugin() as { _hknp?: { HP_Body_GetActivationState?: (id: unknown) => [unknown, number]; ActivationState?: { INACTIVE: number } } } | undefined;
+  const hk = plugin?._hknp;
+  const id = (body as unknown as { _pluginData?: { hpBodyId?: unknown } })._pluginData?.hpBodyId;
+  if (!hk?.HP_Body_GetActivationState || id === undefined) return false;
+  return hk.HP_Body_GetActivationState(id)[1] === hk.ActivationState?.INACTIVE;
 }
 
 /** État de vol d'un corps lancé, et de ses sauts. */
 export interface Flight {
   /** Secondes de vol libre écoulées (piloté par `move` seulement quand undefined). */
   flying?: number;
-  /** Vitesse horizontale tenue pendant le vol (rien ne freine un lancer, pas même un pantin). */
-  flyVel?: { x: number; z: number };
+  /**
+   * Vitesse horizontale tenue pendant le vol (rien ne freine un lancer, pas même un pantin),
+   * dans le monde ; ramenée à chaque pas sur l'horizontale locale (elle suit la courbure).
+   */
+  flyVel?: { x: number; y: number; z: number };
   /** Secondes depuis le dernier contact avec le sol (0 = au sol). */
   air?: number;
   /** Juste après un saut : secondes pendant lesquelles le sol (encore tout près) ne compte pas. */
@@ -144,12 +186,12 @@ export const JUMP = {
   margin: 0.15,
 };
 
-const GRAVITY = 9.81;
 const down = new Vector3();
 const from = new Vector3();
+const up = new Vector3();
 
 /**
- * Le corps touche-t-il le sol ? Un rayon part de son centre vers le bas et doit toucher
+ * Le corps touche-t-il le sol ? Un rayon part de son centre vers le bas (local) et doit toucher
  * autre chose que lui et son groupe (son pantin) juste sous lui.
  */
 export function onGround(body: PhysicsBody, f: Flight, group: readonly PhysicsBody[] = []): boolean {
@@ -160,24 +202,45 @@ export function onGround(body: PhysicsBody, f: Flight, group: readonly PhysicsBo
     f.reach = box ? Math.max(0.05, box.extendSize.y) : 0.5;
   }
   const p = body.transformNode.position;
+  haut(p.x, p.y, p.z, up, monde.planete);
   from.copyFrom(p);
   // Un peu plus loin que la demi-hauteur : une boule sur une pente touche le sol de biais.
-  down.set(p.x, p.y - f.reach * 1.45 - JUMP.margin, p.z);
+  const d = f.reach * 1.45 + JUMP.margin;
+  down.set(p.x - up.x * d, p.y - up.y * d, p.z - up.z * d);
   for (let i = 0; i < 6; i++) {
     const r = physics.raycast(from, down, { ignoreBody: body });
     if (!r.hasHit) return false;
     if (r.body && r.body !== body && !group.includes(r.body)) return true;
-    from.copyFrom(r.hitPoint).y -= 0.02; // c'est nous (un membre) : on passe à travers
-    if (from.y <= down.y) return false;
+    // C'est nous (un membre) : on passe à travers.
+    from.set(r.hitPoint.x - up.x * 0.02, r.hitPoint.y - up.y * 0.02, r.hitPoint.z - up.z * 0.02);
+    if ((from.x - down.x) * up.x + (from.y - down.y) * up.y + (from.z - down.z) * up.z <= 0) return false;
   }
   return false;
 }
 
-/** Un lancer avec une composante horizontale fait passer en vol libre. */
-export function fly(f: Flight, v: { x: number; z: number }): void {
-  if (Math.hypot(v.x, v.z) <= 0.5) return;
+/** Un lancer avec une composante horizontale (locale, au point `at`) fait passer en vol libre. */
+export function fly(f: Flight, v: { x: number; y: number; z: number }, at: { x: number; y: number; z: number }): void {
+  haut(at.x, at.y, at.z, up, monde.planete);
+  const vu = v.x * up.x + v.y * up.y + v.z * up.z;
+  const hx = v.x - up.x * vu;
+  const hy = v.y - up.y * vu;
+  const hz = v.z - up.z * vu;
+  if (Math.hypot(hx, hy, hz) <= 0.5) return;
   f.flying = 0;
-  f.flyVel = { x: v.x, z: v.z };
+  f.flyVel = { x: hx, y: hy, z: hz };
+}
+
+/**
+ * `v` ramené sur l'horizontale locale `u`, en gardant sa longueur (`len`, par défaut la sienne) :
+ * une direction suit ainsi la courbure de la planète. Écrit dans `out`.
+ */
+export function horizontal(u: Vec, v: Vec, out: Vector3, len = Math.hypot(v.x, v.y, v.z)): Vector3 {
+  const vu = v.x * u.x + v.y * u.y + v.z * u.z;
+  out.set(v.x - u.x * vu, v.y - u.y * vu, v.z - u.z * vu);
+  const l = out.length();
+  if (l > 1e-6) out.scaleInPlace(len / l);
+  else out.setAll(0);
+  return out;
 }
 
 /** Un terrain (événement `physics:terrain`), tel que le décrivent les plugins. */
@@ -193,6 +256,50 @@ export function makeTerrainShape(t: Terrain, scene: Scene): PhysicsShape {
   const data = new Float32Array(n * n);
   for (let iz = 0; iz < n; iz++) data.set(heights.subarray(iz * n, iz * n + n), (n - 1 - iz) * n);
   return new PhysicsShapeHeightField(size, size, n, n, data, scene);
+}
+
+/** Un maillage (événement `physics:maillage`). */
+export type Maillage = GameEvents["physics:maillage"];
+
+/**
+ * Forme Havok d'un maillage. Le Mesh qui la porte n'est jamais affiché : à libérer avec la forme.
+ */
+export function makeMeshShape(m: Maillage, scene: Scene): { shape: PhysicsShape; mesh: Mesh } {
+  if (m.positions.length % 3 || m.indices.length % 3) throw new Error(`maillage ${m.id} : il faut des triplets`);
+  const mesh = new Mesh(`maillage-${m.id}`, scene);
+  const data = new VertexData();
+  data.positions = m.positions;
+  data.indices = m.indices;
+  data.applyToMesh(mesh);
+  mesh.setEnabled(false);
+  mesh.isPickable = false;
+  return { shape: new PhysicsShapeMesh(mesh, scene), mesh };
+}
+
+/** Les sols immobiles (terrains et maillages), rangés par id. */
+export type Sols = Map<string, { node: TransformNode; body: PhysicsBody; mesh?: Mesh }>;
+
+/** Pose (ou remplace) un sol : un `physics:terrain` ou un `physics:maillage`. */
+export function poserSol(scene: Scene, sols: Sols, s: { terrain: Terrain } | { maillage: Maillage }): void {
+  const id = "terrain" in s ? s.terrain.id : s.maillage.id;
+  const old = sols.get(id);
+  if (old) {
+    old.body.shape?.dispose();
+    old.body.dispose();
+    old.node.dispose();
+    old.mesh?.dispose();
+    sols.delete(id);
+  }
+  const node = new TransformNode(`sol-${id}`, scene);
+  let mesh: Mesh | undefined;
+  let shape: PhysicsShape;
+  if ("terrain" in s) {
+    node.position.set(s.terrain.x, s.terrain.y, s.terrain.z);
+    shape = makeTerrainShape(s.terrain, scene);
+  } else ({ shape, mesh } = makeMeshShape(s.maillage, scene));
+  const body = new PhysicsBody(node, PhysicsMotionType.STATIC, false, scene);
+  body.shape = shape;
+  sols.set(id, { node, body, mesh });
 }
 
 /**
@@ -222,21 +329,37 @@ export function raycast(physics: PhysicsEngine, idOf: (body: PhysicsBody) => str
   }
 }
 
-/** Chute freinée (parachute, `move.fall` > 0) : la descente tend vers `fall` m/s en un tiers de seconde. */
-export function brake(vel: Vector3, fall: number, dt: number): void {
-  if (fall > 0 && vel.y < -fall) vel.y += (-fall - vel.y) * Math.min(1, dt * 3);
+/**
+ * Chute freinée (parachute, `move.fall` > 0) : la descente (le long du haut local `u`, +Y par
+ * défaut) tend vers `fall` m/s en un tiers de seconde.
+ */
+export function brake(vel: Vector3, fall: number, dt: number, u: { x: number; y: number; z: number } = Y): void {
+  if (!(fall > 0)) return;
+  const vu = vel.x * u.x + vel.y * u.y + vel.z * u.z;
+  if (vu >= -fall) return;
+  const dv = (-fall - vu) * Math.min(1, dt * 3);
+  vel.x += u.x * dv;
+  vel.y += u.y * dv;
+  vel.z += u.z * dv;
+}
+const Y = { x: 0, y: 1, z: 0 };
+
+/** Le haut local à la position d'un corps (pour `brake` sur les membres d'un pantin). */
+export function hautDe(body: PhysicsBody, out: Vector3): Vector3 {
+  const p = body.transformNode.position;
+  return haut(p.x, p.y, p.z, out, monde.planete);
 }
 
 /**
- * Pilotage d'un corps dynamique par une intention de déplacement (`move`) :
- * vitesse horizontale imposée, saut si au sol (ou presque, voir JUMP) ; en vol, la
- * trajectoire du lancer est tenue jusqu'à l'atterrissage.
+ * Pilotage d'un corps dynamique par une intention de déplacement (`move` : une direction du
+ * monde, ramenée sur l'horizontale locale) : vitesse horizontale imposée, saut si au sol (ou presque,
+ * voir JUMP) ; en vol, la trajectoire du lancer est tenue jusqu'à l'atterrissage.
  * `group` : les corps qui lui sont articulés (le pantin d'un peep). Ils sautent avec lui,
  * sinon leur poids retient la tête au sol.
  */
 export function pilot(
   body: PhysicsBody,
-  m: { x: number; z: number; speed: number; jumpSpeed: number; fall?: number },
+  m: { x: number; y?: number; z: number; speed: number; jumpSpeed: number; fall?: number },
   jump: boolean,
   f: Flight,
   dt: number,
@@ -244,50 +367,61 @@ export function pilot(
   group: readonly PhysicsBody[] = [],
 ): void {
   body.getLinearVelocityToRef(vel);
+  const u = hautDe(body, pu);
+  /** Vitesse le long du haut local (> 0 : monte). */
+  let vu = vel.x * u.x + vel.y * u.y + vel.z * u.z;
   f.lift = Math.max(0, (f.lift ?? 0) - dt);
   const grounded = f.lift <= 0 && onGround(body, f, group);
   f.air = grounded ? 0 : (f.air ?? 0) + dt;
+  const fall = m.fall ?? 0;
+  /** Vitesse finale : horizontale `h` (monde) + `vu` le long du haut. */
+  const done = () => {
+    vel.set(h.x + u.x * vu, h.y + u.y * vu, h.z + u.z * vu);
+    brake(vel, fall, dt, u);
+    body.setLinearVelocity(vel);
+  };
   if (f.flying !== undefined) {
     // Lancé : la trajectoire n'appartient plus au joueur jusqu'à l'atterrissage.
     f.flying += dt;
     if (f.flying < MIN_FLIGHT || !grounded) {
-      vel.x = f.flyVel!.x;
-      vel.z = f.flyVel!.z;
-      brake(vel, m.fall ?? 0, dt);
-      body.setLinearVelocity(vel);
+      horizontal(u, f.flyVel!, h);
+      f.flyVel = { x: h.x, y: h.y, z: h.z };
+      done();
       return;
     }
     f.flying = undefined;
   }
-  vel.x = m.x * m.speed;
-  vel.z = m.z * m.speed;
+  dir.set(m.x, m.y ?? 0, m.z);
+  horizontal(u, dir, h, Math.min(1, dir.length()) * m.speed);
   f.wantJump = jump ? JUMP.buffer : Math.max(0, (f.wantJump ?? 0) - dt);
-  const fall = m.fall ?? 0;
   if (f.wantJump > 0 && f.air <= JUMP.coyote && m.jumpSpeed > 0) {
-    // Tout le groupe décolle ensemble, à la même vitesse verticale.
-    vel.y = m.jumpSpeed;
+    // Tout le groupe décolle ensemble, à la même vitesse vers le haut.
+    vu = m.jumpSpeed;
     for (const o of group) {
       if (o === body) continue;
       o.getLinearVelocityToRef(tmp);
-      tmp.y = m.jumpSpeed;
+      const ou = tmp.x * u.x + tmp.y * u.y + tmp.z * u.z;
+      tmp.addInPlaceFromFloats(u.x * (m.jumpSpeed - ou), u.y * (m.jumpSpeed - ou), u.z * (m.jumpSpeed - ou));
       o.setLinearVelocity(tmp);
     }
     f.wantJump = 0;
     f.air = JUMP.coyote + dt; // plus de « coyote » : un seul saut par décollage
     f.lift = JUMP.lift;
-  } else if (!grounded && vel.y < 0 && fall <= 0 && (f.gravity ?? 1) > 0) {
+  } else if (!grounded && vu < 0 && fall <= 0 && (f.gravity ?? 1) > 0) {
     // À la descente, on retombe un peu plus vite (tout le groupe, pour ne pas étirer le pantin).
-    const dv = GRAVITY * JUMP.fallBoost * (f.gravity ?? 1) * dt;
-    vel.y -= dv;
+    const dv = G * JUMP.fallBoost * (f.gravity ?? 1) * dt;
+    vu -= dv;
     for (const o of group) {
       if (o === body) continue;
       o.getLinearVelocityToRef(tmp);
-      tmp.y -= dv;
+      tmp.addInPlaceFromFloats(-u.x * dv, -u.y * dv, -u.z * dv);
       o.setLinearVelocity(tmp);
     }
   }
-  brake(vel, fall, dt);
-  body.setLinearVelocity(vel);
+  done();
 }
+const pu = new Vector3();
+const h = new Vector3();
+const dir = new Vector3();
 
 const tmp = new Vector3();

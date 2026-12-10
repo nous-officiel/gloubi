@@ -2,15 +2,19 @@ import { FreeCamera, HavokPlugin, NullEngine, PhysicsBody, PhysicsMotionType, Ph
 import HavokPhysics from "@babylonjs/havok";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { capsuleSize, HEAD, LIMB_LAYER, PARTS, pivotIn, placeAround, restPoses, SCALE, UPSIDE_DOWN } from "../peeps/rig.js";
-import { type Flight, makeJoint, makeShape, pilot, SUB_STEPS } from "./sim.js";
+import { type Flight, gravite, makeJoint, makeShape, monde, pilot, SANS_PESANTEUR, SUB_STEPS } from "./sim.js";
 
 const BODY = { shape: "sphere", sx: 1, sy: 1, sz: 1, mass: 1, friction: 0.5, restitution: 0, lockRotation: false, layers: 1, collidesWith: 0xffffffff, kinematic: false, gravity: 1 };
 const DT = 1 / 30;
 const JUMP_SPEED = 6.5; // défaut de move.jumpSpeed (plugin movement)
 
 let havok: unknown;
+// Un grand sol plat : pesanteur vers -Y, comme dans un monde plat.
+const DU_JEU = monde.planete;
+beforeAll(() => void (monde.planete = null));
+afterAll(() => void (monde.planete = DU_JEU));
 beforeAll(async () => {
   const wasm = await readFile(fileURLToPath(new URL("HavokPhysics.wasm", import.meta.resolve("@babylonjs/havok"))));
   havok = await HavokPhysics({ wasmBinary: wasm.buffer.slice(wasm.byteOffset, wasm.byteOffset + wasm.byteLength) });
@@ -20,7 +24,7 @@ beforeAll(async () => {
 function world() {
   const scene = new Scene(new NullEngine());
   new FreeCamera("c", Vector3.Zero(), scene);
-  scene.enablePhysics(new Vector3(0, -9.81, 0), new HavokPlugin(false, havok));
+  scene.enablePhysics(SANS_PESANTEUR.clone(), new HavokPlugin(false, havok)); // pesanteur : `gravite`, comme dans le jeu
   const physics = scene.getPhysicsEngine()! as unknown as { _step(dt: number): void };
   const ground = new TransformNode("sol", scene);
   ground.position.set(0, -0.5, 0);
@@ -55,7 +59,10 @@ function world() {
     let top = y0;
     for (let i = 0; i < n; i++) {
       pilot(head.body, { x: 0, z, speed: 5, jumpSpeed: JUMP_SPEED }, jumps.includes(i), flight, DT, vel, group);
-      for (let s = 0; s < SUB_STEPS; s++) physics._step(DT / SUB_STEPS);
+      for (let s = 0; s < SUB_STEPS; s++) {
+        for (const body of group) gravite({ body }, DT / SUB_STEPS);
+        physics._step(DT / SUB_STEPS);
+      }
       top = Math.max(top, head.node.position.y);
     }
     return top - y0;

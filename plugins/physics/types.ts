@@ -57,14 +57,14 @@ declare module "@gloubi/shared" {
      * Mouvement d'un corps du joueur (et de ce qui lui est articulé), pour que son client
      * puisse reprendre la simulation exactement là où en est le serveur (prédiction).
      * Vitesse linéaire (vx vy vz, m/s), angulaire (wx wy wz, rad/s), et vol après un
-     * lancer : `fly` = secondes écoulées (-1 = pas en vol), `fvx fvz` = vitesse tenue.
+     * lancer : `fly` = secondes écoulées (-1 = pas en vol), `fvx fvy fvz` = vitesse horizontale tenue (monde).
      * Saut (voir `Flight` dans sim.ts) : `air` = secondes depuis le sol, `lift` = sol ignoré
      * juste après un saut, `wantJump` = appui gardé en attendant le sol.
      * Posé et lu par le plugin physics seulement.
      */
     motion: {
       vx: number; vy: number; vz: number; wx: number; wy: number; wz: number;
-      fly: number; fvx: number; fvz: number; air: number; lift: number; wantJump: number;
+      fly: number; fvx: number; fvy: number; fvz: number; air: number; lift: number; wantJump: number;
     };
   }
   interface GameEvents {
@@ -82,6 +82,13 @@ declare module "@gloubi/shared" {
      * (x - size/2 + ix·size/(n-1), z - size/2 + iz·size/(n-1)). Même `id` : remplace le précédent.
      */
     "physics:terrain": { id: string; x: number; y: number; z: number; size: number; n: number; heights: Float32Array };
+    /**
+     * Un sol immobile fait de triangles quelconques (le relief d'une planète), à émettre des deux
+     * côtés comme `physics:terrain`. `positions` : x, y, z de chaque sommet (monde) ; `indices` :
+     * trois sommets par triangle. Même `id` : remplace le précédent, et il partage la place des
+     * terrains (un `physics:terrain` du même id le remplace aussi).
+     */
+    "physics:maillage": { id: string; positions: Float32Array; indices: Uint32Array };
     /**
      * Lancer de rayon, rempli par le plugin physics pendant l'appel à emit : après
      * `ctx.emit("physics:raycast", q)`, `q.hit` dit ce qui a été touché en premier (rien :

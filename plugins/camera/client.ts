@@ -9,9 +9,15 @@
  *   rapprocher, resserrer le champ. Le centre de l'écran (le viseur) est alors à droite de la
  *   tête : on voit son personnage ET ce qu'on vise.
  *
- * La direction de la caméra (`ctx.camera.alpha`) reste celle que lit le plugin movement.
+ * - Sur la planète (plugin physics, planete.ts), le haut de la caméra (`camera.upVector`) suit
+ *   le haut local du joueur : `alpha` et `beta` se comptent autour de lui. Quand il change, la
+ *   caméra tourne avec lui (ses angles sont recalculés) : on fait le tour du monde sans à-coup.
+ *
+ * La direction de la caméra (`ctx.camera.alpha`, autour de `camera.upVector`) est celle que lit
+ * le plugin movement.
  */
-import { type AbstractMesh, type ArcRotateCameraPointersInput, Vector3 } from "@babylonjs/core";
+import { type AbstractMesh, type ArcRotateCameraPointersInput, Matrix, Quaternion, Vector3 } from "@babylonjs/core";
+import { haut as hautLocal } from "../physics/planete.js";
 import type { ClientContext, Pose } from "@gloubi/client/context";
 import type {} from "../peeps/types.js";
 import type {} from "../physics/types.js";
@@ -84,6 +90,12 @@ export default function setup(ctx: ClientContext) {
   const haut = new Vector3();
   const cote = new Vector3();
   const decale = new Vector3();
+  const sol = new Vector3();
+  /** Du repère de la caméra (Y = haut local) vers le monde. */
+  const versMonde = new Matrix();
+  const versLocal = new Matrix();
+  const transport = new Quaternion();
+  const monde = (x: number, y: number, z: number, out: Vector3) => Vector3.TransformNormalFromFloatsToRef(x, y, z, versMonde, out);
 
   /** Distance libre de `de` vers `dir` (au plus `max`), sans compter le joueur ni les autres. */
   function libre(de: Vector3, dir: Vector3, max: number, ignore: string[]): number {
@@ -100,6 +112,23 @@ export default function setup(ctx: ClientContext) {
     const dt = Math.min(0.1, dtMs / 1000);
     const p = ctx.selfId ? ctx.pose(ctx.selfId, pose) : undefined;
     if (!p) return;
+
+    // Le haut local : la caméra tourne avec lui (comme si le monde n'avait pas bougé sous elle),
+    // puis ses angles se comptent autour du nouveau haut.
+    hautLocal(p.x, p.y, p.z, sol);
+    if (Vector3.DistanceSquared(sol, camera.upVector) > 1e-14) {
+      Matrix.RotationAlignToRef(Vector3.UpReadOnly, camera.upVector, versMonde);
+      monde(Math.cos(camera.alpha) * Math.sin(camera.beta), Math.cos(camera.beta), Math.sin(camera.alpha) * Math.sin(camera.beta), vers);
+      Quaternion.FromUnitVectorsToRef(camera.upVector, sol, transport);
+      vers.rotateByQuaternionToRef(transport, vers);
+      camera.upVector = sol;
+      Matrix.RotationAlignToRef(camera.upVector, Vector3.UpReadOnly, versLocal);
+      Vector3.TransformNormalToRef(vers, versLocal, vers);
+      const alpha = Math.atan2(vers.z, vers.x);
+      camera.alpha = alpha + Math.round((camera.alpha - alpha) / (2 * Math.PI)) * 2 * Math.PI;
+      camera.beta = Math.min(camera.upperBetaLimit!, Math.max(camera.lowerBetaLimit!, Math.acos(Math.max(-1, Math.min(1, vers.y)))));
+    }
+    Matrix.RotationAlignToRef(Vector3.UpReadOnly, camera.upVector, versMonde);
 
     const r = { epaule: 0, fov: 0.8, sensibilite: 1 } as { epaule: number; distance?: number; fov: number; sensibilite: number };
     ctx.emit("camera:reglage", r);
@@ -129,7 +158,7 @@ export default function setup(ctx: ClientContext) {
     const droiteX = -Math.sin(a);
     const droiteZ = Math.cos(a);
     tete.set(p.x, p.y, p.z);
-    pivot.set(p.x + droiteX * EPAULE_X * epaule, p.y + HAUTEUR + (EPAULE_Y - HAUTEUR) * epaule + LEVE_Y * nez, p.z + droiteZ * EPAULE_X * epaule);
+    monde(droiteX * EPAULE_X * epaule, HAUTEUR + (EPAULE_Y - HAUTEUR) * epaule + LEVE_Y * nez, droiteZ * EPAULE_X * epaule, pivot).addInPlace(tete);
     // Un mur juste à droite : l'épaule rentre.
     pivot.subtractToRef(tete, vers);
     const ecart = vers.length();
@@ -142,9 +171,9 @@ export default function setup(ctx: ClientContext) {
     // De là vers la caméra : on s'arrête devant le premier obstacle. Cinq rayons (le centre, et
     // décalés en haut, en bas, à gauche, à droite) : une caméra épaisse, qui ne rase rien.
     const b = camera.beta;
-    vers.set(Math.cos(a) * Math.sin(b), Math.cos(b), Math.sin(a) * Math.sin(b));
-    haut.set(-Math.cos(a) * Math.cos(b), Math.sin(b), -Math.sin(a) * Math.cos(b)).scaleInPlace(RAYON);
-    cote.set(droiteX * RAYON, 0, droiteZ * RAYON);
+    monde(Math.cos(a) * Math.sin(b), Math.cos(b), Math.sin(a) * Math.sin(b), vers);
+    monde(-Math.cos(a) * Math.cos(b), Math.sin(b), -Math.sin(a) * Math.cos(b), haut).scaleInPlace(RAYON);
+    monde(droiteX * RAYON, 0, droiteZ * RAYON, cote);
     let place = libre(pivot, vers, distance + MARGE, ignore);
     for (const [k, d] of [[1, haut], [-1, haut], [1, cote], [-1, cote]] as const) {
       pivot.addToRef(d.scaleToRef(k, decale), decale);
