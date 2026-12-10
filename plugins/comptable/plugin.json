@@ -1,0 +1,6 @@
+{
+  "name": "comptable",
+  "description": "Un cabinet d'expertise comptable à côté du service compta. Tant qu'on n'a pas de quoi le payer, on tient la compta soi-même (et l'inspectrice des impôts se régale). Dès que la banque le permet, on embauche Gisèle Bilan : elle liquide la TVA, apure le compte d'attente, paie les amendes, dote et clôture, contre honoraires.",
+  "dependsOn": [],
+  "priority": 0
+}
