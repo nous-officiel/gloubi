@@ -7,6 +7,8 @@ declare module "@gloubi/shared" {
      * niveaux de `etage` m. Un écouteur qui meuble la maison met `meublee` à true (sinon l'île
      * pose ses meubles à elle) et peut déplacer `table`, où l'île pose un butin (y = hauteur).
      * Escalier (si 2 étages) : le long du mur gauche, x < -w/2 + 2.
+     * Ce repère est sur la carte plate de l'île : pose chaque meuble sur la planète avec
+     * `repere({ x, y, z }).versPlanete(t)` (physics/planete.ts), comme les murs.
      */
     "ile-sauvage:maison": {
       x: number;

@@ -3,7 +3,7 @@ import HavokPhysics from "@babylonjs/havok";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { gravite, pilot, SANS_PESANTEUR, SUB_STEPS } from "../physics/sim.js";
+import { gravite, monde, pilot, SANS_PESANTEUR, SUB_STEPS } from "../physics/sim.js";
 import { arbres, grille, hauteur, LIEUX, MER, N, solMonde } from "./terrain.js";
 
 describe("l'île", () => {
@@ -63,6 +63,8 @@ describe("l'île", () => {
     corps.setMassProperties({ mass: 1, inertia: Vector3.Zero() });
     const vel = new Vector3();
     const vol = {};
+    const duJeu = monde.planete;
+    monde.planete = null; // des blocs plats : pesanteur vers -Y
     for (let i = 0; i < 30 * 6 && tete.position.z < 9.5; i++) {
       pilot(corps, { x: 0, z: 1, speed: 5, jumpSpeed: 6 }, false, vol, 1 / 30, vel);
       for (let s = 0; s < SUB_STEPS; s++) {
@@ -70,6 +72,7 @@ describe("l'île", () => {
         (physics as unknown as { _step(dt: number): void })._step(1 / 30 / SUB_STEPS);
       }
     }
+    monde.planete = duJeu;
     expect(tete.position.y).toBeGreaterThan(3);
   });
 });

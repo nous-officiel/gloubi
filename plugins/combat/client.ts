@@ -26,6 +26,7 @@ import type {} from "../peeps/types.js";
 import type {} from "../physics/types.js";
 import type {} from "../render/types.js";
 import type {} from "../son/types.js";
+import { aplatir } from "../physics/planete.js";
 import { ARMES, ATOURS, ORDRE, RARETES, ZONE_SURE_Y } from "./armes.js";
 import "./types.js";
 
@@ -113,7 +114,7 @@ export default function setup(ctx: ClientContext) {
   const capture = () => document.pointerLockElement === canvas;
   const exterieur = () => {
     const p = ctx.selfId ? ctx.pose(ctx.selfId) : undefined;
-    return !!p && p.y < ZONE_SURE_Y;
+    return !!p && aplatir({ x: p.x, y: p.y, z: p.z }).y < ZONE_SURE_Y;
   };
   let epaule = false; // clic droit tenu : on épaule (zoom, souris plus lente)
   document.addEventListener("pointerlockchange", () => {

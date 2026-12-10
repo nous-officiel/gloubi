@@ -1,3 +1,4 @@
+import { Matrix, Vector3 } from "@babylonjs/core";
 import type { ClientContext } from "@gloubi/client/context";
 import "./types.js";
 
@@ -14,6 +15,9 @@ const isTyping = () => {
   const el = document.activeElement;
   return el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || (el as HTMLElement | null)?.isContentEditable === true;
 };
+
+const versMonde = new Matrix();
+const dir = new Vector3();
 
 export default function setup(ctx: ClientContext) {
   const pressed = new Set<string>();
@@ -33,9 +37,13 @@ export default function setup(ctx: ClientContext) {
     let z = fz * fwd + rz * right;
     const len = Math.hypot(x, z);
     if (len > 1) [x, z] = [x / len, z / len]; // en diagonale, pas plus vite (le serveur le vérifie aussi)
-    input.x = x;
-    input.y = 0;
-    input.z = z;
+    // Les angles de la caméra se comptent autour de son haut (le haut local, sur la planète) :
+    // on ramène la direction dans le monde.
+    Matrix.RotationAlignToRef(Vector3.UpReadOnly, ctx.camera.upVector, versMonde);
+    Vector3.TransformNormalFromFloatsToRef(x, 0, z, versMonde, dir);
+    input.x = dir.x;
+    input.y = dir.y;
+    input.z = dir.z;
   };
 
   window.addEventListener("keydown", (e) => {

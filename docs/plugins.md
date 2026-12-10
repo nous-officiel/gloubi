@@ -107,6 +107,21 @@ ctx.onFrame(() => { const me = ctx.component("transform").get(ctx.selfId); });
 Pour **dessiner** quelque chose qui suit une entité (mesh, bulle, étiquette), lis plutôt
 `ctx.pose(id)` : la position prédite pour le joueur local, interpolée pour le reste (voir « Réseau »).
 
+## La planète : où est le haut ?
+
+Le monde est une planète ronde (400 m de rayon, centre en (0, -550, 0)) : la pesanteur tire vers
+son centre, et « le haut » dépend de l'endroit. Au pôle nord (x = z = 0), c'est le +Y d'avant :
+l'archipel flotte au-dessus, l'Île Sauvage est enroulée autour. Tout est dans
+`plugins/physics/planete.ts` (fonctions pures, à importer côté serveur comme client) :
+
+- `haut(x, y, z, out)` : le haut local ; `altitude(x, y, z)` : au-dessus de la mer.
+- Construire à plat puis poser sur la planète : `planetiser(t, ancre)` (un objet), `repere(ancre)`
+  (`versPlanete` / `versPlat` : tout un bâtiment d'un bloc, et le relire à plat).
+- Raisonner à plat sur une position du monde : `aplatir(t)` (`y` redevient la hauteur d'avant,
+  la mer à -150) : zones, lieux, chutes.
+- Loin du centre (plus de 1000 m), on est « hors du monde » : une poche plate (pesanteur -Y),
+  où rien n'est converti (les salles du boss).
+
 ## Événements (entre plugins, dans un même processus)
 
 `ctx.on(nom, fn)` / `ctx.emit(nom, data)`. `emit` est **synchrone** : quand il rend la main,

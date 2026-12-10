@@ -8,12 +8,15 @@
  * Repère d'une maison : origine au centre du rez-de-chaussée, porte vers +z, murs de 0,3 m.
  * Les meubles du pack ont leur pivot en bas au centre et regardent vers -z ; les objets muraux
  * ont leur pivot au dos, sur la face du mur.
+ * La maison est donnée sur la carte plate de l'île : chaque meuble est posé sur la planète d'un
+ * bloc avec elle (`repere`, physics/planete.ts), comme ses murs.
  */
 import { Quaternion } from "@babylonjs/core";
 import type { ServerContext } from "@gloubi/server/context";
 import type {} from "../ile-sauvage/types.js";
 import type {} from "../physics/types.js";
 import type {} from "../render/types.js";
+import { repere } from "../physics/planete.js";
 import { TAILLES, type Modele } from "./catalogue.js";
 
 /** Vers où regarde le devant d'un meuble, dans le repère de la maison. */
@@ -31,7 +34,8 @@ export default function setup(ctx: ServerContext) {
     const h = solide ? sy / 2 : 0;
     const q = Quaternion.RotationYawPitchRoll(m.rot + ROT[face], 0, 0);
     const id = ctx.world.create();
-    ctx.component("transform")!.add(id, { x: m.x + x * c + z * s, y: m.y + y + h, z: m.z - x * s + z * c, qx: q.x, qy: q.y, qz: q.z, qw: q.w });
+    const t = { x: m.x + x * c + z * s, y: m.y + y + h, z: m.z - x * s + z * c, qx: q.x, qy: q.y, qz: q.z, qw: q.w };
+    ctx.component("transform")!.add(id, repere(m).versPlanete(t));
     ctx.component("modele")?.add(id, { nom: `cozy/${nom}`, echelle: 1, dy: -h, tourne: 0 });
     if (solide) ctx.component("body")?.add(id, { shape: "box", sx, sy, sz, mass: 0 });
     return id;

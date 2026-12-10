@@ -3,7 +3,7 @@ import HavokPhysics from "@babylonjs/havok";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
-import { altitude, aplatir, haut, planetiser, type Planete, redresse, surCarte, surPlanete, versLocal, versMonde } from "./planete.js";
+import { altitude, aplatir, haut, planetiser, repere, type Planete, redresse, surCarte, surPlanete, versLocal, versMonde } from "./planete.js";
 import { type Flight, fly, gravite, horizontal, monde, onGround, pilot, SANS_PESANTEUR, SUB_STEPS } from "./sim.js";
 
 const P: Planete = { x: 0, y: -550, z: 0, rayon: 400 };
@@ -36,7 +36,7 @@ describe("le repère local de la planète", () => {
   });
 
   it("monde plat sans planète ; altitude au-dessus de la mer", () => {
-    expect(haut(400, -550, 0, { x: 0, y: 0, z: 0 }, undefined)).toEqual({ x: 0, y: 1, z: 0 });
+    expect(haut(400, -550, 0, { x: 0, y: 0, z: 0 }, null)).toEqual({ x: 0, y: 1, z: 0 });
     expect(altitude(0, -150, 0, P)).toBeCloseTo(0, 9);
     expect(altitude(400, -550, 0, P)).toBeCloseTo(0, 9);
     expect(altitude(0, 0, 0, P)).toBeCloseTo(150, 9);
@@ -48,8 +48,9 @@ beforeAll(async () => {
   const wasm = await readFile(fileURLToPath(new URL("HavokPhysics.wasm", import.meta.resolve("@babylonjs/havok"))));
   havok = await HavokPhysics({ wasmBinary: wasm.buffer.slice(wasm.byteOffset, wasm.byteOffset + wasm.byteLength) });
 });
+const DU_JEU = monde.planete;
 afterEach(() => {
-  monde.planete = undefined;
+  monde.planete = DU_JEU;
 });
 
 /** Une planète-boule (sphère immobile) et une tête de joueur posée en (x, y, z), dans le jeu tel qu'il tourne. */
@@ -192,9 +193,16 @@ describe("du monde plat à la planète", () => {
     expect(Math.abs(seul.qy!)).toBeCloseTo(Math.sin(0.4), 6);
   });
 
+  it("un repère se relit à plat exactement", () => {
+    const r = repere({ x: 120, y: -140, z: 60 }, P);
+    const t = { x: 125, y: -137, z: 52, qx: 0.1, qy: 0.3, qz: 0, qw: Math.sqrt(1 - 0.1) };
+    const u = r.versPlat(r.versPlanete({ ...t }));
+    for (const k of ["x", "y", "z", "qx", "qy", "qz", "qw"] as const) expect(u[k]).toBeCloseTo(t[k], 9);
+  });
+
   it("sans planète, rien ne bouge", () => {
     const t = { x: 1, y: 2, z: 3, qx: 0, qy: 0, qz: 0, qw: 1 };
-    expect(planetiser({ ...t }, undefined, undefined)).toEqual(t);
-    expect(aplatir({ ...t }, undefined)).toEqual(t);
+    expect(planetiser({ ...t }, undefined, null)).toEqual(t);
+    expect(aplatir({ ...t }, null)).toEqual(t);
   });
 });

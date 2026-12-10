@@ -86,6 +86,7 @@ describe("le globe", () => {
     const ms = morceaux();
     const sols: Sols = new Map();
     for (let f = 0; f < 6; f++) poserSol(scene, sols, { maillage: { id: `planete-${f}`, ...maillageFace(ms, f) } });
+    const avant = monde.planete;
     monde.planete = GLOBE;
     try {
       for (const l of LIEUX.slice(0, 5)) {
@@ -115,7 +116,7 @@ describe("le globe", () => {
         node.dispose();
       }
     } finally {
-      monde.planete = undefined;
+      monde.planete = avant;
     }
   });
 });

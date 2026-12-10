@@ -30,10 +30,10 @@ import { G, haut, PLANETE, type Planete, type Vec } from "./planete.js";
 import "./types.js";
 
 /**
- * Le monde simulé : `planete` undefined = monde plat (pesanteur vers -Y), sinon tout tombe
+ * Le monde simulé : `planete` null = monde plat (pesanteur vers -Y), sinon tout tombe
  * vers le centre de la planète. Les tests le changent ; le jeu garde PLANETE.
  */
-export const monde: { planete: Planete | undefined } = { planete: PLANETE };
+export const monde: { planete: Planete | null } = { planete: PLANETE };
 
 /** Sous-pas Havok par pas de jeu (le jeu tourne à 30 pas/s, la physique à 60). */
 export const SUB_STEPS = 2;

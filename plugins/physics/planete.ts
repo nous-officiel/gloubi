@@ -10,8 +10,8 @@
  * plat d'avant ; elle tourne doucement quand on s'en éloigne, et ne se dérègle qu'au pôle sud
  * (juste à l'opposé), où toutes les directions se rejoignent.
  *
- * Tant que `PLANETE` vaut undefined, le monde reste plat (le haut est +Y partout) : on bascule
- * quand le terrain a été enroulé autour de la planète.
+ * Sans `PLANETE` (null), le monde serait plat (le haut est +Y partout) : toutes ces
+ * fonctions redeviennent l'identité.
  */
 
 export interface Planete {
@@ -29,8 +29,16 @@ export interface Planete {
  */
 export const PLANETE_PREVUE: Planete = { x: 0, y: -550, z: 0, rayon: 400 };
 
-/** La planète du jeu, ou undefined pour un monde plat. */
-export const PLANETE: Planete | undefined = undefined;
+/** La planète du jeu, ou null pour un monde plat. */
+export const PLANETE: Planete | null = PLANETE_PREVUE;
+
+/**
+ * Au-delà de LOIN × rayon du centre, on est « hors du monde » : une poche plate (pesanteur vers
+ * -Y, rien n'est converti), pour les salles où l'on se téléporte (le boss y joue ses
+ * représentations). Rien de la planète ni de son ciel n'y monte.
+ */
+export const LOIN = 2.5;
+const horsDuMonde = (x: number, y: number, z: number, p: Planete) => Math.hypot(x - p.x, y - p.y, z - p.z) > p.rayon * LOIN;
 
 /** Pesanteur à la surface (m/s²). */
 export const G = 9.81;
@@ -42,7 +50,7 @@ export interface Vec {
 }
 
 /** Le haut local au point (x, y, z), de longueur 1, écrit dans `out`. */
-export function haut<T extends Vec>(x: number, y: number, z: number, out: T, p: Planete | undefined = PLANETE): T {
+export function haut<T extends Vec>(x: number, y: number, z: number, out: T, p: Planete | null = PLANETE): T {
   if (!p) {
     out.x = 0;
     out.y = 1;
@@ -53,7 +61,7 @@ export function haut<T extends Vec>(x: number, y: number, z: number, out: T, p: 
   const dy = y - p.y;
   const dz = z - p.z;
   const l = Math.hypot(dx, dy, dz);
-  if (!(l > 1e-6)) {
+  if (!(l > 1e-6) || l > p.rayon * LOIN) {
     out.x = 0;
     out.y = 1;
     out.z = 0;
@@ -66,8 +74,8 @@ export function haut<T extends Vec>(x: number, y: number, z: number, out: T, p: 
 }
 
 /** Altitude au-dessus du niveau de la mer (monde plat : y). */
-export function altitude(x: number, y: number, z: number, p: Planete | undefined = PLANETE): number {
-  if (!p) return y;
+export function altitude(x: number, y: number, z: number, p: Planete | null = PLANETE): number {
+  if (!p || horsDuMonde(x, y, z, p)) return y - (p ? pole(p) : 0);
   return Math.hypot(x - p.x, y - p.y, z - p.z) - p.rayon;
 }
 
@@ -154,7 +162,7 @@ export interface Pose {
 }
 
 /** Le point (x, y, z) du monde plat, sur la planète (sans rotation). Écrit dans `out`. */
-export function surPlanete<T extends Vec>(x: number, y: number, z: number, out: T, p: Planete | undefined = PLANETE): T {
+export function surPlanete<T extends Vec>(x: number, y: number, z: number, out: T, p: Planete | null = PLANETE): T {
   if (!p) {
     out.x = x;
     out.y = y;
@@ -172,8 +180,8 @@ export function surPlanete<T extends Vec>(x: number, y: number, z: number, out: 
 }
 
 /** L'inverse de `surPlanete` : le point de la planète (x, y, z), sur la carte plate. Écrit dans `out`. */
-export function surCarte<T extends Vec>(x: number, y: number, z: number, out: T, p: Planete | undefined = PLANETE): T {
-  if (!p) {
+export function surCarte<T extends Vec>(x: number, y: number, z: number, out: T, p: Planete | null = PLANETE): T {
+  if (!p || horsDuMonde(x, y, z, p)) {
     out.x = x;
     out.y = y;
     out.z = z;
@@ -220,27 +228,62 @@ const tourne = (q: Quat, v: Vec) => {
 };
 
 /**
+ * Un repère rigide autour d'une ancre (monde plat) : ce qui est construit autour d'elle (un
+ * bâtiment, une salle) se pose d'un bloc sur la planète, et s'y relit à plat.
+ */
+export interface Repere {
+  /** Monde plat -> planète (position, et rotation si `qw` est donné). Modifié sur place. */
+  versPlanete<T extends Pose>(t: T): T;
+  /** Planète -> monde plat, l'inverse exact. Modifié sur place. */
+  versPlat<T extends Pose>(t: T): T;
+}
+
+const IDENTITE: Repere = { versPlanete: (t) => t, versPlat: (t) => t };
+
+export function repere(ancre: Vec, p: Planete | null = PLANETE): Repere {
+  if (!p || horsDuMonde(ancre.x, ancre.y, ancre.z, p)) return IDENTITE;
+  const ax = ancre.x;
+  const ay = ancre.y;
+  const az = ancre.z;
+  const a = surPlanete(ax, ay, az, { x: 0, y: 0, z: 0 }, p);
+  const q = redresse(haut(a.x, a.y, a.z, { x: 0, y: 0, z: 0 }, p), { x: 0, y: 0, z: 0, w: 1 });
+  const qi = { x: -q.x, y: -q.y, z: -q.z, w: q.w };
+  const rot = (r: Quat, t: Pose) => {
+    if (t.qw === undefined) return;
+    const o = mul(r, { x: t.qx ?? 0, y: t.qy ?? 0, z: t.qz ?? 0, w: t.qw }, { x: 0, y: 0, z: 0, w: 1 });
+    t.qx = o.x;
+    t.qy = o.y;
+    t.qz = o.z;
+    t.qw = o.w;
+  };
+  return {
+    versPlanete(t) {
+      const v = tourne(q, { x: t.x - ax, y: t.y - ay, z: t.z - az });
+      t.x = a.x + v.x;
+      t.y = a.y + v.y;
+      t.z = a.z + v.z;
+      rot(q, t);
+      return t;
+    },
+    versPlat(t) {
+      const v = tourne(qi, { x: t.x - a.x, y: t.y - a.y, z: t.z - a.z });
+      t.x = ax + v.x;
+      t.y = ay + v.y;
+      t.z = az + v.z;
+      rot(qi, t);
+      return t;
+    },
+  };
+}
+
+/**
  * Pose `t` (position et rotation du monde plat) sur la planète, modifiée sur place.
  * `ancre` (monde plat) : le point autour duquel l'objet se pose d'un bloc. Par défaut, `t` lui-même.
- * Tout ce qui partage une ancre (les murs d'une maison) reste assemblé.
+ * Tout ce qui partage une ancre (les murs d'une maison) reste assemblé (voir aussi `repere`).
  * Sans planète, rien ne change.
  */
-export function planetiser<T extends Pose>(t: T, ancre: Vec = t, p: Planete | undefined = PLANETE): T {
-  if (!p) return t;
-  const a = surPlanete(ancre.x, ancre.y, ancre.z, { x: 0, y: 0, z: 0 }, p);
-  const q = redresse(haut(a.x, a.y, a.z, { x: 0, y: 0, z: 0 }, p), { x: 0, y: 0, z: 0, w: 1 });
-  const v = tourne(q, { x: t.x - ancre.x, y: t.y - ancre.y, z: t.z - ancre.z });
-  t.x = a.x + v.x;
-  t.y = a.y + v.y;
-  t.z = a.z + v.z;
-  if (t.qw !== undefined) {
-    const r = mul(q, { x: t.qx ?? 0, y: t.qy ?? 0, z: t.qz ?? 0, w: t.qw }, { x: 0, y: 0, z: 0, w: 1 });
-    t.qx = r.x;
-    t.qy = r.y;
-    t.qz = r.z;
-    t.qw = r.w;
-  }
-  return t;
+export function planetiser<T extends Pose>(t: T, ancre: Vec = t, p: Planete | null = PLANETE): T {
+  return repere({ x: ancre.x, y: ancre.y, z: ancre.z }, p).versPlanete(t);
 }
 
 /**
@@ -248,8 +291,8 @@ export function planetiser<T extends Pose>(t: T, ancre: Vec = t, p: Planete | un
  * carte plate ? Pour les plugins qui raisonnent encore « à plat » (zones, lieux, hauteurs).
  * Modifié sur place.
  */
-export function aplatir<T extends Pose>(t: T, p: Planete | undefined = PLANETE): T {
-  if (!p) return t;
+export function aplatir<T extends Pose>(t: T, p: Planete | null = PLANETE): T {
+  if (!p || horsDuMonde(t.x, t.y, t.z, p)) return t;
   const u = haut(t.x, t.y, t.z, { x: 0, y: 0, z: 0 }, p);
   surCarte(t.x, t.y, t.z, t, p);
   if (t.qw !== undefined) {
@@ -262,3 +305,36 @@ export function aplatir<T extends Pose>(t: T, p: Planete | undefined = PLANETE):
   }
   return t;
 }
+
+// --- Mailler une sphère ---------------------------------------------------------------------------
+
+/** Les 6 faces : la normale, et les deux axes de la face. */
+const FACES: ReadonlyArray<readonly [n: readonly number[], u: readonly number[], v: readonly number[]]> = [
+  [[1, 0, 0], [0, 0, -1], [0, 1, 0]],
+  [[-1, 0, 0], [0, 0, 1], [0, 1, 0]],
+  [[0, 1, 0], [1, 0, 0], [0, 0, -1]],
+  [[0, -1, 0], [1, 0, 0], [0, 0, 1]],
+  [[0, 0, 1], [1, 0, 0], [0, 1, 0]],
+  [[0, 0, -1], [-1, 0, 0], [0, 1, 0]],
+];
+
+/**
+ * Une sphère découpée comme un cube gonflé (6 faces) : direction (longueur 1) du point
+ * (s, t) ∈ [-1, 1]² de la face `f` (0 à 5). Pour mailler la planète, la mer, une couche de nuages.
+ * Les axes (s, t, normale) de chaque face sont directs.
+ */
+export function directionCube(f: number, s: number, t: number, out: { x: number; y: number; z: number }) {
+  const [n, u, v] = FACES[f]!;
+  // tan : des cases de taille presque égale, du centre au bord de la face.
+  const a = Math.tan((s * Math.PI) / 4);
+  const b = Math.tan((t * Math.PI) / 4);
+  const x = n[0]! + a * u[0]! + b * v[0]!;
+  const y = n[1]! + a * u[1]! + b * v[1]!;
+  const z = n[2]! + a * u[2]! + b * v[2]!;
+  const l = Math.hypot(x, y, z);
+  out.x = x / l;
+  out.y = y / l;
+  out.z = z / l;
+  return out;
+}
+

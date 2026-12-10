@@ -11,7 +11,9 @@
  * Le point (x, z) de la carte de l'île est posé sur la planète par `surPlanete` (physics/planete.ts) :
  * à hypot(x, z) mètres du pôle, le long du sol.
  */
-import { PLANETE, PLANETE_PREVUE, type Planete } from "../physics/planete.js";
+import { directionCube as direction, PLANETE, PLANETE_PREVUE, type Planete } from "../physics/planete.js";
+
+export { direction };
 import { hauteur } from "./terrain.js";
 
 /** La planète sur laquelle est l'île (celle du jeu dès qu'elle est activée). */
@@ -23,32 +25,6 @@ export const FIN = 32;
 export const GROSSIER = 4;
 /** Un morceau dont tout le relief est sous cette altitude (m) est grossier : on n'y va qu'en se noyant. */
 const PROFOND = -10;
-
-/** Les 6 faces : la normale, et les deux axes de la face. */
-const FACES: ReadonlyArray<readonly [n: readonly number[], u: readonly number[], v: readonly number[]]> = [
-  [[1, 0, 0], [0, 0, -1], [0, 1, 0]],
-  [[-1, 0, 0], [0, 0, 1], [0, 1, 0]],
-  [[0, 1, 0], [1, 0, 0], [0, 0, -1]],
-  [[0, -1, 0], [1, 0, 0], [0, 0, 1]],
-  [[0, 0, 1], [1, 0, 0], [0, 1, 0]],
-  [[0, 0, -1], [-1, 0, 0], [0, 1, 0]],
-];
-
-/** Direction (longueur 1) du point (s, t) ∈ [-1, 1]² de la face `f`. */
-export function direction(f: number, s: number, t: number, out: { x: number; y: number; z: number }) {
-  const [n, u, v] = FACES[f]!;
-  // tan : des cases de taille presque égale, du centre au bord de la face.
-  const a = Math.tan((s * Math.PI) / 4);
-  const b = Math.tan((t * Math.PI) / 4);
-  const x = n[0]! + a * u[0]! + b * v[0]!;
-  const y = n[1]! + a * u[1]! + b * v[1]!;
-  const z = n[2]! + a * u[2]! + b * v[2]!;
-  const l = Math.hypot(x, y, z);
-  out.x = x / l;
-  out.y = y / l;
-  out.z = z / l;
-  return out;
-}
 
 /** Une direction (depuis le centre) -> point de la carte de l'île : (x, z), et l'angle au pôle `t`. */
 export function versCarte(d: { x: number; y: number; z: number }, out: { x: number; z: number; t: number }) {
