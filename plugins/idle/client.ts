@@ -407,7 +407,8 @@ export default function setup(ctx: ClientContext) {
     // Entre deux états du serveur, on extrapole pour voir le compteur monter (sans dépasser la capacité).
     const heat = Math.max(0, v.heat - v.cooling * dt);
     const shown = Math.min(v.capacity, v.gloubis + extra + v.baseRate * (0.25 + 0.75 * heat) * dt);
-    badgeText.textContent = `${fmt(shown)} gloubis · niv. ${v.level}`;
+    const texteBadge = `${fmt(shown)} gloubis · niv. ${v.level}`;
+    if (badgeText.textContent !== texteBadge) badgeText.textContent = texteBadge;
     badge.style.display = open ? "none" : "block";
     if (popUntil && now > popUntil) {
       pop.style.opacity = "0";

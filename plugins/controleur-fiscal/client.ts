@@ -75,6 +75,11 @@ export default function setup(ctx: ClientContext) {
   const proj = new Vector3();
   const lisse = new Vector3();
   let suivi: string | undefined;
+  // Largeur CSS du canevas, relue seulement après un redimensionnement : la lire à chaque image
+  // force le navigateur à recalculer la mise en page (coûteux, voir la trace de perf).
+  let largeurCss = 0;
+  ctx.engine.onResizeObservable.add(() => void (largeurCss = 0));
+  const largeurCanevas = () => (largeurCss ||= ctx.canvas.clientWidth);
   ctx.onFrame((dtMs) => {
     if (masquerPv && performance.now() > masquerPv) {
       pv.hidden = true;
@@ -95,8 +100,9 @@ export default function setup(ctx: ClientContext) {
     const [id, c] = trouve;
     alerte.hidden = c.phase !== "arrivee" && c.phase !== "examen";
     alerte.className = `cf-alerte${c.phase === "examen" ? " examen" : ""}`;
-    alerte.textContent =
+    const texteAlerte =
       c.phase === "examen" ? "🔍 Le contrôleur épluche vos comptes…" : "🚨 CONTRÔLE FISCAL ! L'inspecteur se dirige vers le service compta. Vite, mettez vos comptes en ordre !";
+    if (alerte.textContent !== texteAlerte) alerte.textContent = texteAlerte;
 
     // Bulle au-dessus de sa tête (position lissée comme le fait render).
     if (suivi !== id) lisse.set(t.x, t.y, t.z);
@@ -106,9 +112,9 @@ export default function setup(ctx: ClientContext) {
     const w = ctx.engine.getRenderWidth();
     const h = ctx.engine.getRenderHeight();
     const p = Vector3.Project(lisse, Matrix.IdentityReadOnly, ctx.scene.getTransformMatrix(), ctx.camera.viewport.toGlobal(w, h));
-    const echelle = ctx.canvas.clientWidth / w;
+    const echelle = largeurCanevas() / w;
     bulle.hidden = !c.message || p.z < 0 || p.z > 1;
-    bulle.textContent = c.message;
+    if (bulle.textContent !== c.message) bulle.textContent = c.message;
     bulle.style.left = `${p.x * echelle}px`;
     bulle.style.top = `${p.y * echelle}px`;
   });

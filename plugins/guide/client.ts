@@ -118,12 +118,17 @@ export default function setup(ctx: ClientContext) {
   const proj = new Vector3();
   const haut = new Vector3();
   const q = new Quaternion();
+  // Largeur CSS du canevas, relue seulement après un redimensionnement : la lire à chaque image
+  // force le navigateur à recalculer la mise en page (coûteux, voir la trace de perf).
+  let largeurCss = 0;
+  ctx.engine.onResizeObservable.add(() => void (largeurCss = 0));
+  const largeurCanevas = () => (largeurCss ||= ctx.canvas.clientWidth);
   ctx.onFrame(() => {
     const moi = ctx.component("transform").get(ctx.selfId);
     const w = ctx.engine.getRenderWidth();
     const h = ctx.engine.getRenderHeight();
     const vue = ctx.camera.viewport.toGlobal(w, h);
-    const echelle = ctx.canvas.clientWidth / w;
+    const echelle = largeurCanevas() / w;
     let meilleur: typeof proche;
     let dMin = PORTEE;
     for (const [id, v] of ctx.component("pnj").entries()) {

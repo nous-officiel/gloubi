@@ -92,6 +92,11 @@ export default function setup(ctx: ClientContext) {
   });
 
   const proj = new Vector3();
+  // Largeur CSS du canevas, relue seulement après un redimensionnement : la lire à chaque image
+  // force le navigateur à recalculer la mise en page (coûteux, voir la trace de perf).
+  let largeurCss = 0;
+  ctx.engine.onResizeObservable.add(() => void (largeurCss = 0));
+  const largeurCanevas = () => (largeurCss ||= ctx.canvas.clientWidth);
   ctx.onFrame(() => {
     const t = performance.now();
     if (finBulletin && t > finBulletin) bulletin.hidden = !!(finBulletin = 0);
@@ -118,7 +123,7 @@ export default function setup(ctx: ClientContext) {
     // Pancartes au-dessus des grévistes.
     const w = ctx.engine.getRenderWidth();
     const h = ctx.engine.getRenderHeight();
-    const echelle = ctx.canvas.clientWidth / w;
+    const echelle = largeurCanevas() / w;
     const vue = ctx.camera.viewport.toGlobal(w, h);
     const transforms = ctx.component("transform");
     let n = 0;

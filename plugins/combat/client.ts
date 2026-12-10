@@ -493,7 +493,8 @@ export default function setup(ctx: ClientContext) {
     }
     const arme = ARMES[sac.arme] ?? ARMES[""]!;
     const atours = sac.atours ? sac.atours.split(",").map((a) => ATOURS[a]?.nom ?? a) : [];
-    ligne.textContent = `${vie.pv} pv · ${arme.nom}${arme.sansMunitions ? "" : ` · ${sac.munitions} munitions`}${atours.length ? ` · ${atours.join(", ")}` : ""}`;
+    const texteLigne = `${vie.pv} pv · ${arme.nom}${arme.sansMunitions ? "" : ` · ${sac.munitions} munitions`}${atours.length ? ` · ${atours.join(", ")}` : ""}`;
+    if (ligne.textContent !== texteLigne) ligne.textContent = texteLigne;
     const possede = new Set(sac.armes ? sac.armes.split(",") : []);
     const cle = ORDRE.map((n) => `${n}:${possede.has(n) || n === ""}:${n === sac.arme}`).join("|");
     if (emplacements.dataset.cle !== cle) {
