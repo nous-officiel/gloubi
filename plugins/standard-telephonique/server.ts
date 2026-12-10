@@ -133,13 +133,19 @@ export default function setup(ctx: ServerContext) {
   const WOOD_DARK = "#33220f";
   const BRASS = "#c9a227";
   const TILT = 0.5; // inclinaison du plateau (rad, vers la salle)
+  const LAMP_IDLE = "#e8dfc8"; // crème au repos
+  const LAMP_RING = "#d43a2f"; // rouge vif, appel en attente
+  const LAMP_DIM = "#571512"; // rouge éteint, la demi-période du clignotement
+  const BLINK_MS = 450; // demi-période du clignotement de la lampe
   const lamps = new Map<number, string>();
   let lampShapes: ComponentStore<Components["shape"]> | undefined;
 
-  const setLamp = (line: number, ringing: boolean) => {
+  const lampColor = (line: number, color: string) => {
     const id = lamps.get(line);
-    if (id && lampShapes) lampShapes.get(id)!.color = ringing ? "#d43a2f" : "#e8dfc8";
+    if (id && lampShapes) lampShapes.get(id)!.color = color;
   };
+
+  const setLamp = (line: number, ringing: boolean) => lampColor(line, ringing ? LAMP_RING : LAMP_IDLE);
 
   ctx.on("world:ready", () => {
     const shapes = ctx.component("shape");
@@ -254,6 +260,10 @@ export default function setup(ctx: ServerContext) {
         ctx.emit("standard:perdu", { caller: c.caller, city: c.city, dest: c.dest, raison: "impatience" });
       }
     }
+
+    // Les lampes des lignes qui attendent clignotent (rouge vif / rouge éteint).
+    const allumee = Math.floor(now / BLINK_MS) % 2 === 0;
+    for (const [, c] of calls.entries()) lampColor(c.line, allumee ? LAMP_RING : LAMP_DIM);
   });
 
   // Un cordon sur la ligne qui sonne.

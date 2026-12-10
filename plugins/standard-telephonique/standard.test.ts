@@ -130,6 +130,26 @@ describe("standard-telephonique (serveur)", () => {
     expect(c.callStore().size).toBe(0);
   });
 
+  it("fait clignoter la lampe de la ligne qui attend", () => {
+    const c = fakeCtx();
+    c.addPlayer("p1");
+    c.events.get("world:ready")!(undefined);
+    spawnCall(c);
+    const shapes = c.ctx.component("shape");
+    const lamp = [...shapes.entries()].find(([, s]) => s.color === "#d43a2f");
+    expect(lamp).toBeDefined();
+    const [lampId] = lamp!;
+
+    vi.setSystemTime(new Date(Date.now() + 460));
+    c.tick();
+    const eteinte = shapes.get(lampId)!.color;
+    expect(eteinte).not.toBe("#d43a2f");
+
+    vi.setSystemTime(new Date(Date.now() + 460));
+    c.tick();
+    expect(shapes.get(lampId)!.color).toBe("#d43a2f");
+  });
+
   it("sort un cordon sur la ligne qui sonne, puis le fiche sur le bon poste", () => {
     const c = fakeCtx();
     c.addPlayer("p1");
