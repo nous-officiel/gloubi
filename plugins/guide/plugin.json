@@ -1,0 +1,6 @@
+{
+  "name": "guide",
+  "description": "Des PNJ guides devant chaque lieu (la Place, la compta, la marmite, la fusée, les îles, le phare, l'Opéra…) : approche-toi et appuie sur E pour leur poser tes questions. Ils expliquent à quoi ça sert, où c'est et quelles touches utiliser.",
+  "dependsOn": ["render"],
+  "priority": 30
+}
