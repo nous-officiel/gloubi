@@ -26,6 +26,16 @@ const POSTS = [
 
 type Jack = { kind: string; index: number };
 
+// Sons (paramètres ZzFX, joués par le plugin son) : la sonnerie répète le
+// coup de marteau sur la cloche (repeatTime serré + bruit d'attaque).
+const SONNERIE = [1.1, 0, 1120, 0.002, 0.22, 0.2, 1, 1.9, 0, 0, 0, 0, 0.05, 0.7, 0, 0.1];
+const CLAC = [0.5, 0, 520, 0, 0.008, 0.05, 0, 1, 0, 0, 0, 0, 0, 0.5];
+const FICHE = [0.6, 0, 890, 0, 0.012, 0.09, 1, 1, 0, 0, 340, 0.06, 0, 0.3];
+const COUP_NET = [0.7, 0, 190, 0, 0.015, 0.12, 3, 1, 0, 0, 0, 0, 0, 0.8];
+
+/** Re-sonnerie : délai entre deux « dring-dring » sur une ligne qui attend. */
+const RING_EVERY_MS = 5_000;
+
 export default function setup(ctx: ClientContext) {
   const calls = ctx.component("switchboardCall");
   const jacksView = ctx.component("switchboardJack");
@@ -48,9 +58,33 @@ export default function setup(ctx: ClientContext) {
   };
 
   ctx.onMessage<{ text: string; total?: number }>("welcome", ({ text }) => say(text));
-  ctx.onMessage<{ text: string }>("ring", ({ text }) => say(text));
-  ctx.onMessage<{ text: string }>("hangup", ({ text }) => say(text, false));
-  ctx.onMessage<{ ok: boolean; text: string }>("feedback", ({ ok, text }) => say(text, ok));
+  ctx.onMessage<{ ok: boolean; text: string }>("feedback", ({ ok, text }) => {
+    say(text, ok);
+    if (ok) joue(FICHE, 0.8);
+  });
+
+  // ---------- sons (via le plugin son) ----------
+  const joue = (son: number[], volume = 1, sur?: string) => ctx.emit("son:jouer", { son, volume, sur });
+
+  // Un « dring-dring » : la sonnerie part du jack de la ligne qui sonne.
+  const sonne = () => {
+    const line = [...calls.entries()].map(([, c]) => c.line)[0];
+    const sur = line !== undefined ? jackByLine.get(line) : undefined;
+    joue(SONNERIE, 0.9, sur);
+    setTimeout(() => joue(SONNERIE, 0.9, sur), 380);
+  };
+  let lastRingAt = 0;
+  let prevHeldLine: number | null = null;
+
+  ctx.onMessage<{ text: string }>("ring", ({ text }) => {
+    say(text);
+    lastRingAt = performance.now();
+    sonne();
+  });
+  ctx.onMessage<{ text: string }>("hangup", ({ text }) => {
+    say(text, false);
+    joue(COUP_NET, 0.8);
+  });
 
   // ---------- HUD : score, appels en attente, carnet, indice, étiquette ----------
   const hud = document.createElement("div");
@@ -258,7 +292,22 @@ export default function setup(ctx: ClientContext) {
       ringing.add(c.line);
     }
     heldLine = null;
-    for (const [, cord] of cordsView.entries()) if (cord.holder === ctx.selfId && !cord.plugged) heldLine = cord.line;
+    const cordLines = new Set<number>();
+    for (const [, cord] of cordsView.entries()) {
+      cordLines.add(cord.line);
+      if (cord.holder === ctx.selfId && !cord.plugged) heldLine = cord.line;
+    }
+
+    // Un cordon qui sort de son jack : « clac ».
+    if (heldLine !== null && prevHeldLine === null) joue(CLAC, 0.7);
+    prevHeldLine = heldLine;
+
+    // Une ligne sonne toujours sans cordon sorti : on re-sonne régulièrement.
+    const attendSansCordon = [...ringing].some((line) => !cordLines.has(line));
+    if (attendSansCordon && performance.now() - lastRingAt > RING_EVERY_MS) {
+      lastRingAt = performance.now();
+      sonne();
+    }
 
     const points = ctx.component("operatorScore").get(ctx.selfId)?.points ?? 0;
     hud.textContent = `${points} appel${points > 1 ? "s" : ""} patché${points > 1 ? "s" : ""}`;
