@@ -1,7 +1,7 @@
 declare module "@gloubi/shared" {
   interface Components {
-    /** Un PNJ guide (son corps) ; `cle` renvoie à sa fiche dans plugins/guide/pnjs.ts. */
-    pnj: { cle: string };
+    /** Le PNJ guide (son corps). `sujets` : les clés des sujets dont le plugin est chargé, séparées par des virgules. */
+    pnj: { sujets: string };
   }
 }
 export {};

@@ -245,11 +245,18 @@ export function chanceDeCapture(e: Espece, etat: number, aides: number): number 
 /** Cible de l'objectif « capturer des bestioles » selon le prestige. */
 export const cibleCaptures = (prestige: number) => 12 + 8 * prestige;
 
-// --- Le jour et la nuit, comme le ciel (plugins/ciel/client.ts) ---------------------------------
+// --- Le jour et la nuit, comme le ciel (plugins/ciel/client.ts : 80 % de jour, 20 % de nuit) ---
 const JOURNEE_MS = 20 * 60 * 1000;
-/** Heure du jour (0..1), la même formule que le ciel. */
-export const heureDuJour = (now = Date.now()) => ((now % JOURNEE_MS) / JOURNEE_MS + 0.35) % 1;
-/** Le soleil est-il couché (ou presque) ? Même course du soleil que le ciel. */
+const PART_JOUR = 0.8;
+const LEVER = 0.233;
+const COUCHER = 0.767;
+/** Heure du jour (0..1, 0.5 = midi), la même formule que le ciel. */
+export const heureDuJour = (now = Date.now()) => {
+  const t = (now % JOURNEE_MS) / JOURNEE_MS;
+  const heure = t < PART_JOUR ? LEVER + (t / PART_JOUR) * (COUCHER - LEVER) : COUCHER + ((t - PART_JOUR) / (1 - PART_JOUR)) * (1 - COUCHER + LEVER);
+  return heure % 1;
+};
+/** Le soleil est-il couché (ou presque) au-dessus de l'île ? Même course du soleil que le ciel. */
 export function estNuit(now = Date.now()): boolean {
   const a = (heureDuJour(now) - 0.25) * Math.PI * 2;
   return Math.sin(a) * 0.9 + 0.18 < 0.05;

@@ -48,11 +48,11 @@ describe("bestioles", () => {
     expect(relireCollection(null)).toEqual({});
   });
 
-  it("le jour et la nuit alternent sur une journée de 20 minutes", () => {
+  it("les nuits sont courtes (environ un cinquième des 20 minutes), comme dans le ciel", () => {
     let nuits = 0;
     for (let m = 0; m < 20 * 60; m += 10) if (estNuit(m * 1000)) nuits++;
     const part = nuits / (20 * 6);
-    expect(part).toBeGreaterThan(0.25);
-    expect(part).toBeLessThan(0.6);
+    expect(part).toBeGreaterThan(0.1);
+    expect(part).toBeLessThan(0.3);
   });
 });
