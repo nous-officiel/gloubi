@@ -204,6 +204,7 @@ export default function setup(ctx: ServerContext) {
     ctx.emit("physics:raycast", q);
     const bout = q.hit ?? to;
     const victime = q.hit?.id ? cible(q.hit.id) : undefined;
+    ctx.emit("combat:tir", { de: id, arme: nomArme, x: from.x, y: from.y, z: from.z, dx: vx, dy: vy, dz: vz, portee: arme.portee, touche: !!q.hit });
     ctx.broadcast("tir", { de: id, arme: nomArme, x: from.x, y: from.y, z: from.z, hx: bout.x, hy: bout.y, hz: bout.z, touche: victime ? 1 : q.hit ? 0.5 : 0 });
     // Série : chaque tir réussi d'affilée frappe un peu plus fort (jusqu'au prochain coup reçu).
     let degats = arme.degats;

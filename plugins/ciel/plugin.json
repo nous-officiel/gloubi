@@ -1,6 +1,6 @@
 {
   "name": "ciel",
-  "description": "Le ciel (client seulement) : cycle jour/nuit de 20 min (80 % de jour) partagé par l'horloge, soleil, lune, étoiles, mer de nuages, brouillard, ombres, halo sur ce qui brille, lucioles la nuit.",
+  "description": "Le ciel : cycle jour/nuit de 20 min (80 % de jour, partout sur la planète) partagé par l'horloge (que d'autres plugins peuvent faire avancer), soleil, lune, étoiles, mer de nuages, brouillard, ombres, halo sur ce qui brille, lucioles la nuit.",
   "dependsOn": [],
   "priority": -5
 }

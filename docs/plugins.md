@@ -145,6 +145,9 @@ des autres plugins (« ce joueur va prendre 10 dégâts, quelqu'un veut changer 
 | `combat:ko` | `{ id, par?, cause?, arme? }` | une entité qui n'est pas un joueur tombe à 0 pv ; c'est à son plugin de décider (la détruire, la relever) |
 | `combat:reapparition` | `{ id, x, y, z }` | un joueur mort réapparaît ; modifie `x y z` pour l'envoyer ailleurs |
 | `combat:ramasse` | `{ id, sorte, pris }` | un joueur passe sur un `butin` d'une sorte que le combat ne connaît pas ; mets `pris = true` si tu l'as pris en charge (il disparaît) |
+| `combat:tir` | `{ de, arme, x, y, z, dx, dy, dz, portee, touche }` | un coup vient de partir ; `touche = false` : rien sur le chemin (le ciel). Pour viser ce qui n'a pas de corps (la lune) |
+| `ciel:avancer` | `{ ms, duree }` | à émettre pour faire avancer le ciel de `ms` (en `duree` s) pour tout le monde ; l'heure du ciel : `instant(horloge)` de `plugins/ciel/heure.ts` |
+| `lune:abattue` | `{ par }` | un joueur vient d'abattre la lune (le jour va se lever) |
 | `boss:espece` | `{ id, espece }` | à émettre au setup pour déclarer un boss (voir `plugins/boss/README.md`) |
 | `boss:vaincu` | `{ espece, mult, joueurs }` | un boss vient d'être vaincu |
 | `parachute:change` | `{ id, ouvert }` | une voile s'ouvre ou se replie |
@@ -168,6 +171,7 @@ Côté client, le bus existe aussi (entre plugins client) mais le cœur n'y éme
 |---|---|---|
 | `son:jouer` | `{ son, sur?, volume?, hauteur? }` | à émettre pour jouer un son : un nom (`saut`, `pop`, `piece`, `choc`, `explosion`, `laser`, `bonus`), des paramètres ZzFX ou l'URL d'un fichier ; `sur` = l'entité d'où il vient (plugin `son`) |
 | `render:modele` | `{ nom, url }` | à émettre pour associer un nom de modèle (composant `modele`) à son fichier (`import url from "./assets/x.glb?url"`) |
+| `ciel:astres` | `{ soleil, lune, luneVisible, nuit }` | émis à chaque image par le ciel : directions des astres ; `luneVisible = false` cache sa lune (le plugin lune dessine la sienne) |
 | `camera:reglage` | `{ epaule, distance?, fov, sensibilite }` | émis à chaque image par le plugin `camera` : modifie-le pour passer la caméra par-dessus l'épaule (`epaule` = 1), imposer une distance, zoomer (`fov`) |
 | `physics:terrain`, `physics:raycast` | (comme côté serveur) | un sol en relief pour la prédiction ; un rayon dans la simulation locale |
 
