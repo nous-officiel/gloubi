@@ -6,8 +6,8 @@
  *   ctx.emit("son:jouer", { son: [1, .05, 400, , .1, .2] });  // tes paramètres ZzFX
  *   ctx.emit("son:jouer", { son: url });                       // un fichier : import url from "./assets/x.ogg?url"
  *
- * Les sons prêts à l'emploi sont de vrais enregistrements (assets/, Kenney, CC0), mis au même
- * volume. Préfère-les : ils vont ensemble. ZzFX (synthèse, aucun fichier) reste là pour les notes
+ * Les sons prêts à l'emploi sont de vrais enregistrements (assets/, Kenney et OpenGameArt, CC0),
+ * filtrés et mis au même volume (voir assets/CREDITS.md). Préfère-les : ils vont ensemble. ZzFX (synthèse, aucun fichier) reste là pour les notes
  * de musique et les essais ; il se règle à l'oreille sur https://killedbyapixel.github.io/ZzFX/.
  * Tout passe par un filtre doux et un compresseur : rien ne doit faire mal aux oreilles, même
  * quand dix sons partent en même temps. Un même son ne se superpose pas plus de 4 fois.

@@ -51,7 +51,7 @@ export const ARMES: Record<string, Arme> = {
   // Objets uniques du Maestro Baguette (plugin maestro) : on ne les trouve qu'en battant un boss.
   baguette: {
     nom: "Baguette du Maestro", degats: 26, cadence: 0.55, portee: 90, dispersion: 0.006, auto: false, chargeur: 30,
-    son: [1.1, 0.05, 880, 0.01, 0.05, 0.25, 0, 1.8, 0, 0, 220, 0.04, 0.05, 0, 0, 0, 0, 0.7, 0.05], rarete: "unique", explosion: 3, serie: 0.08,
+    son: "magie", rarete: "unique", explosion: 3, serie: 0.08,
   },
   violon: {
     nom: "Violon Fantôme", degats: 38, cadence: 0.5, portee: 3.2, dispersion: 0, auto: false, chargeur: 0,

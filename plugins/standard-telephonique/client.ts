@@ -67,12 +67,11 @@ export default function setup(ctx: ClientContext) {
   // ---------- sons (via le plugin son) ----------
   const joue = (son: string, volume = 1, sur?: string) => ctx.emit("son:jouer", { son, volume, sur });
 
-  // Un « dring-dring » : la sonnerie part du jack de la ligne qui sonne.
+  // Un « ding-dong » : la sonnerie part du jack de la ligne qui sonne.
   const sonne = () => {
     const line = [...calls.entries()].map(([, c]) => c.line)[0];
     const sur = line !== undefined ? jackByLine.get(line) : undefined;
-    joue(SONNERIE, 0.7, sur);
-    setTimeout(() => joue(SONNERIE, 0.7, sur), 480);
+    joue(SONNERIE, 0.6, sur);
   };
   let lastRingAt = 0;
   let prevHeldLine: number | null = null;

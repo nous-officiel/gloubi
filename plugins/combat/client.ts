@@ -283,7 +283,8 @@ export default function setup(ctx: ClientContext) {
       eclats.push({ m, fin: performance.now() + 120 });
     }
     const son = ARMES[arme]?.son ?? "choc";
-    ctx.emit("son:jouer", { son, sur: de, volume: de === ctx.selfId ? 0.6 : 0.8 });
+    const doux = arme === "mitraillette" ? 0.7 : 1; // 11 coups par seconde : plus bas
+    ctx.emit("son:jouer", { son, sur: de, volume: (de === ctx.selfId ? 0.6 : 0.8) * doux });
   }
 
   ctx.onMessage<{ de: string; arme: string; x: number; y: number; z: number; hx: number; hy: number; hz: number; touche: number }>("tir", (m) => {
@@ -330,6 +331,7 @@ export default function setup(ctx: ClientContext) {
   });
 
   // --- Ce qui arrive au joueur ------------------------------------------------------------------
+  let dernierAie = 0;
   ctx.onMessage<{ montant: number; cause: string }>("aie", ({ montant }) => {
     rouge.style.transition = "none";
     rouge.style.opacity = String(Math.min(0.9, 0.25 + montant / 60));
@@ -337,7 +339,12 @@ export default function setup(ctx: ClientContext) {
       rouge.style.transition = "opacity .6s";
       rouge.style.opacity = "0";
     });
-    ctx.emit("son:jouer", { son: "aie", volume: 0.45 });
+    // Plus fort pour un gros coup, jamais plus d'un toutes les 150 ms (une rafale reste supportable).
+    const now = performance.now();
+    if (now - dernierAie > 150) {
+      dernierAie = now;
+      ctx.emit("son:jouer", { son: "aie", volume: Math.min(0.5, 0.2 + montant / 80) });
+    }
   });
   ctx.onMessage<{ montant: number; mort: boolean }>("touche", ({ mort }) => {
     viseur.style.setProperty("--teinte", mort ? "#ff4d4d" : "#ffe66d");
