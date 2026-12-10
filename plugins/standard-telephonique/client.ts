@@ -186,6 +186,14 @@ export default function setup(ctx: ClientContext) {
   let downAt: { x: number; y: number } | null = null;
 
   const HALF_JACK_PX = 28;
+  // Souris capturée (pointer lock, voir le plugin caméra) : clientX/clientY restent
+  // figés au point de capture. On vise alors le centre de l'écran, comme le viseur
+  // du plugin combat ; sans capture, la position du pointeur reste ce qu'elle était.
+  const verrouille = () => document.pointerLockElement === ctx.canvas;
+  const pointeur = (e: { clientX: number; clientY: number }) =>
+    verrouille()
+      ? { x: ctx.engine.getRenderWidth() / 2, y: ctx.engine.getRenderHeight() / 2 }
+      : { x: e.clientX, y: e.clientY };
   const screenPos = (entity: string): { x: number; y: number } | null => {
     const t = transforms.get(entity);
     if (!t) return null;
@@ -226,8 +234,9 @@ export default function setup(ctx: ClientContext) {
       if (!downAt) return;
       const moved = Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y);
       downAt = null;
-      if (moved > 6) return; // c'était un tour de caméra, pas un clic
-      const hit = jackUnder(e.clientX, e.clientY);
+      if (moved > 6 && !verrouille()) return; // c'était un tour de caméra, pas un clic
+      const p = pointeur(e);
+      const hit = jackUnder(p.x, p.y);
       if (!hit) return;
       if (hit.jack.kind === "line") {
         if (heldLine !== null) ctx.send("cancel", {});
@@ -251,7 +260,8 @@ export default function setup(ctx: ClientContext) {
   });
   ctx.canvas.addEventListener("pointermove", (e) => {
     try {
-      const hit = jackUnder(e.clientX, e.clientY);
+      const p = pointeur(e);
+      const hit = jackUnder(p.x, p.y);
       if (!hit) {
         tooltip.style.display = "none";
         return;
@@ -269,8 +279,8 @@ export default function setup(ctx: ClientContext) {
       }
       tooltip.textContent = text;
       tooltip.style.display = "block";
-      tooltip.style.left = `${e.clientX + 14}px`;
-      tooltip.style.top = `${e.clientY + 10}px`;
+      tooltip.style.left = `${verrouille() ? window.innerWidth / 2 : e.clientX + 14}px`;
+      tooltip.style.top = `${verrouille() ? window.innerHeight / 2 + 18 : e.clientY + 10}px`;
     } catch {
       /* hors surveillance */
     }

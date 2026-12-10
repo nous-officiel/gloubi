@@ -277,9 +277,15 @@ export default function setup(ctx: ServerContext) {
         ctx.sendTo(from, "feedback", { ok: false, text: "Tu as déjà un cordon en main : branche-le ou rends-le (clic droit)." });
         return;
       }
-      if (cord.line === line) return; // un cordon sorti sur cette ligne : silencieux
+      if (cord.line === line) {
+        ctx.sendTo(from, "feedback", { ok: false, text: "La ligne est déjà prise : un cordon y est déjà sorti." });
+        return;
+      }
     }
-    if (!callIdOfLine(line)) return; // pas d'appel : rien ne se passe
+    if (!callIdOfLine(line)) {
+      ctx.sendTo(from, "feedback", { ok: false, text: `Rien ne sonne sur la ligne ${line}.` });
+      return;
+    }
 
     const id = ctx.world.create();
     cords.add(id, { line, dest: 0, plugged: false, holder: from });
@@ -289,7 +295,10 @@ export default function setup(ctx: ServerContext) {
   ctx.onMessage("plug", Plug, (from, { dest }) => {
     let cordId: string | undefined;
     for (const [id, cord] of cords.entries()) if (cord.holder === from && !cord.plugged) { cordId = id; break; }
-    if (!cordId) return; // pas de cordon en main : rien ne se passe
+    if (!cordId) {
+      ctx.sendTo(from, "feedback", { ok: false, text: "Tu n'as pas de cordon en main : clique d'abord un jack qui sonne." });
+      return;
+    }
 
     const cord = cords.get(cordId)!;
     const callId = callIdOfLine(cord.line);
