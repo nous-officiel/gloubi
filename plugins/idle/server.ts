@@ -7,7 +7,7 @@ import { z } from "zod";
 import type {} from "../progression/types.js";
 import {
   advance, bougerCours, buy, buyCapacity, buyUpgrade, capacity, click, COURS_PERIODE_S, essenceGain, FRENZY_MAX, FRENZY_WINDOW_MS,
-  fmt, freshState, levelOf, loadState, LOTS, MACHINES, OFFLINE_CAP_S, saisieVente, vidange, view,
+  fmt, freshState, levelOf, loadState, LOTS, MACHINES, OFFLINE_CAP_S, prixHT, saisieVente, TAUX_TVA, vidange, view,
 } from "./game.js";
 import { distXZ, ILE, MARMITE, PASSERELLE, STIR_RADIUS_SERVER } from "./lieu.js";
 
@@ -30,6 +30,16 @@ declare module "@gloubi/shared" {
     "idle:niveau": { level: number };
     /** Les joueurs ont voté la Grande Vidange (prestige) : `essence` = total après la vidange. */
     "idle:vidange": { essence: number; gain: number };
+    /**
+     * Serveur : un autre plugin puise dans la marmite commune (ex. `solidarite` paie un gréviste
+     * en gloubis). On demande une valeur TTC en centimes (`voulu`) ; Gloubi Idle retire ce qu'il
+     * faut au cours du moment, dans la limite du stock, et remplit `gloubis` (retirés), `ht`, `tva`
+     * (centimes) et `cours`. Rien n'est passé en compta : c'est à l'appelant de le faire, et de
+     * rendre les gloubis avec `idle:rendre` si la compta refuse.
+     */
+    "idle:prelever": { voulu: number; gloubis?: number; ht?: number; tva?: number; cours?: number };
+    /** Serveur : remet des gloubis dans la marmite (ex. une écriture refusée après `idle:prelever`). */
+    "idle:rendre": { gloubis: number };
   }
 }
 
@@ -237,6 +247,25 @@ export default function setup(ctx: ServerContext) {
     else votes.delete(from);
     checkVote();
     sync();
+  });
+
+  // Points d'accroche : d'autres plugins puisent dans la marmite (voir `idle:prelever`).
+  ctx.on("idle:prelever", (d) => {
+    const dispo = Math.floor(state.gloubis);
+    if (!(d.voulu > 0) || dispo < 1) return void Object.assign(d, { gloubis: 0, ht: 0, tva: 0, cours: state.cours });
+    const htVoulu = Math.round(d.voulu / (1 + TAUX_TVA));
+    const gloubis = Math.min(dispo, Math.max(1, Math.ceil((htVoulu * state.cours) / 100)));
+    const ht = prixHT(gloubis, state.cours);
+    state.gloubis -= gloubis;
+    Object.assign(d, { gloubis, ht, tva: Math.round(ht * TAUX_TVA), cours: state.cours });
+    sync();
+    save();
+  });
+  ctx.on("idle:rendre", ({ gloubis }) => {
+    if (!(gloubis > 0)) return;
+    state.gloubis += gloubis; // même au-delà de la capacité : on rend ce qu'on a pris
+    sync();
+    save();
   });
 
   // Vendre un lot de gloubis au cours du moment : une vraie vente dans GloubiCompta (plugin compta).
