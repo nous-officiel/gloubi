@@ -23,35 +23,58 @@ function buildMesh(ctx: ClientContext, name: string, s: Shape): Mesh {
   }
 }
 
+/**
+ * Un matériau par couleur (et lueur), partagé par toutes les formes qui la portent : des milliers
+ * de matériaux identiques coûtaient cher à chaque image (préparation, liaison des uniformes).
+ */
+const materiaux = new Map<string, StandardMaterial>();
+function materiau(ctx: ClientContext, s: Shape): StandardMaterial {
+  const couleur = /^#[0-9a-f]{6}$/i.test(s.color) ? s.color.toLowerCase() : "#cccccc";
+  const glow = Math.min(1, Math.max(0, s.glow || 0));
+  const cle = `${couleur}|${glow}`;
+  let mat = materiaux.get(cle);
+  if (mat) return mat;
+  mat = new StandardMaterial(`shape-mat-${cle}`, ctx.scene);
+  mat.diffuseColor = Color3.FromHexString(couleur);
+  mat.specularColor.set(0.08, 0.08, 0.08); // mat, pas plastique
+  if (glow > 0) mat.emissiveColor = mat.diffuseColor.scale(glow);
+  materiaux.set(cle, mat);
+  mat.onDisposeObservable.add(() => void materiaux.delete(cle));
+  return mat;
+}
+
 function createMesh(ctx: ClientContext, id: string, s: Shape): Mesh {
   const mesh = buildMesh(ctx, `shape-${id}`, s);
-  const mat = new StandardMaterial(`shape-mat-${id}`, ctx.scene);
-  mat.diffuseColor = Color3.FromHexString(/^#[0-9a-f]{6}$/i.test(s.color) ? s.color : "#cccccc");
-  mat.specularColor.set(0.08, 0.08, 0.08); // mat, pas plastique
-  const glow = Math.min(1, Math.max(0, s.glow || 0));
-  if (glow > 0) mat.emissiveColor = mat.diffuseColor.scale(glow);
-  mesh.material = mat;
+  mesh.material = materiau(ctx, s);
   mesh.rotationQuaternion = new Quaternion();
   return mesh;
 }
+
+const memeForme = (a: Shape, b: Shape) =>
+  a.kind === b.kind && a.sx === b.sx && a.sy === b.sy && a.sz === b.sz && a.color === b.color && a.glow === b.glow;
+
+/** Après tant d'images sans bouger, une forme est figée (plus aucun calcul de matrice pour elle). */
+const IMMOBILE = 30;
 
 export default function setup(ctx: ClientContext) {
   const modeles3d = setupModeles(ctx);
   const lumieres = setupLumieres(ctx);
   const shapes = ctx.component("shape");
   const transforms = ctx.component("transform");
-  const meshes = new Map<string, { mesh: Mesh; key: string }>();
-  const keyOf = (s: Shape) => `${s.kind}|${s.sx}|${s.sy}|${s.sz}|${s.color}|${s.glow}`;
+  type Entree = { mesh: Mesh; forme: Shape; immobile: number };
+  const meshes = new Map<string, Entree>();
 
+  // Le matériau est partagé : on ne jette que le mesh.
   const drop = (id: string) => {
-    meshes.get(id)?.mesh.material?.dispose();
     meshes.get(id)?.mesh.dispose();
     meshes.delete(id);
   };
   shapes.onRemove((_s, id) => drop(id));
 
   // Chaque mesh est à la pose donnée par le cœur : prédite pour le joueur local,
-  // interpolée entre deux états serveur pour tout le reste.
+  // interpolée entre deux états serveur pour tout le reste. Une forme qui ne bouge plus
+  // (le décor, presque tout le monde) n'est plus touchée, puis figée : c'était le plus gros
+  // coût d'une image (voir la trace de perf).
   const pose: Pose = { x: 0, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 1 };
   ctx.onFrame((dt) => {
     for (const [id, s] of shapes.entries()) {
@@ -59,15 +82,23 @@ export default function setup(ctx: ClientContext) {
       if (!tr) continue;
       let entry = meshes.get(id);
       // (Re)crée le mesh s'il n'existe pas ou si la forme a changé.
-      if (!entry || entry.key !== keyOf(s)) {
-        entry?.mesh.material?.dispose();
+      if (!entry || !memeForme(entry.forme, s)) {
         entry?.mesh.dispose();
-        entry = { mesh: createMesh(ctx, id, s), key: keyOf(s) };
+        entry = { mesh: createMesh(ctx, id, s), forme: { ...s }, immobile: 0 };
         meshes.set(id, entry);
       }
       const p = ctx.pose(id, pose) ?? tr;
-      entry.mesh.position.set(p.x, p.y, p.z);
-      entry.mesh.rotationQuaternion!.set(p.qx, p.qy, p.qz, p.qw);
+      const m = entry.mesh;
+      const pos = m.position;
+      const rot = m.rotationQuaternion!;
+      if (pos.x !== p.x || pos.y !== p.y || pos.z !== p.z || rot.x !== p.qx || rot.y !== p.qy || rot.z !== p.qz || rot.w !== p.qw) {
+        if (m.isWorldMatrixFrozen) m.unfreezeWorldMatrix();
+        pos.set(p.x, p.y, p.z);
+        rot.set(p.qx, p.qy, p.qz, p.qw);
+        entry.immobile = 0;
+      } else if (entry.immobile < IMMOBILE && ++entry.immobile === IMMOBILE) {
+        m.freezeWorldMatrix();
+      }
     }
     // Filet de sécurité : rien ne doit survivre à son entité.
     for (const id of meshes.keys()) if (!shapes.get(id) || !transforms.get(id)) drop(id);
