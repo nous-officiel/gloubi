@@ -1,13 +1,17 @@
 import type { ClientContext } from "@gloubi/client/context";
-import { Matrix, MeshBuilder, StandardMaterial, Vector3, type Mesh } from "@babylonjs/core";
+import { Color3, DynamicTexture, Matrix, MeshBuilder, Quaternion, StandardMaterial, Vector3, type Mesh } from "@babylonjs/core";
+import policeUrl from "./assets/kalam-bold.woff2?url";
+import { dessinerEtiquettes, dessinerFond, dessinerTableau, ETQ_H, ETQ_L, signature, TAB_H, TAB_L, type AppelAuTableau } from "./tableau.js";
+import type { EntreeJournal } from "./types.js";
 
 /**
  * Le patching se fait en 3D, comme sur une vraie baie de brassage : clique
  * sur le jack d'une ligne qui sonne pour en sortir un cordon, puis sur le
- * jack du poste pour le brancher (clic droit pour rendre le cordon). Le
- * carnet à gauche rappelle qui demande quoi ; le serveur valide tout.
+ * jack du poste pour le brancher (clic droit pour rendre le cordon). Qui
+ * demande quoi n'est pas au HUD : c'est écrit sur le tableau blanc posé à côté
+ * du standard (dessiné ici, voir tableau.ts). Le serveur valide tout.
  *
- * Constantes partagées avec server.ts (DESK, POSTS) : si tu en changes une,
+ * Constantes partagées avec server.ts (DESK, POSTS, BOARD_SIZE, TILT, PATIENCE) : si tu en changes une,
  * change-la des deux côtés.
  */
 
@@ -23,6 +27,16 @@ const POSTS = [
   "Argenteuil-555",
   "Roanne-12",
 ];
+
+/** La surface blanche du tableau (m), et l'épaisseur du panneau. */
+const BOARD_SIZE = { w: 1.9, h: 1.3, sz: 0.035 };
+/** Patience d'un abonné (s) : la jauge du tableau est pleine à cette valeur. */
+const PATIENCE_S = 45;
+/** Inclinaison du plateau de la baie (rad), et sa taille. */
+const TILT = 0.5;
+const PLATEAU = { largeur: 2.8, profondeur: 0.95 };
+/** Au-delà, on ne redessine pas le tableau (personne ne le lit) : il se met à jour en approchant. */
+const LECTURE_MAX = 45;
 
 type Jack = { kind: string; index: number };
 
@@ -68,36 +82,28 @@ export default function setup(ctx: ClientContext) {
   const joue = (son: string, volume = 1, sur?: string) => ctx.emit("son:jouer", { son, volume, sur });
 
   // Un « ding-dong » : la sonnerie part du jack de la ligne qui sonne.
-  const sonne = () => {
-    const line = [...calls.entries()].map(([, c]) => c.line)[0];
+  const sonne = (line = [...calls.entries()].map(([, c]) => c.line)[0]) => {
     const sur = line !== undefined ? jackByLine.get(line) : undefined;
     joue(SONNERIE, 0.6, sur);
   };
   let lastRingAt = 0;
   let prevHeldLine: number | null = null;
 
-  ctx.onMessage<{ text: string }>("ring", ({ text }) => {
-    say(text);
+  // Les annonces ne disent que la ligne : qui demande quoi se lit au tableau.
+  ctx.onMessage<{ line: number }>("ring", ({ line }) => {
     lastRingAt = performance.now();
-    sonne();
+    sonne(line);
   });
-  ctx.onMessage<{ text: string }>("hangup", ({ text }) => {
-    say(text, false);
-    joue(COUP_NET, 0.8);
+  ctx.onMessage<{ line: number; ok: boolean }>("hangup", ({ line, ok }) => {
+    if (!ok) joue(COUP_NET, 0.8, jackByLine.get(line));
   });
 
-  // ---------- HUD : score, appels en attente, carnet, indice, étiquette ----------
+  // ---------- HUD : score, indice, étiquette (rien sur le routage) ----------
   const hud = document.createElement("div");
   hud.style.cssText =
     "position:absolute;top:12px;right:12px;padding:6px 12px;border-radius:6px;background:rgba(26,16,8,.7);" +
     "color:#f3e5c0;font:13px Georgia,serif;text-align:right";
   ctx.ui.appendChild(hud);
-
-  const carnet = document.createElement("div");
-  carnet.style.cssText =
-    "position:absolute;top:52px;right:12px;padding:6px 12px;border-radius:6px;background:rgba(26,16,8,.7);" +
-    "color:#f3e5c0;font:13px Georgia,serif;white-space:pre-line;text-align:right";
-  ctx.ui.appendChild(carnet);
 
   const hint = document.createElement("div");
   hint.style.cssText =
@@ -199,7 +205,8 @@ export default function setup(ctx: ClientContext) {
   };
 
   const jackUnder = (x: number, y: number): { entity: string; jack: Jack } | null => {
-    const hit = ctx.scene.pick(x, y, (mesh) => mesh.name.startsWith("shape-"));
+    // Seuls les jacks du standard sont testés (pas toute la scène).
+    const hit = ctx.scene.pick(x, y, (mesh) => jackById.has(mesh.name.slice(6)) && mesh.name.startsWith("shape-"));
     const id = hit?.pickedMesh?.name.slice("shape-".length) ?? "";
     const exact = jackById.get(id);
     if (exact) return { entity: id, jack: exact };
@@ -249,32 +256,203 @@ export default function setup(ctx: ClientContext) {
       /* hors surveillance */
     }
   });
+  // Le survol : on garde la dernière position de la souris, et on cherche le jack au plus une
+  // fois par image (dans onFrame), seulement près du standard. Un pick par pointermove coûtait
+  // plus d'une milliseconde par image quand la souris bouge vite.
+  let survol: { x: number; y: number } | null = null;
   ctx.canvas.addEventListener("pointermove", (e) => {
-    try {
-      const hit = jackUnder(e.clientX, e.clientY);
-      if (!hit) {
-        tooltip.style.display = "none";
-        return;
-      }
-      let text: string;
-      if (hit.jack.kind === "line") {
-        text = ringing.has(hit.jack.index)
-          ? `Ligne ${hit.jack.index} — sonne ! Clic : sortir un cordon`
-          : `Ligne ${hit.jack.index} — silence`;
-      } else {
-        text =
-          heldLine !== null
-            ? `${POSTS[hit.jack.index] ?? "?"} — clic : brancher le cordon`
-            : `${POSTS[hit.jack.index] ?? "?"}`;
-      }
-      tooltip.textContent = text;
-      tooltip.style.display = "block";
-      tooltip.style.left = `${e.clientX + 14}px`;
-      tooltip.style.top = `${e.clientY + 10}px`;
-    } catch {
-      /* hors surveillance */
-    }
+    survol = { x: e.clientX, y: e.clientY };
   });
+  ctx.canvas.addEventListener("pointerleave", () => {
+    survol = null;
+    tooltip.style.display = "none";
+  });
+  const majSurvol = (pres: boolean) => {
+    if (!pres) tooltip.style.display = "none";
+    const s = survol;
+    survol = null;
+    if (!s || !pres) return;
+    const hit = jackUnder(s.x, s.y);
+    if (!hit) {
+      tooltip.style.display = "none";
+      return;
+    }
+    let text: string;
+    if (hit.jack.kind === "line") {
+      text = ringing.has(hit.jack.index)
+        ? `Ligne ${hit.jack.index} — sonne ! Clic : sortir un cordon`
+        : `Ligne ${hit.jack.index} — silence`;
+    } else {
+      text =
+        heldLine !== null
+          ? `${POSTS[hit.jack.index] ?? "?"} — clic : brancher le cordon`
+          : `${POSTS[hit.jack.index] ?? "?"}`;
+    }
+    tooltip.textContent = text;
+    tooltip.style.display = "block";
+    tooltip.style.left = `${s.x + 14}px`;
+    tooltip.style.top = `${s.y + 10}px`;
+  };
+
+  // ---------- le tableau blanc : qui demande quoi, écrit au feutre ----------
+  // Une seule texture, redessinée seulement quand ce qu'elle dit change (une fois par seconde
+  // au plus, pour la jauge de patience) et seulement si on est assez près pour la lire.
+  const boardsView = ctx.component("switchboardBoard");
+  const players = ctx.component("player");
+  type Tableau = { id: string; plan: Mesh; tex: DynamicTexture; mat: StandardMaterial; pose: string };
+  let tab: Tableau | undefined;
+  let fond: HTMLCanvasElement | undefined;
+  let dessine = ""; // signature du dernier dessin ("" : à refaire)
+  let journalBrut = "";
+  let journal: EntreeJournal[] = [];
+  let premierDessin = true;
+
+  // La police du feutre (embarquée, 21 Ko) : on redessine quand elle est là.
+  try {
+    const police = new FontFace("Kalam", `url(${policeUrl})`, { weight: "700" });
+    document.fonts.add(police);
+    police.load().then(
+      () => {
+        dessine = "";
+        etiquettes();
+      },
+      () => undefined,
+    );
+  } catch {
+    /* pas de FontFace : l'écriture manuscrite du système fera l'affaire */
+  }
+
+  const creerTableau = (id: string): Tableau => {
+    const plan = MeshBuilder.CreatePlane(`standard-tableau-${id}`, { width: BOARD_SIZE.w, height: BOARD_SIZE.h }, ctx.scene);
+    const tex = new DynamicTexture(`standard-tableau-tex-${id}`, { width: TAB_L, height: TAB_H }, ctx.scene, true);
+    tex.anisotropicFilteringLevel = 8; // lisible de biais
+    const mat = new StandardMaterial(`standard-tableau-mat-${id}`, ctx.scene);
+    // Éclairé comme le reste du décor, plus un fond d'émission pour qu'on le lise encore la nuit.
+    mat.diffuseTexture = tex;
+    mat.emissiveTexture = tex;
+    mat.emissiveColor = new Color3(0.38, 0.38, 0.38);
+    mat.specularColor = new Color3(0.06, 0.06, 0.06);
+    plan.material = mat;
+    plan.isPickable = false;
+    plan.rotationQuaternion = new Quaternion();
+    return { id, plan, tex, mat, pose: "" };
+  };
+  const detruireTableau = () => {
+    if (!tab) return;
+    tab.plan.dispose();
+    tab.tex.dispose();
+    tab.mat.dispose();
+    tab = undefined;
+  };
+  boardsView.onRemove((_b, id) => {
+    if (tab?.id === id) detruireTableau();
+  });
+
+  const demiTour = Quaternion.FromEulerAngles(0, Math.PI, 0);
+  const decalage = new Vector3();
+  const tableau = () => {
+    let id: string | undefined;
+    let brut = "";
+    for (const [bid, b] of boardsView.entries()) {
+      id = bid;
+      brut = b.journal;
+    }
+    if (!id) return detruireTableau();
+    if (tab && tab.id !== id) detruireTableau();
+    tab ??= creerTableau(id);
+    const t = transforms.get(id);
+    if (!t) return;
+
+    // Collé sur la face +z du panneau (côté salle), retourné pour se lire de face. Figé : il ne bouge pas.
+    const pose = `${t.x},${t.y},${t.z},${t.qx},${t.qy},${t.qz},${t.qw}`;
+    if (pose !== tab.pose) {
+      tab.pose = pose;
+      tab.plan.unfreezeWorldMatrix();
+      const q = tab.plan.rotationQuaternion!;
+      q.set(t.qx, t.qy, t.qz, t.qw).normalize();
+      new Vector3(0, 0, BOARD_SIZE.sz / 2 + 0.004).rotateByQuaternionToRef(q, decalage);
+      tab.plan.position.set(t.x + decalage.x, t.y + decalage.y, t.z + decalage.z);
+      q.multiplyInPlace(demiTour);
+      tab.plan.computeWorldMatrix(true);
+      tab.plan.freezeWorldMatrix();
+    }
+
+    if (brut !== journalBrut) {
+      journalBrut = brut;
+      try {
+        const lu: unknown = JSON.parse(brut || "[]");
+        journal = Array.isArray(lu) ? (lu as EntreeJournal[]) : [];
+      } catch {
+        journal = [];
+      }
+    }
+
+    const me = transforms.get(ctx.selfId);
+    if (me && Math.hypot(me.x - t.x, me.z - t.z) > LECTURE_MAX && dessine) return;
+
+    const tenus = new Map<number, string>();
+    for (const [, cord] of cordsView.entries()) tenus.set(cord.line, players.get(cord.holder)?.name ?? "quelqu'un");
+    const appels: AppelAuTableau[] = [];
+    for (const [, c] of calls.entries()) {
+      appels.push({ line: c.line, caller: c.caller, city: c.city, dest: c.dest, reste: c.reste ?? PATIENCE_S, cordon: tenus.get(c.line) });
+    }
+    appels.sort((a, b) => a.line - b.line);
+
+    const sig = signature(appels, journal);
+    if (sig === dessine) return;
+    // Un nouvel appel ou un nouveau dénouement s'écrit : petit crissement de feutre (pas la jauge).
+    const avant = dessine;
+    dessine = sig;
+    if (!premierDessin && avant && sig.replace(/"reste":\d+/g, "") !== avant.replace(/"reste":\d+/g, "")) joue("ecriture", 0.35, id);
+    premierDessin = false;
+
+    if (!fond) {
+      fond = document.createElement("canvas");
+      fond.width = TAB_L;
+      fond.height = TAB_H;
+      dessinerFond(fond.getContext("2d")!);
+    }
+    const g = tab.tex.getContext() as unknown as CanvasRenderingContext2D;
+    dessinerTableau(g, fond, appels, journal, PATIENCE_S);
+    tab.tex.update();
+  };
+
+  // ---------- les étiquettes de la baie : numéros de ligne et noms des postes ----------
+  // Un plan posé sur le plateau incliné, dessiné une fois (transparent hors des bandes ivoire).
+  const etqTex = new DynamicTexture("standard-etiquettes", { width: ETQ_L, height: ETQ_H }, ctx.scene, true);
+  etqTex.hasAlpha = true;
+  etqTex.anisotropicFilteringLevel = 8;
+  const etqMat = new StandardMaterial("standard-etiquettes-mat", ctx.scene);
+  etqMat.diffuseTexture = etqTex;
+  etqMat.emissiveColor = new Color3(0.14, 0.12, 0.1);
+  etqMat.specularColor = Color3.Black();
+  const etq = MeshBuilder.CreatePlane("standard-etiquettes", { width: PLATEAU.largeur, height: PLATEAU.profondeur }, ctx.scene);
+  etq.material = etqMat;
+  etq.isPickable = false;
+  {
+    // Même géométrie que le plateau côté serveur (onBoard) : un cran au-dessus de sa face.
+    const dy = 0.068;
+    etq.position.set(DESK.x, 1.78 + dy * Math.cos(TILT), DESK.z + 0.25 + dy * Math.sin(TILT));
+    const versLeHaut = new Vector3(0, Math.sin(TILT), -Math.cos(TILT)); // haut du dessin : le fond du plateau
+    // FromLookDirectionLH oriente le -z local (la face visible du plan) vers ce vecteur : le dessus du plateau.
+    const dessus = new Vector3(0, Math.cos(TILT), Math.sin(TILT));
+    etq.rotationQuaternion = Quaternion.FromLookDirectionLH(dessus, versLeHaut);
+    etq.computeWorldMatrix(true);
+    etq.freezeWorldMatrix();
+  }
+  const etiquettes = () => {
+    dessinerEtiquettes(etqTex.getContext() as unknown as CanvasRenderingContext2D, {
+      largeur: PLATEAU.largeur,
+      profondeur: PLATEAU.profondeur,
+      pas: 0.3,
+      lignes: 6,
+      ligneZ: -0.37,
+      postes: POSTS,
+      posteZ: 0.385,
+    });
+    etqTex.update();
+  };
+  etiquettes();
 
   // ---------- boucle d'affichage ----------
   ctx.onFrame(() => {
@@ -285,18 +463,16 @@ export default function setup(ctx: ClientContext) {
       hideAt = 0;
     }
 
-    const lines: { line: number; dest: string; caller: string; city: string }[] = [];
     ringing = new Set();
-    for (const [, c] of calls.entries()) {
-      lines.push({ line: c.line, dest: c.dest, caller: c.caller, city: c.city });
-      ringing.add(c.line);
-    }
+    for (const [, c] of calls.entries()) ringing.add(c.line);
     heldLine = null;
     const cordLines = new Set<number>();
     for (const [, cord] of cordsView.entries()) {
       cordLines.add(cord.line);
       if (cord.holder === ctx.selfId && !cord.plugged) heldLine = cord.line;
     }
+
+    tableau();
 
     // Un cordon qui sort de son jack : « clac ».
     if (heldLine !== null && prevHeldLine === null) joue(CLAC, 0.7);
@@ -313,22 +489,17 @@ export default function setup(ctx: ClientContext) {
     const texteHud = `${points} appel${points > 1 ? "s" : ""} patché${points > 1 ? "s" : ""}`;
     if (hud.textContent !== texteHud) hud.textContent = texteHud;
 
-    // N'écrire que si ça change : réécrire le texte à chaque image refait la mise en page.
-    const texteCarnet = lines.length
-      ? lines.map((c) => `☎ L${c.line} → ${c.dest}\n   ${c.caller} (${c.city})`).join("\n")
-      : "☎ Silence, ça respire";
-    if (carnet.textContent !== texteCarnet) carnet.textContent = texteCarnet;
-
     const me = transforms.get(ctx.selfId);
     const near = !!me && Math.hypot(me.x - DESK.x, me.z - DESK.z) <= RANGE;
     hint.textContent =
       heldLine !== null
         ? `Cordon en main sur la ligne ${heldLine} — clique le poste demandé (clic droit pour rendre)`
-        : near && lines.length
-          ? "Clique un jack qui sonne pour sortir un cordon, puis le poste demandé"
+        : near && ringing.size
+          ? "Lis le tableau blanc : clique la ligne qui sonne, puis le poste demandé"
           : near
             ? "Le standard est silencieux… pour l'instant"
             : "";
     hint.style.opacity = hint.textContent ? "1" : "0";
+    majSurvol(near);
   });
 }

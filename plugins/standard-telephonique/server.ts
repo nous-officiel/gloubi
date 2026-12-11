@@ -2,6 +2,7 @@ import type { ComponentStore, ServerContext } from "@gloubi/server/context";
 import type { Components } from "@gloubi/shared";
 import { z } from "zod";
 import type {} from "../progression/types.js";
+import type { EntreeJournal } from "./types.js";
 import "./types.js";
 
 /**
@@ -9,6 +10,10 @@ import "./types.js";
  * les jacks de la rangée du haut, les postes à joindre sont sur la rangée du
  * bas. Un joueur proche clique sur un jack qui sonne pour sortir un cordon,
  * puis sur le jack du poste pour le brancher. Le serveur valide tout.
+ *
+ * Qui demande quoi ne s'affiche pas au HUD : c'est écrit sur le tableau blanc
+ * posé à côté du standard (composant `switchboardBoard`, dessiné par client.ts).
+ * Il faut venir le lire, comme une vraie opératrice.
  *
  * Constantes partagées avec client.ts (DESK, POSTS) : si tu en changes une,
  * change-la des deux côtés.
@@ -26,6 +31,13 @@ export const POSTS = [
   "Argenteuil-555",
   "Roanne-12",
 ];
+
+/** Le tableau blanc : centre au sol, et rotation autour de y (tourné vers l'opératrice). */
+export const BOARD = { x: DESK.x + 2.6, z: DESK.z + 0.2, yaw: -0.5 };
+/** Taille de la surface blanche (m) ; client.ts y colle le dessin. */
+export const BOARD_SIZE = { w: 1.9, h: 1.3, y: 1.78 };
+/** Combien de dénouements le journal du tableau garde. */
+export const JOURNAL_MAX = 4;
 
 const LINES = 6;
 const MAX_CALLS = 3;
@@ -70,7 +82,9 @@ export default function setup(ctx: ServerContext) {
     dest: "string",
     reason: "string",
     line: "uint8",
+    reste: "uint8",
   });
+  const boards = ctx.defineComponent("switchboardBoard", { journal: "string" });
   const jacks = ctx.defineComponent("switchboardJack", { kind: "string", index: "uint8" });
   const cords = ctx.defineComponent("switchboardCord", {
     line: "uint8",
@@ -82,6 +96,16 @@ export default function setup(ctx: ServerContext) {
   const transforms = ctx.component("transform")!;
 
   const expiry = new Map<string, number>();
+
+  // ---------- le journal du tableau blanc ----------
+  let journal: EntreeJournal[] = [];
+  let boardId: string | undefined;
+  const noter = (e: EntreeJournal) => {
+    journal = [e, ...journal].slice(0, JOURNAL_MAX);
+    const b = boardId ? boards.get(boardId) : undefined;
+    if (b) b.journal = JSON.stringify(journal);
+  };
+  const pseudo = (id: string) => ctx.component("player")?.get(id)?.name;
   let nextSpawnAt = Date.now() + SPAWN_MIN_MS;
 
   const near = (id: string) => {
@@ -105,7 +129,8 @@ export default function setup(ctx: ServerContext) {
     for (const [id, cord] of [...cords.entries()]) if (cord.line === line) ctx.world.destroy(id);
   };
 
-  const hangUp = (id: string, text: string) => {
+  /** Fin d'un appel. Le message ne dit que la ligne : le détail est écrit au tableau. */
+  const hangUp = (id: string, ok: boolean) => {
     const call = calls.get(id);
     if (call) {
       setLamp(call.line, false);
@@ -113,7 +138,7 @@ export default function setup(ctx: ServerContext) {
     }
     expiry.delete(id);
     ctx.world.destroy(id);
-    ctx.broadcast("hangup", { text });
+    ctx.broadcast("hangup", { line: call?.line ?? 0, ok });
   };
 
   /** Compte (identifiant stable du cœur) de chaque joueur en jeu : le total le suit, pas le pseudo. */
@@ -172,7 +197,7 @@ export default function setup(ctx: ServerContext) {
     });
 
     const put = (
-      init: { x: number; y: number; z: number; qx?: number },
+      init: { x: number; y: number; z: number; qx?: number; qy?: number; qz?: number; qw?: number },
       shape: { kind: "box" | "sphere" | "cylinder"; sx: number; sy: number; sz?: number; color: string },
       mass?: number,
     ) => {
@@ -226,6 +251,42 @@ export default function setup(ctx: ServerContext) {
       put({ x: cx, y: 1.26, z: DESK.z + 0.44 }, { kind: "sphere", sx: 0.08, sy: 0.08, color: "#17120c" });
       put({ x: cx, y: 1.05, z: DESK.z + 0.47, qx: Math.SQRT1_2 }, { kind: "cylinder", sx: 0.09, sy: 0.24, color: BRASS });
     }
+
+    // ---------- le tableau blanc, sur son chevalet, tourné vers l'opératrice ----------
+    const sy = Math.sin(BOARD.yaw / 2);
+    const cy = Math.cos(BOARD.yaw / 2);
+    const yaw = { qx: 0, qy: sy, qz: 0, qw: cy };
+    // Couché le long de x local (cylindre tourné de 90° autour de z, puis du lacet du tableau).
+    const couche = { qx: sy * Math.SQRT1_2, qy: sy * Math.SQRT1_2, qz: cy * Math.SQRT1_2, qw: cy * Math.SQRT1_2 };
+    const ici = (dx: number, y: number, dz: number) => ({
+      x: BOARD.x + dx * Math.cos(BOARD.yaw) + dz * Math.sin(BOARD.yaw),
+      y,
+      z: BOARD.z - dx * Math.sin(BOARD.yaw) + dz * Math.cos(BOARD.yaw),
+    });
+    const { w, h, y: by } = BOARD_SIZE;
+    const ALU = "#a7abb1";
+    const PIED = "#3b3f45";
+
+    // Chevalet : deux montants et leurs pieds, solides (on ne traverse pas le tableau).
+    for (const dx of [-(w / 2 - 0.12), w / 2 - 0.12]) {
+      put({ ...ici(dx, 1.25, -0.06), ...yaw }, { kind: "box", sx: 0.05, sy: 2.5, sz: 0.05, color: PIED }, 0);
+      put({ ...ici(dx, 0.03, -0.06), ...yaw }, { kind: "box", sx: 0.07, sy: 0.06, sz: 0.75, color: PIED }, 0);
+    }
+    // La surface blanche (c'est elle que le client recouvre de son dessin) et son cadre alu.
+    boardId = put({ ...ici(0, by, 0), ...yaw }, { kind: "box", sx: w, sy: h, sz: 0.035, color: "#efefe9" });
+    boards.add(boardId, { journal: JSON.stringify(journal) });
+    for (const dy of [-(h / 2 + 0.025), h / 2 + 0.025]) {
+      put({ ...ici(0, by + dy, 0), ...yaw }, { kind: "box", sx: w + 0.1, sy: 0.05, sz: 0.055, color: ALU });
+    }
+    for (const dx of [-(w / 2 + 0.025), w / 2 + 0.025]) {
+      put({ ...ici(dx, by, 0), ...yaw }, { kind: "box", sx: 0.05, sy: h, sz: 0.055, color: ALU });
+    }
+    // L'auget et ses trois feutres (rouge, bleu, noir) ; l'éponge.
+    put({ ...ici(0, by - h / 2 - 0.07, 0.06), ...yaw }, { kind: "box", sx: w * 0.7, sy: 0.025, sz: 0.1, color: ALU });
+    [["#c22a22", -0.32], ["#1f4fa8", -0.16], ["#1d1f24", 0.02]].forEach(([couleur, dx]) => {
+      put({ ...ici(dx as number, by - h / 2 - 0.04, 0.07), ...couche }, { kind: "cylinder", sx: 0.025, sy: 0.14, color: couleur as string });
+    });
+    put({ ...ici(0.36, by - h / 2 - 0.035, 0.065), ...yaw }, { kind: "box", sx: 0.14, sy: 0.04, sz: 0.06, color: "#2d5c8c" });
   });
 
   ctx.on("player:join", ({ id, name, compte }) => {
@@ -243,7 +304,7 @@ export default function setup(ctx: ServerContext) {
       text:
         total > 0
           ? `Rebonjour ${name} ! Tu as déjà patché ${total} appel${total > 1 ? "s" : ""}. Le standard sonne.`
-          : `Bienvenue au standard, ${name} ! Des appels vont arriver : clique sur une ligne qui sonne pour sortir un cordon, puis sur le poste demandé pour le brancher.`,
+          : `Bienvenue au standard, ${name} ! Qui demande quoi est écrit sur le tableau blanc d'à côté : clique la ligne qui sonne pour sortir un cordon, puis le poste demandé.`,
     });
   });
 
@@ -263,19 +324,25 @@ export default function setup(ctx: ServerContext) {
         const dest = pick(POSTS);
         const reason = pick(REASONS);
         const id = ctx.world.create();
-        calls.add(id, { caller: name, city, dest, reason, line });
+        calls.add(id, { caller: name, city, dest, reason, line, reste: Math.ceil(PATIENCE_MS / 1000) });
         expiry.set(id, now + PATIENCE_MS);
         setLamp(line, true);
-        ctx.broadcast("ring", { text: `☎ Ligne ${line} : ${name} (${city}) demande ${dest}.` });
+        ctx.broadcast("ring", { line });
       }
     }
 
     for (const [id, deadline] of expiry) {
-      if (now >= deadline && calls.has(id)) {
-        const c = calls.get(id)!;
-        hangUp(id, `${c.caller} s'impatiente et raccroche (ligne ${c.line}).`);
+      const c = calls.get(id);
+      if (!c) continue;
+      if (now >= deadline) {
+        hangUp(id, false);
+        noter({ issue: "impatience", caller: c.caller, dest: c.dest });
         ctx.emit("standard:perdu", { caller: c.caller, city: c.city, dest: c.dest, raison: "impatience" });
+        continue;
       }
+      // La patience qui reste, à la seconde : le tableau en fait une jauge.
+      const reste = Math.ceil((deadline - now) / 1000);
+      if (c.reste !== reste) c.reste = reste;
     }
 
     // Les lampes des lignes qui attendent clignotent (rouge vif / rouge éteint).
@@ -319,15 +386,17 @@ export default function setup(ctx: ServerContext) {
     const post = POSTS[dest]!;
 
     if (call.dest !== post) {
-      hangUp(callId, `${call.caller} tombe sur ${post} au lieu de ${call.dest}. Ça coupe net.`);
+      hangUp(callId, false);
+      noter({ issue: "mauvais-poste", caller: call.caller, dest: call.dest, vers: post, par: pseudo(from) });
       ctx.emit("standard:perdu", { id: from, caller: call.caller, city: call.city, dest: call.dest, raison: "mauvais-poste" });
-      ctx.sendTo(from, "feedback", { ok: false, text: `Mauvais branchement : ${call.caller} voulait ${call.dest}, pas ${post}. L'appel est perdu.` });
+      ctx.sendTo(from, "feedback", { ok: false, text: "Mauvais poste : ça coupe net, l'appel est perdu. Relis le tableau !" });
       return;
     }
 
     const total = scoreUp(from);
-    hangUp(callId, `${call.caller} joint ${post}. Bel orchestre !`);
-    ctx.sendTo(from, "feedback", { ok: true, text: `Parfait : ${call.caller} (${call.city}) joint ${post}. ${total} au compteur.` });
+    hangUp(callId, true);
+    noter({ issue: "patche", caller: call.caller, dest: call.dest, par: pseudo(from) });
+    ctx.sendTo(from, "feedback", { ok: true, text: `Branché, la communication passe ! ${total} au compteur.` });
     ctx.emit("standard:patched", { id: from, caller: call.caller, city: call.city, dest: call.dest });
     ctx.emit("progression:avance", { id: "standard-telephonique:appels", ajoute: 1, par: ctx.component("player")?.get(from)?.name });
   });
