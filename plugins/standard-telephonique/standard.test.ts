@@ -93,7 +93,7 @@ function fakeCtx() {
       entities.add(id);
       store("player").add(id, { name: "Zorg" });
       store("transform").add(id, { x, z });
-      events.get("player:join")!({ id, name: "Zorg" });
+      events.get("player:join")!({ id, name: "Zorg", compte: `c_${id}` });
     },
     tick: () => events.get("tick")!({ dt: 1 / 30, tick: 1 }),
   };
@@ -166,7 +166,7 @@ describe("standard-telephonique (serveur)", () => {
 
     expect(c.sent.at(-1)).toMatchObject({ to: "p1", type: "feedback", payload: { ok: true } });
     expect(c.scoreStore().get("p1")).toMatchObject({ points: 1 });
-    expect(c.data.get("total:Zorg")).toBe(1);
+    expect(c.data.get("total:c_p1")).toBe(1);
     expect(c.emitted).toContainEqual({ name: "standard:patched", data: { id: "p1", caller: call.caller, city: call.city, dest: call.dest } });
     expect(c.cordStore().has(cordId)).toBe(false);
   });
@@ -250,7 +250,7 @@ describe("standard-telephonique (serveur)", () => {
     c.handlers.grab!("p1", { line: call.line });
     expect(c.cordStore().size).toBe(1);
 
-    c.events.get("player:leave")!({ id: "p1", name: "Zorg" });
+    c.events.get("player:leave")!({ id: "p1", name: "Zorg", compte: "c_p1" });
     expect(c.cordStore().size).toBe(0);
   });
 });

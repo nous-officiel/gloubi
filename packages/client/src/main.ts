@@ -5,6 +5,9 @@
 import { type AbstractEngine, ArcRotateCamera, Engine, HemisphericLight, Scene, Vector3, WebGPUEngine } from "@babylonjs/core";
 import { Callbacks, Client, type Room } from "@colyseus/sdk";
 import {
+  CODE_COMPTE_AILLEURS,
+  CODE_COMPTE_DOUBLON,
+  CODE_COMPTE_FUSIONNE,
   CONFIG_DISABLED_REASON,
   CRASH_REPORT_MESSAGE,
   CRASHES_MESSAGE,
@@ -16,7 +19,8 @@ import {
 } from "@gloubi/shared";
 import pluginsConfig from "../../../plugins.config.json";
 import type { ClientContext, ComponentView } from "./context.js";
-import { createCrashBanner, createHud } from "./hud.js";
+import { Compte, lireRetourConnexion } from "./compte.js";
+import { createCrashBanner, createHud, showElsewhere } from "./hud.js";
 import { Netcode } from "./netcode.js";
 
 type ClientSetup = (ctx: ClientContext) => unknown;
@@ -59,15 +63,67 @@ async function discover(): Promise<PluginEntry<ClientContext>[]> {
 }
 
 // ---------- Pseudo ----------
+const pseudoAuHasard = () => {
+  const a = ["Gloubi", "Boulga", "Zorg", "Pixel", "Bidule", "Truc", "Patate", "Moustache"];
+  return `${a[Math.floor(Math.random() * a.length)]}${Math.floor(Math.random() * 1000)}`;
+};
+/** Pseudo proposé pour un nouveau compte (ensuite, c'est celui du compte qui compte). */
 function pseudo(): string {
   const key = "gloubi:name";
   let name = localStorage.getItem(key);
   if (!name) {
-    const a = ["Gloubi", "Boulga", "Zorg", "Pixel", "Bidule", "Truc", "Patate", "Moustache"];
-    name = `${a[Math.floor(Math.random() * a.length)]}${Math.floor(Math.random() * 1000)}`;
+    name = pseudoAuHasard();
     localStorage.setItem(key, name);
   }
   return name;
+}
+
+// ---------- Compte ----------
+const compte = new Compte(SERVER_URL);
+const retourConnexion = lireRetourConnexion();
+
+/**
+ * Entre dans le monde avec le compte de ce navigateur. Si un autre onglet joue déjà avec ce
+ * compte invité, on réessaie une fois (l'onglet qu'on vient de recharger n'est peut-être pas
+ * encore parti), puis on prend un compte invité propre à cet onglet.
+ */
+async function entrer(): Promise<Room> {
+  const client = new Client(SERVER_URL);
+  await compte.ouvrir(pseudo());
+  for (let essai = 0; ; essai++) {
+    const etat = compte.etat!;
+    try {
+      return (await client.joinOrCreate("world", { name: etat.nom || pseudo(), session: etat.jeton })) as Room;
+    } catch (err) {
+      if ((err as { code?: number }).code !== CODE_COMPTE_DOUBLON || essai >= 2) throw err;
+      if (essai === 0) await new Promise((r) => setTimeout(r, 1500));
+      else await compte.ouvrir(pseudoAuHasard(), true);
+    }
+  }
+}
+
+/** Ligne « compte » du HUD. */
+function afficherCompte() {
+  const etat = compte.etat;
+  if (!etat || etat.fournisseurs.length === 0) return hud.setCompte(undefined);
+  const nomDe = (id: string) => etat.fournisseurs.find((f) => f.id === id)?.nom ?? id;
+  if (etat.connecte.length > 0) {
+    hud.setCompte({
+      texte: `👤 connecté (${etat.connecte.map(nomDe).join(", ")})`,
+      aide: "Ta progression suit ton compte, sur n'importe quel appareil.",
+      actions: [{ texte: "se déconnecter", aide: "Tu rejoueras en invité sur ce navigateur.", faire: () => void compte.deconnecter().then(() => location.reload()) }],
+    });
+  } else {
+    hud.setCompte({
+      texte: "👤 invité",
+      aide: "Ta progression est gardée dans ce navigateur seulement. Connecte-toi pour la retrouver ailleurs.",
+      actions: etat.fournisseurs.map((f) => ({
+        texte: `se connecter avec ${f.nom}`,
+        aide: "Ta progression d'invité sera gardée et rattachée à ton compte.",
+        faire: () => compte.connecter(f.id),
+      })),
+    });
+  }
 }
 
 // ---------- Reconnexion ----------
@@ -123,19 +179,26 @@ async function start() {
   // `?net` dans l'URL : panneau réseau de Colyseus (prédiction, latence simulée…), chargé à la demande.
   // Il active aussi la mesure des corrections (gloubi.net.stats()).
   if (NET_DEBUG) await import("@colyseus/sdk/debug").catch((err) => console.warn("[gloubi] panneau réseau indisponible :", err));
-  const name = pseudo();
   const [entries, version, room] = await Promise.all([
     discover(),
     fetch(`${SERVER_URL}/version`)
       .then((r) => r.json() as Promise<{ version: string }>)
       .then((v) => v.version)
       .catch(() => "?"),
-    new Client(SERVER_URL).joinOrCreate("world", { name }) as Promise<Room>,
+    entrer(),
   ]);
+  const name = (room.state as { player?: Map<string, { name?: string }> }).player?.get(room.sessionId)?.name ?? compte.etat?.nom ?? pseudo();
+  afficherCompte();
+  if (retourConnexion.erreur) hud.setNote(`connexion impossible : ${retourConnexion.erreur}`);
+  else if (retourConnexion.connecte) hud.setNote("connecté : ta progression te suivra sur tous tes appareils");
   const title = (n: string) => `gloubi ${version} — ${n} (${engine.isWebGPU ? "WebGPU" : "WebGL"})`;
   let shownName = name;
   hud.setTitle(title(name));
-  room.onLeave(() => void waitForServerThenReload());
+  room.onLeave((code) => {
+    if (code === CODE_COMPTE_AILLEURS) showElsewhere("Ta partie a repris sur un autre appareil ou dans un autre onglet.");
+    else if (code === CODE_COMPTE_FUSIONNE) showElsewhere("Tu t'es connecté dans un autre onglet : ta progression d'invité a rejoint ton compte.");
+    else void waitForServerThenReload();
+  });
   // Les messages d'un plugin sans client.ts (ou désactivé) ne doivent pas polluer la console.
   room.onMessage("*", () => {});
   // Pannes de plugins, chez n'importe qui : bandeau rouge pour tout le monde.

@@ -82,10 +82,9 @@ export default function setup(ctx: ServerContext) {
   }
   const courses = new Map<string, Course>();
 
-  const recordCle = (id: string) => {
-    const nom = ctx.component("player")?.get(id)?.name ?? id;
-    return `santiag:record:${nom}`;
-  };
+  /** Compte (identifiant stable du cœur) de chaque joueur en jeu : le record le suit, pas le pseudo. */
+  const comptes = new Map<string, string>();
+  const recordCle = (id: string) => `santiag:record:${comptes.get(id) ?? id}`;
 
   /** L'entité santiag d'un cavalier, s'il en a une. */
   const monteDe = (id: string) => [...montes.entries()].find(([, m]) => m.cavalier === id);
@@ -143,11 +142,27 @@ export default function setup(ctx: ServerContext) {
     });
   });
 
-  ctx.on("player:join", ({ id }) => {
+  ctx.on("player:join", ({ id, name, compte }) => {
+    comptes.set(id, compte);
+    // Avant les comptes, le record était rangé par pseudo : le premier compte qui arrive avec ce pseudo le reprend.
+    const ancien = ctx.store.get<number>(`santiag:record:${name}`);
+    if (ancien !== undefined && ctx.store.get<number>(recordCle(id)) === undefined) {
+      ctx.store.set(recordCle(id), ancien);
+      ctx.store.delete(`santiag:record:${name}`);
+    }
     ctx.sendTo(id, "santiag:circuit", { tremplin: TREMPLIN, portes: PARCOURS });
   });
 
+  // Un invité rejoint son compte : on garde le meilleur des deux records.
+  ctx.on("compte:fusion", ({ de, vers }) => {
+    const a = ctx.store.get<number>(`santiag:record:${de}`);
+    const b = ctx.store.get<number>(`santiag:record:${vers}`);
+    if (a !== undefined && (b === undefined || a < b)) ctx.store.set(`santiag:record:${vers}`, a);
+    ctx.store.delete(`santiag:record:${de}`);
+  });
+
   ctx.on("player:leave", ({ id }) => {
+    comptes.delete(id);
     courses.delete(id);
     const propre = monteDe(id);
     if (propre) ctx.world.destroy(propre[0]);

@@ -40,6 +40,11 @@ Le cœur (`packages/`) ne contient aucune règle de jeu. Tout ce qui se voit et 
   ton plugin et affiche un bandeau rouge chez tous les joueurs (quel plugin, quelle erreur). Le jeu
   continue. La CI, elle, refuse une PR qui fait planter un plugin. Le code que tu lances hors de `ctx` (`setTimeout`,
   `addEventListener`…) n'est pas surveillé : un `try/catch` y est le bienvenu.
+- **La progression d'un joueur se range sous son compte.** `compte` (dans `player:join`, ou
+  `ctx.compte(id)`) est stable d'une partie à l'autre, et d'une machine à l'autre quand le joueur
+  s'est connecté (OIDC, bouton du HUD). Le pseudo peut changer, l'id d'entité change à chaque fois :
+  ni l'un ni l'autre ne sont des clés de sauvegarde. Voir « Ce qui appartient à un joueur » dans
+  `docs/plugins.md`.
 - **Tout passe par `ctx`.** Chaque `server.ts` / `client.ts` exporte `setup(ctx)` et range son code
   dedans. Les types du cœur et des autres plugins s'importent avec `import type`.
 

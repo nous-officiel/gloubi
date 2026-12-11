@@ -98,6 +98,7 @@ export async function loadPlugins(rt: Runtime): Promise<LoadReport> {
           rt.clientOf(player)?.send(`${name}:${type}`, payload);
         },
         store: rt.db.storeFor(name),
+        compte: (player) => rt.compteDe.get(player),
       };
     },
     { disabled: config.disabled },

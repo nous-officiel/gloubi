@@ -87,6 +87,12 @@ export interface ServerContext extends BaseContext {
   sendTo(player: string, type: string, payload?: unknown): void;
   /** Stockage persistant propre au plugin. */
   readonly store: Store;
+  /**
+   * Compte d'un joueur en jeu (id de session → identifiant stable), `undefined` s'il n'est pas là.
+   * Range la progression d'un joueur sous son compte, jamais sous son pseudo (qui change) ni son
+   * id de session (qui change à chaque connexion). Aussi dans `player:join` / `player:leave`.
+   */
+  compte(player: string): string | undefined;
 }
 
 export type { BaseContext, ComponentName, Components, GameEvents, InputName, Inputs } from "@gloubi/shared";

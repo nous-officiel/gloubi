@@ -116,14 +116,23 @@ export default function setup(ctx: ServerContext) {
     ctx.broadcast("hangup", { text });
   };
 
+  /** Compte (identifiant stable du cœur) de chaque joueur en jeu : le total le suit, pas le pseudo. */
+  const comptes = new Map<string, string>();
+  const cleTotal = (id: string) => `total:${comptes.get(id) ?? id}`;
   const scoreUp = (from: string) => {
-    const name = ctx.component("player")?.get(from)?.name ?? "quelqu'un";
     const sc = score.get(from);
     if (sc) sc.points += 1;
-    const total = (ctx.store.get<number>(`total:${name}`) ?? 0) + 1;
-    ctx.store.set(`total:${name}`, total);
+    const total = (ctx.store.get<number>(cleTotal(from)) ?? 0) + 1;
+    ctx.store.set(cleTotal(from), total);
     return total;
   };
+
+  // Un invité rejoint son compte : les appels patchés s'additionnent.
+  ctx.on("compte:fusion", ({ de, vers }) => {
+    const a = ctx.store.get<number>(`total:${de}`) ?? 0;
+    if (a > 0) ctx.store.set(`total:${vers}`, (ctx.store.get<number>(`total:${vers}`) ?? 0) + a);
+    ctx.store.delete(`total:${de}`);
+  });
 
   // ---------- décor : un standard à cordons des PTT ----------
   // Meuble bois sombre, plateau incliné : jacks de lignes en haut (avec leurs
@@ -219,9 +228,16 @@ export default function setup(ctx: ServerContext) {
     }
   });
 
-  ctx.on("player:join", ({ id, name }) => {
+  ctx.on("player:join", ({ id, name, compte }) => {
+    comptes.set(id, compte);
+    // Avant les comptes, le total était rangé par pseudo : le premier compte qui arrive avec ce pseudo le reprend.
+    const ancien = ctx.store.get<number>(`total:${name}`);
+    if (ancien !== undefined && name !== compte && ctx.store.get<number>(cleTotal(id)) === undefined) {
+      ctx.store.set(cleTotal(id), ancien);
+      ctx.store.delete(`total:${name}`);
+    }
     score.add(id, { points: 0 });
-    const total = ctx.store.get<number>(`total:${name}`) ?? 0;
+    const total = ctx.store.get<number>(cleTotal(id)) ?? 0;
     ctx.sendTo(id, "welcome", {
       total,
       text:
@@ -232,6 +248,7 @@ export default function setup(ctx: ServerContext) {
   });
 
   ctx.on("player:leave", ({ id }) => {
+    comptes.delete(id);
     for (const [cordId, cord] of [...cords.entries()]) if (cord.holder === id) ctx.world.destroy(cordId);
   });
 
