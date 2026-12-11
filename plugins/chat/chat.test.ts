@@ -40,6 +40,14 @@ describe("chat (serveur)", () => {
     expect(ctx.broadcast.mock.calls[0]![1].text).toHaveLength(MAX_LENGTH);
   });
 
+  it("publie les annonces des autres plugins (chat:annonce), sans auteur", () => {
+    const { ctx, data } = fakeCtx();
+    const annonce = ctx.on.mock.calls.find(([nom]) => nom === "chat:annonce")![1] as (d: { texte: string }) => void;
+    annonce({ texte: "  📛 A s'appelle maintenant B " });
+    expect(ctx.broadcast).toHaveBeenCalledWith("line", expect.objectContaining({ name: "", text: "📛 A s'appelle maintenant B" }));
+    expect(data.get("history")).toHaveLength(1);
+  });
+
   it("repart de l'historique stocké", () => {
     const { handlers, data } = fakeCtx([{ name: "old", text: "avant", at: 0 }]);
     handlers.say!("a", { text: "après" });

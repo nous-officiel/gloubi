@@ -20,6 +20,7 @@ import type {} from "../combat/types.js";
 import type {} from "../peeps/types.js";
 import type {} from "../physics/types.js";
 import type {} from "../progression/types.js";
+import type {} from "../pseudo/types.js";
 import { foret, hauteur, LIEUX, MER } from "../ile-sauvage/terrain.js";
 import { haut, redresse, surPlanete, versLocal, versMonde, type Vec } from "../physics/planete.js";
 import {
@@ -154,6 +155,20 @@ export default function setup(ctx: ServerContext) {
     collections.set(id, c);
     const actif = ctx.store.get<string>(`actif:${name}`) ?? "";
     dresseurs.add(id, { collection: versTexte(c), actif: c[actif] ? actif : "", carapace: false });
+  });
+  // Changement de pseudo (plugin pseudo) : la collection suit le joueur. On refuse un pseudo qui a
+  // déjà sa collection en base : c'est celui de quelqu'un d'autre, on l'écraserait.
+  ctx.on("pseudo:demande", (d) => {
+    if (d.refus || Object.keys(relireCollection(ctx.store.get(cleJoueur(d.apres)))).length === 0) return;
+    d.refus = `« ${d.apres} » a déjà son bestiaire ici : ce pseudo est celui de quelqu'un d'autre.`;
+  });
+  ctx.on("pseudo:change", ({ id, avant, apres }) => {
+    const c = collections.get(id);
+    if (!c) return;
+    ctx.store.set(cleJoueur(apres), c);
+    ctx.store.set(`actif:${apres}`, dresseurs.get(id)?.actif ?? "");
+    ctx.store.delete(cleJoueur(avant));
+    ctx.store.delete(`actif:${avant}`);
   });
   ctx.on("player:leave", ({ id }) => {
     collections.delete(id);
