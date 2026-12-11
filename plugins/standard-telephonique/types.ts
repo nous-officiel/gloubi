@@ -12,6 +12,17 @@ declare module "@gloubi/shared" {
       reason: string;
       /** Le numéro de ligne (le jack du haut où sonne l'appel). */
       line: number;
+      /** Secondes de patience qui restent à l'abonné avant qu'il raccroche. */
+      reste: number;
+    };
+    /**
+     * Le tableau blanc à côté du standard : c'est lui, et pas le HUD, qui dit qui
+     * demande quoi. Les appels en cours se lisent dans `switchboardCall` ; le
+     * journal garde les derniers dénouements.
+     */
+    switchboardBoard: {
+      /** JSON d'un tableau de `EntreeJournal` (le plus récent en premier). */
+      journal: string;
     };
     /** Un jack du standard : une ligne entrante ou un poste à joindre. */
     switchboardJack: {
@@ -45,5 +56,17 @@ declare module "@gloubi/shared" {
     "standard:perdu": { id?: string; caller: string; city: string; dest: string; raison: "mauvais-poste" | "impatience" };
   }
 }
+
+/** Une ligne du journal du tableau blanc. */
+export type EntreeJournal = {
+  /** « patche » (bien branché), « mauvais-poste » ou « impatience ». */
+  issue: "patche" | "mauvais-poste" | "impatience";
+  caller: string;
+  dest: string;
+  /** Pseudo de qui a branché (absent quand l'abonné a raccroché seul). */
+  par?: string;
+  /** Le poste branché par erreur. */
+  vers?: string;
+};
 
 export {};

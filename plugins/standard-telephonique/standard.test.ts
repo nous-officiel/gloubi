@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import setup, { DESK, POSTS } from "./server.js";
+import setup, { DESK, JOURNAL_MAX, POSTS } from "./server.js";
 
 type AnyStore = {
   add(id: string, init?: Record<string, unknown>): Record<string, unknown>;
@@ -252,5 +252,78 @@ describe("standard-telephonique (serveur)", () => {
 
     c.events.get("player:leave")!({ id: "p1", name: "Zorg", compte: "c_p1" });
     expect(c.cordStore().size).toBe(0);
+  });
+
+  describe("tableau blanc", () => {
+    const journalDuTableau = (c: ReturnType<typeof fakeCtx>) => {
+      const [, b] = [...c.ctx.component("switchboardBoard").entries()][0]!;
+      return JSON.parse(b!.journal as string) as Record<string, unknown>[];
+    };
+    /** Un appel de plus (le suivant arrive 12 à 25 s après le précédent). */
+    const encoreUn = (c: ReturnType<typeof fakeCtx>) => {
+      vi.setSystemTime(new Date(Date.now() + 26_000));
+      c.tick();
+      return [...c.callStore().entries()][0]!;
+    };
+
+    it("ne dit à personne qui demande quoi : les annonces ne portent que la ligne", () => {
+      const c = fakeCtx();
+      c.addPlayer("p1");
+      const [, call] = spawnCall(c);
+      c.handlers.grab!("p1", { line: call.line });
+      c.handlers.plug!("p1", { dest: POSTS.indexOf(call.dest as string) });
+
+      const dit = JSON.stringify([...c.broadcasts, ...c.sent.filter((m) => m.type !== "welcome")]);
+      expect(dit).not.toContain(call.caller as string);
+      expect(dit).not.toContain(call.dest as string);
+      expect(c.broadcasts.find((b) => b.type === "ring")?.payload).toEqual({ line: call.line });
+    });
+
+    it("pose le tableau à côté du standard et y écrit les dénouements, le plus récent en haut", () => {
+      const c = fakeCtx();
+      c.addPlayer("p1");
+      c.events.get("world:ready")!(undefined);
+      expect(journalDuTableau(c)).toEqual([]);
+
+      const [, call] = spawnCall(c);
+      c.handlers.grab!("p1", { line: call.line });
+      c.handlers.plug!("p1", { dest: POSTS.indexOf(call.dest as string) });
+      expect(journalDuTableau(c)[0]).toEqual({ issue: "patche", caller: call.caller, dest: call.dest, par: "Zorg" });
+
+      const [, deux] = encoreUn(c);
+      const faux = POSTS.findIndex((p) => p !== deux.dest);
+      c.handlers.grab!("p1", { line: deux.line });
+      c.handlers.plug!("p1", { dest: faux });
+      expect(journalDuTableau(c)[0]).toEqual({ issue: "mauvais-poste", caller: deux.caller, dest: deux.dest, vers: POSTS[faux], par: "Zorg" });
+      expect(journalDuTableau(c)).toHaveLength(2);
+    });
+
+    it("tient la patience à la seconde, puis note l'abonné qui raccroche", () => {
+      const c = fakeCtx();
+      c.addPlayer("p1");
+      c.events.get("world:ready")!(undefined);
+      const [id, call] = spawnCall(c);
+      expect(call.reste).toBe(45);
+
+      vi.setSystemTime(new Date(Date.now() + 10_200));
+      c.tick();
+      expect(c.callStore().get(id)!.reste).toBe(35);
+
+      vi.setSystemTime(new Date(Date.now() + 40_000));
+      c.tick();
+      expect(journalDuTableau(c)[0]).toEqual({ issue: "impatience", caller: call.caller, dest: call.dest });
+    });
+
+    it("ne garde que les derniers dénouements", () => {
+      const c = fakeCtx();
+      c.addPlayer("p1");
+      c.events.get("world:ready")!(undefined);
+      for (let i = 0; i < JOURNAL_MAX + 2; i++) {
+        const [, call] = encoreUn(c);
+        c.handlers.grab!("p1", { line: call.line });
+        c.handlers.plug!("p1", { dest: POSTS.indexOf(call.dest as string) });
+      }
+      expect(journalDuTableau(c)).toHaveLength(JOURNAL_MAX);
+    });
   });
 });
