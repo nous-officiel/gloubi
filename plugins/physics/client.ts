@@ -143,7 +143,9 @@ function start(ctx: ClientContext, havok: unknown, early: Early) {
 
   const place = (l: Local, t: Local["at"]) => {
     l.node.position.set(t.x, t.y, t.z);
-    l.node.rotationQuaternion!.set(t.qx, t.qy, t.qz, t.qw);
+    // Les composantes arrivent arrondies (transform quantifié) : un quaternion pas tout à fait
+    // unitaire fausse Havok (le corps dérivait de 50 cm en quelques pas). On le renormalise.
+    l.node.rotationQuaternion!.set(t.qx, t.qy, t.qz, t.qw).normalize();
     l.node.computeWorldMatrix(true);
     l.body.disablePreStep = false; // le temps de téléporter le corps là où est le nœud
     plugin.setPhysicsBodyTransformation(l.body, l.node);
@@ -195,7 +197,7 @@ function start(ctx: ClientContext, havok: unknown, early: Early) {
       destroy(id);
       const node = new TransformNode(`physics-${id}`, scene);
       node.position.set(t.x, t.y, t.z);
-      node.rotationQuaternion = new Quaternion(t.qx, t.qy, t.qz, t.qw);
+      node.rotationQuaternion = new Quaternion(t.qx, t.qy, t.qz, t.qw).normalize();
       const dynamic = kind === "self" || kind === "near";
       const motion = dynamic ? PhysicsMotionType.DYNAMIC : kind === "static" ? PhysicsMotionType.STATIC : PhysicsMotionType.ANIMATED;
       const body = new PhysicsBody(node, motion, false, scene);

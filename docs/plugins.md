@@ -69,7 +69,11 @@ const hp = ctx.defineComponent("hp", { value: { type: "int16", default: 100 }, m
 
 Types de champs : `number` `float32` `float64` `int8` `uint8` `int16` `uint16` `int32` `uint32`
 `string` `boolean`, ou `{ type, default }`. Nom du composant en camelCase, unique.
-`{ ephemeral: true }` en 3ᵉ argument pour ce qui change à chaque tick (voir « Réseau »).
+Pour un nombre borné qui change souvent : `{ type: "quantized", min, max, bits?: 8 | 16 }`, envoyé
+sur 2 octets (1 avec `bits: 8`) au lieu de 4. Serveur et clients lisent la même valeur arrondie
+(précision `(max - min) / 2^bits`), une valeur hors bornes est ramenée à la borne.
+3ᵉ argument : `{ ephemeral: true }` pour ce qui change à chaque tick, `{ portee: 12 }` pour ne
+l'envoyer qu'aux joueurs à moins de 12 m (voir « Réseau »).
 
 ### Utiliser les composants (serveur)
 
@@ -255,6 +259,18 @@ fait quoi, utilise le pseudo (`player.name`) ; pour retrouver ce qui est à lui,
   (position, direction, visée). Toujours la valeur complète, jamais un delta, pour qu'un paquet perdu
   ne casse rien. **Durable** (défaut) : ce qui a une conséquence (pv, score, mort, inventaire).
   Aujourd'hui tout passe en WebSocket fiable ; le marquage prépare le passage à WebTransport.
+- **Chaque octet part 30 fois par seconde, vers chaque joueur.** Seul ce qui change est envoyé :
+  n'écris pas une valeur qui n'a pas vraiment bougé (un objet posé qui tremble d'un millimètre
+  coûte autant qu'un objet qui vole). Un `transform` modifié coûte ~30 octets.
+- **Portée** (`{ portee: m }`) : un composant qui ne sert qu'à côté (vitesses pour la prédiction,
+  détails d'animation) n'est envoyé qu'aux joueurs à moins de `m` mètres de l'entité (et toujours
+  au joueur lui-même). Plus loin, il disparaît chez ce client (`onRemove`), puis revient : lis-le
+  avec `get`, sans supposer qu'il est là. Le `transform` du cœur, lui, est envoyé à tous.
+- `transform` : position en `float32`, rotation quantifiée (chaque composante à 1/32767 près).
+  Renormalise le quaternion avant de le donner à un moteur physique.
+- Pour mesurer : `pnpm bench:net` (débit par joueur, ce qui remplit les patchs, temps de chaque
+  plugin par pas), `pnpm bench:client` (temps par image, décodage, appels de dessin) et
+  `pnpm bench:prediction` (corrections de prédiction en courant et sautant).
 
 ### Entrées : ce que le joueur veut faire, à chaque pas
 

@@ -1,4 +1,4 @@
-import { MapSchema, schema, t, type Schema } from "@colyseus/schema";
+import { MapSchema, schema, StateView, t, type Schema } from "@colyseus/schema";
 import {
   COMPONENT_NAME,
   CORE_COMPONENTS,
@@ -28,8 +28,14 @@ const DEFAULTS: Record<FieldType, number | string | boolean> = {
 };
 
 function fieldBuilder(spec: FieldSpec) {
+  if (typeof spec === "object" && spec.type === "quantized") {
+    const { min, max, bits = 16 } = spec;
+    if (!(Number.isFinite(min) && Number.isFinite(max) && max > min)) throw new Error(`champ "quantized" : il faut min < max (reçu ${min}, ${max})`);
+    if (bits !== 8 && bits !== 16) throw new Error(`champ "quantized" : bits vaut 8 ou 16 (reçu ${String(bits)})`);
+    return t.quantized({ min, max, bits }).default(spec.default ?? Math.min(max, Math.max(min, 0)));
+  }
   const type = typeof spec === "string" ? spec : spec.type;
-  const def = typeof spec === "string" ? DEFAULTS[type] : spec.default;
+  const def = typeof spec === "string" ? DEFAULTS[type] : (spec as { default: number | string | boolean }).default;
   const factory = (t as unknown as Record<string, () => { default(v: unknown): unknown }>)[type];
   if (!factory || !(type in DEFAULTS)) throw new Error(`type de champ inconnu : "${type}"`);
   // TODO(WebTransport) : si le composant est `ephemeral`, ajouter `.unreliable()` ici.
@@ -46,6 +52,10 @@ export class WorldRegistry implements World {
   private maps: Map<string, MapSchema<Schema>> | undefined;
   private readonly entities = new Set<string>();
   private nextId = 1;
+  /** Un seul objet store par composant (les plugins en redemandent à chaque tick, voire par entité). */
+  private readonly stores = new Map<string, ComponentStore<unknown>>();
+  /** Composants à portée limitée (voir `ComponentOptions.portee`). */
+  private ranged: Array<{ map: MapSchema<Schema>; portee: number }> = [];
 
   constructor() {
     for (const [name, { spec, options }] of Object.entries(CORE_COMPONENTS)) {
@@ -59,6 +69,7 @@ export class WorldRegistry implements World {
     const existing = this.defs.get(name);
     if (existing) throw new Error(`le composant "${name}" est déjà défini par "${existing.owner}"`);
     if (!spec || typeof spec !== "object" || Object.keys(spec).length === 0) throw new Error(`le composant "${name}" n'a aucun champ`);
+    if (options.portee !== undefined && !(options.portee > 0)) throw new Error(`composant "${name}" : portee doit être un nombre de mètres > 0`);
     const fields: Record<string, unknown> = {};
     for (const [field, fs] of Object.entries(spec)) fields[field] = fieldBuilder(fs);
     const klass = schema(fields as never, `C_${name}`) as unknown as AnySchemaClass;
@@ -68,7 +79,11 @@ export class WorldRegistry implements World {
   /** Retire les composants définis par un plugin désactivé AVANT la construction de l'état. */
   forgetOwner(owner: string): void {
     if (this.maps) return;
-    for (const [name, def] of this.defs) if (def.owner === owner) this.defs.delete(name);
+    for (const [name, def] of this.defs) {
+      if (def.owner !== owner) continue;
+      this.defs.delete(name);
+      this.stores.delete(name);
+    }
   }
 
   has(name: string): boolean {
@@ -82,7 +97,8 @@ export class WorldRegistry implements World {
   /** Construit la classe d'état et une instance vide. À n'appeler qu'une fois. */
   buildState(): Schema {
     const fields: Record<string, unknown> = {};
-    for (const def of this.defs.values()) fields[def.name] = t.map(def.klass as never);
+    // Un composant à portée est filtré par client (StateView) : la collection est marquée `view`.
+    for (const def of this.defs.values()) fields[def.name] = def.options.portee ? t.map(def.klass as never).view() : t.map(def.klass as never);
     const State = schema(fields as never, "GameState") as unknown as AnySchemaClass;
     const state = new State();
     this.maps = new Map();
@@ -90,8 +106,48 @@ export class WorldRegistry implements World {
       const map = (state as unknown as Record<string, MapSchema<Schema>>)[def.name];
       if (!map) throw new Error(`état mal construit : "${def.name}" absent`);
       this.maps.set(def.name, map);
+      if (def.options.portee) this.ranged.push({ map, portee: def.options.portee });
     }
     return state;
+  }
+
+  /** Vrai si un composant a une portée : chaque client a alors sa vue (StateView). */
+  get hasRanged(): boolean {
+    return this.ranged.length > 0;
+  }
+
+  newView(): StateView {
+    return new StateView();
+  }
+
+  /**
+   * Met à jour ce que voit chaque joueur des composants à portée : ceux des entités à moins de
+   * `portee` m de lui (et les siens). Hystérésis de 25 % pour ne pas clignoter à la limite.
+   */
+  updateViews(viewers: Iterable<{ id: string; view: StateView }>): void {
+    if (this.ranged.length === 0 || !this.maps) return;
+    const transforms = this.maps.get("transform") as MapSchema<Schema & { x: number; y: number; z: number }> | undefined;
+    for (const { id: viewer, view } of viewers) {
+      const me = transforms?.get(viewer);
+      for (const { map, portee } of this.ranged) {
+        for (const [id, value] of map) {
+          const seen = view.has(value);
+          let visible = true;
+          if (id !== viewer && me) {
+            const t = transforms?.get(id);
+            if (t) {
+              const r = seen ? portee * 1.25 : portee;
+              const dx = t.x - me.x;
+              const dy = t.y - me.y;
+              const dz = t.z - me.z;
+              visible = dx * dx + dy * dy + dz * dz <= r * r;
+            }
+          }
+          if (visible && !seen) view.add(value);
+          else if (!visible && seen) view.remove(value);
+        }
+      }
+    }
   }
 
   private mapOf(name: string): MapSchema<Schema> {
@@ -102,10 +158,12 @@ export class WorldRegistry implements World {
   }
 
   store<T>(name: string): ComponentStore<T> {
+    const cached = this.stores.get(name);
+    if (cached) return cached as ComponentStore<T>;
     const def = this.defs.get(name);
     if (!def) throw new Error(`composant inconnu : "${name}"`);
     const registry = this;
-    return {
+    const store: ComponentStore<T> = {
       name,
       add(entity, init) {
         const map = registry.mapOf(name);
@@ -126,6 +184,8 @@ export class WorldRegistry implements World {
         return registry.mapOf(name).size;
       },
     };
+    this.stores.set(name, store as ComponentStore<unknown>);
+    return store;
   }
 
   // --- World ---

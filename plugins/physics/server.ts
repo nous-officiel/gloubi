@@ -38,6 +38,15 @@ import { applyGravity, bodyKey, brake, type Flight, fly, gravite, hasRest, hautD
 import "./types.js";
 
 const EPSILON = 1e-3;
+/**
+ * Sommeil : un objet (pas un joueur ni son pantin) qui bouge à peine pendant CALME_TICKS pas est
+ * endormi. Havok le fait seul d'habitude, mais la pesanteur maison (`gravite`) le tient éveillé :
+ * un tas de balles tremblait alors pour toujours, et chaque tremblement partait à tous les joueurs
+ * 30 fois par seconde (la moitié du trafic réseau). Un choc ou un contact le réveille.
+ */
+const CALME_VITESSE = 0.12; // m/s
+const CALME_ROTATION = 0.25; // rad/s
+const CALME_TICKS = 15;
 
 export default async function setup(ctx: ServerContext) {
   // En Node, le module WASM ne peut pas être téléchargé : on lui donne le fichier.
@@ -50,6 +59,8 @@ export default async function setup(ctx: ServerContext) {
   new FreeCamera("unused", Vector3.Zero(), scene);
   scene.enablePhysics(SANS_PESANTEUR.clone(), new HavokPlugin(false, havok)); // pesanteur : `gravite` (sim.ts)
   const physics = scene.getPhysicsEngine()!;
+  const hk = (physics.getPhysicsPlugin() as unknown as { _hknp: { HP_Body_SetActivationState: (id: unknown, s: number) => unknown; HP_Body_GetActivationState: (id: unknown) => [unknown, number]; ActivationState: { ACTIVE: number; INACTIVE: number } } })._hknp;
+  const hpId = (b: PhysicsBody) => (b as unknown as { _pluginData: { hpBodyId: unknown } })._pluginData.hpBodyId;
 
   const bodies = ctx.defineComponent("body", {
     shape: { type: "string", default: "box" },
@@ -85,13 +96,16 @@ export default async function setup(ctx: ServerContext) {
   const motions = ctx.defineComponent(
     "motion",
     { vx: "float32", vy: "float32", vz: "float32", wx: "float32", wy: "float32", wz: "float32", fly: { type: "float32", default: -1 }, fvx: "float32", fvy: "float32", fvz: "float32", air: "float32", lift: "float32", wantJump: "float32" },
-    { ephemeral: true },
+    // Ne sert qu'à prédire les corps proches (client.ts : NEAR_OUT = 6 m) : inutile de l'envoyer plus loin.
+    { ephemeral: true, portee: 12 },
   );
 
   interface Sim extends Flight {
     node: TransformNode;
     body: PhysicsBody;
     key: string;
+    /** Champs du composant `body` qui ont servi à créer le corps. */
+    spec: BodySpec;
     last: { x: number; y: number; z: number };
     /** Pour un corps cinématique : transform au tick précédent (interpolé pendant les sous-pas). */
     from?: { p: Vector3; q: Quaternion };
@@ -99,6 +113,10 @@ export default async function setup(ctx: ServerContext) {
     launch?: Vector3;
     /** Facteur de pesanteur appliqué (voir `body.gravity`). */
     gravity?: number;
+    /** Corps dynamique (le type de mouvement ne change pas : le demander à Havok coûte cher). */
+    dynamic: boolean;
+    /** Pas consécutifs presque immobile (voir CALME_TICKS). */
+    calme: number;
   }
   const sims = new Map<string, Sim>();
 
@@ -156,14 +174,15 @@ export default async function setup(ctx: ServerContext) {
   }
   ctx.on("physics:impulse", ({ id, x, y, z }) => {
     const s = sims.get(id);
-    if (!s || s.body.getMotionType() !== PhysicsMotionType.DYNAMIC) return;
+    if (!s?.dynamic) return;
+    s.calme = 0;
     s.body.applyImpulse(new Vector3(x, y, z), s.node.position);
     s.body.getLinearVelocityToRef(tmpVel);
     fly(s, tmpVel, s.node.position);
   });
   ctx.on("physics:launch", ({ id, x, y, z }) => {
     const s = sims.get(id);
-    if (s && s.body.getMotionType() === PhysicsMotionType.DYNAMIC) s.launch = new Vector3(x, y, z);
+    if (s?.dynamic) s.launch = new Vector3(x, y, z);
   });
 
   // Sols (terrains, maillages) : des corps immobiles sans entité (rien à synchroniser, chaque côté a les siens).
@@ -188,16 +207,22 @@ export default async function setup(ctx: ServerContext) {
       const t = transforms.get(id);
       if (!t) continue;
       const existing = sims.get(id);
-      if (existing && existing.key === bodyKey(b)) continue;
+      // Comparer champ à champ : fabriquer la clé de 1 500 corps à chaque pas coûtait cher.
+      if (existing && sameBody(existing.spec, b)) continue;
+      if (existing && existing.key === bodyKey(b)) {
+        existing.spec = copyBody(b);
+        continue;
+      }
       destroy(id);
       const node = new TransformNode(`body-${id}`, scene);
       node.position.set(t.x, t.y, t.z);
-      node.rotationQuaternion = new Quaternion(t.qx, t.qy, t.qz, t.qw);
+      // Composantes arrondies (transform quantifié) : Havok veut un quaternion unitaire.
+      node.rotationQuaternion = new Quaternion(t.qx, t.qy, t.qz, t.qw).normalize();
       const motion = b.mass > 0 ? PhysicsMotionType.DYNAMIC : isKinematic(b) ? PhysicsMotionType.ANIMATED : PhysicsMotionType.STATIC;
       const body = new PhysicsBody(node, motion, false, scene);
       body.shape = makeShape(b, scene);
       if (b.mass > 0) body.setMassProperties({ mass: b.mass, ...(b.lockRotation ? { inertia: Vector3.Zero() } : {}) });
-      const sim: Sim = { node, body, key: bodyKey(b), last: { x: t.x, y: t.y, z: t.z } };
+      const sim: Sim = { node, body, key: bodyKey(b), spec: copyBody(b), last: { x: t.x, y: t.y, z: t.z }, dynamic: motion === PhysicsMotionType.DYNAMIC, calme: 0 };
       if (motion === PhysicsMotionType.ANIMATED) {
         body.setPrestepType(PhysicsPrestepType.ACTION);
         body.disablePreStep = false;
@@ -217,17 +242,17 @@ export default async function setup(ctx: ServerContext) {
     const vel = new Vector3();
     const up = new Vector3();
     for (const [id, s] of sims) {
-      const t = transforms.get(id)!;
       if (s.from) continue; // cinématique : voir l'étape 3
-      const b = bodies.get(id);
-      if (b && b.mass > 0) applyGravity(s, b.gravity);
+      const t = transforms.get(id)!;
+      if (s.dynamic) applyGravity(s, bodies.get(id)!.gravity);
       const moved = Math.abs(t.x - s.last.x) + Math.abs(t.y - s.last.y) + Math.abs(t.z - s.last.z) > EPSILON;
       s.body.disablePreStep = !moved;
       if (moved) {
         s.node.position.set(t.x, t.y, t.z);
-        s.node.rotationQuaternion!.set(t.qx, t.qy, t.qz, t.qw);
+        s.node.rotationQuaternion!.set(t.qx, t.qy, t.qz, t.qw).normalize();
         s.body.setLinearVelocity(Vector3.Zero());
         s.body.setAngularVelocity(Vector3.Zero());
+        s.calme = 0;
       }
       if (s.launch) {
         // Tout ce qui y est attaché (articulations) part avec : un pantin se lance d'un bloc.
@@ -236,11 +261,11 @@ export default async function setup(ctx: ServerContext) {
         s.launch = undefined;
       }
       const m = moves?.get(id);
-      if (m && s.body.getMotionType() === PhysicsMotionType.DYNAMIC) {
+      if (m && s.dynamic) {
         const group: PhysicsBody[] = [];
         for (const other of connected(id)) {
           const o = sims.get(other);
-          if (o && o.body.getMotionType() === PhysicsMotionType.DYNAMIC) group.push(o.body);
+          if (o?.dynamic) group.push(o.body);
         }
         pilot(s.body, m, m.jump, s, dt, vel, group);
         m.jump = false;
@@ -248,7 +273,7 @@ export default async function setup(ctx: ServerContext) {
         if (m.fall > 0) {
           for (const other of connected(id)) {
             const o = sims.get(other);
-            if (other === id || !o || o.body.getMotionType() !== PhysicsMotionType.DYNAMIC) continue;
+            if (other === id || !o?.dynamic) continue;
             o.body.getLinearVelocityToRef(vel);
             brake(vel, m.fall, dt, hautDe(o.body, up));
             o.body.setLinearVelocity(vel);
@@ -267,23 +292,23 @@ export default async function setup(ctx: ServerContext) {
         if (!s.from) continue;
         const t = transforms.get(id)!;
         target.set(t.x, t.y, t.z);
-        targetQ.set(t.qx, t.qy, t.qz, t.qw);
+        targetQ.set(t.qx, t.qy, t.qz, t.qw).normalize();
         Vector3.LerpToRef(s.from.p, target, k, s.node.position);
         Quaternion.SlerpToRef(s.from.q, targetQ, k, s.node.rotationQuaternion!);
       }
-      for (const s of sims.values()) if (!s.from && s.body.getMotionType() === PhysicsMotionType.DYNAMIC) gravite(s, dt / SUB_STEPS);
+      for (const s of sims.values()) if (s.dynamic) gravite(s, dt / SUB_STEPS);
       physics._step(dt / SUB_STEPS);
     }
     for (const [id, s] of sims) {
       if (!s.from) continue;
       const t = transforms.get(id)!;
       s.from.p.set(t.x, t.y, t.z);
-      s.from.q.set(t.qx, t.qy, t.qz, t.qw);
+      s.from.q.set(t.qx, t.qy, t.qz, t.qw).normalize();
     }
 
     // 4. Résultat -> transform (synchronisé vers les clients).
     for (const [id, s] of sims) {
-      if (s.body.getMotionType() !== PhysicsMotionType.DYNAMIC) continue;
+      if (!s.dynamic) continue;
       const t = transforms.get(id)!;
       const p = s.node.position;
       const r = s.node.rotationQuaternion!;
@@ -307,7 +332,7 @@ export default async function setup(ctx: ServerContext) {
     for (const [id] of motions.entries()) if (!predicted.has(id)) motions.remove(id);
     for (const id of predicted) {
       const s = sims.get(id);
-      if (!s || s.body.getMotionType() !== PhysicsMotionType.DYNAMIC) continue;
+      if (!s?.dynamic) continue;
       const mo = motions.get(id) ?? motions.add(id);
       s.body.getLinearVelocityToRef(vel);
       mo.vx = vel.x;
@@ -325,5 +350,33 @@ export default async function setup(ctx: ServerContext) {
       mo.lift = s.lift ?? 0;
       mo.wantJump = s.wantJump ?? 0;
     }
+
+    // 6. Sommeil des objets presque immobiles (pas les joueurs, leurs pantins, ni ce qui est piloté).
+    for (const [id, s] of sims) {
+      if (!s.dynamic || predicted.has(id) || moves?.has(id) || s.flying !== undefined) continue;
+      const etat = hk.HP_Body_GetActivationState(hpId(s.body))[1];
+      if (etat === hk.ActivationState.INACTIVE) {
+        s.calme = 0;
+        continue;
+      }
+      s.body.getLinearVelocityToRef(vel);
+      const lent = vel.lengthSquared() < CALME_VITESSE * CALME_VITESSE;
+      s.body.getAngularVelocityToRef(vel);
+      if (lent && vel.lengthSquared() < CALME_ROTATION * CALME_ROTATION) s.calme++;
+      else s.calme = 0;
+      if (s.calme >= CALME_TICKS) {
+        s.body.setLinearVelocity(Vector3.Zero());
+        s.body.setAngularVelocity(Vector3.Zero());
+        hk.HP_Body_SetActivationState(hpId(s.body), hk.ActivationState.INACTIVE);
+        s.calme = 0;
+      }
+    }
   });
+}
+
+type BodySpec = Parameters<typeof bodyKey>[0];
+const copyBody = (b: BodySpec): BodySpec => ({ shape: b.shape, sx: b.sx, sy: b.sy, sz: b.sz, mass: b.mass, lockRotation: b.lockRotation, layers: b.layers, collidesWith: b.collidesWith, kinematic: b.kinematic }) as BodySpec;
+/** Mêmes champs que `bodyKey`, sans fabriquer de texte. */
+function sameBody(a: BodySpec, b: BodySpec): boolean {
+  return a.shape === b.shape && a.sx === b.sx && a.sy === b.sy && a.sz === b.sz && a.mass === b.mass && a.lockRotation === b.lockRotation && a.layers === b.layers && a.collidesWith === b.collidesWith && a.kinematic === b.kinematic;
 }
