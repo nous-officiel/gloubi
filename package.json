@@ -16,6 +16,9 @@
     "check": "pnpm typecheck && pnpm test && pnpm smoke",
     "new-plugin": "tsx scripts/new-plugin.ts",
     "smoke:client": "tsx scripts/smoke-client.ts",
+    "bench:net": "pnpm --filter @gloubi/server bench:net",
+    "bench:client": "tsx --no-experimental-webstorage scripts/bench-client.ts",
+    "bench:prediction": "tsx --no-experimental-webstorage scripts/bench-prediction.ts",
     "asset": "tsx scripts/asset.ts",
     "oidc:local": "tsx scripts/oidc-local.ts"
   },

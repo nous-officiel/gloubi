@@ -1,5 +1,5 @@
 import { Room, ServerError, type Client } from "@colyseus/core";
-import { Encoder, type Schema } from "@colyseus/schema";
+import { Encoder, type Schema, type StateView } from "@colyseus/schema";
 import { CODE_COMPTE_AILLEURS, CODE_COMPTE_DOUBLON, CRASH_REPORT_MESSAGE, CRASHES_MESSAGE, describeError } from "@gloubi/shared";
 import type { Runtime } from "./runtime.js";
 
@@ -41,6 +41,8 @@ export class WorldRoom extends Room<{ state: Schema }> {
     this.setFixedTimestep((step) => {
       rt.inputs.consume(players(), (id) => inputs?.get(id) as never);
       rt.host.emit("tick", { dt: step.dt, tick: step.tick });
+      // Composants à portée (`portee`) : chacun reçoit ceux de ce qui est près de lui.
+      if (rt.world.hasRanged) rt.world.updateViews(this.viewers());
       this.broadcastPatch();
       // Toutes les 10 s : le pseudo (qu'un plugin a pu changer) est gardé avec le compte.
       if (step.tick % (TICK_RATE * 10) === 0) this.sauverPseudos();
@@ -48,6 +50,10 @@ export class WorldRoom extends Room<{ state: Schema }> {
     // Un patch juste après chaque pas (au lieu d'une horloge à part, 20 par seconde par défaut) :
     // les clients voient chaque pas dès qu'il est calculé, avec l'accusé des entrées qu'il a appliquées.
     this.patchRate = null;
+  }
+
+  private *viewers(): Generator<{ id: string; view: StateView }> {
+    for (const c of this.clients) if (c.view) yield { id: c.sessionId, view: c.view };
   }
 
   /** Dernier pseudo écrit en base, par joueur en jeu. */
@@ -92,6 +98,7 @@ export class WorldRoom extends Room<{ state: Schema }> {
     this.pseudosSauves.set(client.sessionId, name);
     rt.compteDe.set(client.sessionId, compte);
     rt.world.adopt(client.sessionId);
+    if (rt.world.hasRanged) client.view = rt.world.newView();
     rt.world.store("player").add(client.sessionId, { name });
     rt.world.store("transform").add(client.sessionId);
     if (rt.crashes.size) client.send(CRASHES_MESSAGE, [...rt.crashes.values()]);
@@ -107,6 +114,7 @@ export class WorldRoom extends Room<{ state: Schema }> {
     rt.host.emit("player:leave", { id: client.sessionId, name: player?.name ?? "", compte });
     rt.world.destroy(client.sessionId);
     rt.inputs.forget(client.sessionId);
+    client.view?.dispose();
     rt.compteDe.delete(client.sessionId);
     this.pseudosSauves.delete(client.sessionId);
   }

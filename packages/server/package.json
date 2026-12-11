@@ -8,6 +8,7 @@
     "dev": "tsx watch --no-experimental-webstorage --clear-screen=false --include ../../plugins src/main.ts",
     "start": "tsx --no-experimental-webstorage src/main.ts",
     "smoke": "tsx --no-experimental-webstorage src/smoke.ts",
+    "bench:net": "tsx --no-experimental-webstorage src/bench-net.ts",
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
