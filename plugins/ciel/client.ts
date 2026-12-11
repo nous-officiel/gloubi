@@ -1,13 +1,16 @@
 /**
  * Le ciel de l'archipel, entièrement côté client (aucun réseau) :
  * - un cycle jour/nuit de 20 minutes (16 min de jour, 4 min de nuit), calé sur l'horloge :
- *   tout le monde voit la même heure ;
+ *   tout le monde voit la même heure (ciel/heure.ts), qu'un plugin peut faire avancer
+ *   (`ciel:avancer`, côté serveur : la lune abattue ramène le jour) ;
  * - un dôme dégradé (aube rose, jour bleu, nuit étoilée), un soleil, une lune, des étoiles ;
  * - une mer de nuages sous les îles, des nuages qui dérivent, du brouillard ;
  * - des ombres portées, un halo sur tout ce qui brille (`shape.glow`), des lucioles la nuit.
  *
- * - sur la planète (physics/planete.ts) : le dôme, l'horizon et le jour suivent le haut local
- *   (`camera.upVector`) : il fait nuit de l'autre côté du monde ; les mers de nuages l'enveloppent.
+ * - sur la planète (physics/planete.ts) : le dôme, l'horizon et le soleil suivent le haut local
+ *   (`camera.upVector`) : partout, il fait jour 80 % du temps (avant, le soleil était le même pour
+ *   toute la planète, et les bords de l'île passaient jusqu'à 60 % du temps dans la nuit) ;
+ *   les mers de nuages l'enveloppent.
  *
  * Pour les autres plugins : `ciel.heure()` (0 = minuit, 0.5 = midi) via l'événement
  * client "ciel:heure", émis chaque seconde.
@@ -36,16 +39,22 @@ import {
 } from "@babylonjs/core";
 import type { ClientContext } from "@gloubi/client/context";
 import { directionCube, PLANETE, pole, redresse, surCarte } from "../physics/planete.js";
+import { directionSoleil, heureDuJour as heure, instant } from "./heure.js";
+import "./types.js";
 
 declare module "@gloubi/shared" {
   interface GameEvents {
     /** Heure du ciel (0 = minuit, 0.25 = aube, 0.5 = midi, 0.75 = crépuscule), chaque seconde. */
     "ciel:heure": { heure: number; nuit: number };
+    /**
+     * Client, à chaque image : où sont les astres (directions dans le monde, longueur 1) et ce
+     * qu'il faut en dessiner. Mets `luneVisible = false` pour cacher la lune du ciel (et dessiner
+     * la tienne : plugin lune). `nuit` : 0 en plein jour, 1 en pleine nuit, ici.
+     */
+    "ciel:astres": { soleil: Vector3; lune: Vector3; luneVisible: boolean; nuit: number };
   }
 }
 
-/** Durée d'une journée complète. */
-const JOURNEE_MS = 20 * 60 * 1000;
 const SHADOW_SIZE = 45; // demi-côté de la zone ombrée autour du joueur
 
 const hex = (h: string) => Color3.FromHexString(h);
@@ -64,33 +73,6 @@ const mix = (a: Color3, b: Color3, t: number, out = new Color3()): Color3 => {
   Color3.LerpToRef(a, b, t, out);
   return out;
 };
-
-/** Part du cycle passée de jour (le reste : la nuit, aube et crépuscule à cheval sur les deux). */
-const PART_JOUR = 0.8;
-/** Heures du lever et du coucher : là où le ciel passe à moitié jour (voir `directionSoleil`). */
-const LEVER = 0.233;
-const COUCHER = 0.767;
-
-/**
- * Heure du jour (0..1) à partir de l'horloge. Le soleil n'avance pas à vitesse constante : il
- * traverse le ciel lentement (80 % du cycle) et file sous l'horizon (20 %), pour des nuits courtes.
- */
-export const heureDuJour = (now = Date.now()) => {
-  const t = (now % JOURNEE_MS) / JOURNEE_MS; // 0 = lever
-  const heure =
-    t < PART_JOUR
-      ? LEVER + (t / PART_JOUR) * (COUCHER - LEVER)
-      : COUCHER + ((t - PART_JOUR) / (1 - PART_JOUR)) * (1 - COUCHER + LEVER);
-  return heure % 1;
-};
-
-/** Direction du soleil pour une heure donnée (y > 0 : au-dessus de l'horizon). */
-function directionSoleil(heure: number, out: Vector3) {
-  const a = (heure - 0.25) * Math.PI * 2; // 0.25 = lever à l'est, 0.5 = midi
-  // Le soleil monte haut : on décale vers le haut pour des journées plus longues que les nuits.
-  out.set(Math.cos(a), Math.sin(a) * 0.9 + 0.18, 0.35);
-  return out.normalize();
-}
 
 /** Une sphère de rayon `r` autour de la planète, vue des deux côtés, UV = carte de l'île en mètres. */
 function coquille(scene: Scene, nom: string, r: number): Mesh {
@@ -419,14 +401,19 @@ export default function setup(ctx: ClientContext) {
   let domeEnRetard = 0;
   let annonce = 0;
 
+  const horloges = ctx.component("horloge");
+  const astres = { soleil: sun, lune: new Vector3(), luneVisible: true, nuit: 0 };
+
   ctx.onFrame((dt) => {
-    const heure = heureDuJour();
-    directionSoleil(heure, sun);
-    // Le repère local (haut = celui de la caméra, le haut local sur la planète) : le dôme y est
-    // tourné, et le soleil y est relu (« sunL ») pour savoir s'il fait jour ici.
+    let horloge;
+    for (const [, h] of horloges.entries()) horloge = h;
+    const heureCiel = heure(instant(horloge));
+    // Le soleil suit l'heure dans le repère local (haut = celui de la caméra, le haut local sur la
+    // planète) : il fait jour en même temps partout, 80 % du temps. « sun » : le même, dans le monde.
+    directionSoleil(heureCiel, sunL);
     redresse(camera.upVector, versLocal);
     versLocal.conjugateToRef(versMonde);
-    sun.rotateByQuaternionToRef(versMonde, sunL);
+    sunL.rotateByQuaternionToRef(versLocal, sun);
     dome.rotationQuaternion = versLocal;
     ambiance.direction.copyFrom(camera.upVector);
     const h = sunL.y;
@@ -462,12 +449,16 @@ export default function setup(ctx: ClientContext) {
     disqueSoleil.position.copyFrom(camera.position).addInPlace(sun.scale(780));
     disqueLune.position.copyFrom(camera.position).addInPlace(sun.scale(-780));
     disqueSoleil.isVisible = h > -0.15;
-    disqueLune.isVisible = h < 0.2;
+    astres.lune.copyFrom(sun).scaleInPlace(-1);
+    astres.nuit = nuit;
+    astres.luneVisible = h < 0.2;
+    ctx.emit("ciel:astres", astres);
+    disqueLune.isVisible = astres.luneVisible;
     (disqueSoleil.material as StandardMaterial).emissiveColor.copyFrom(mix(hex("#ffffff"), hex("#ff9a4a"), couchant, tmp));
     etoiles.position.copyFrom(camera.position);
     etoilesMat.alpha = smooth(0.35, 0.9, nuit);
     etoiles.isVisible = etoilesMat.alpha > 0.01;
-    etoiles.rotation.y = heure * Math.PI * 2;
+    etoiles.rotation.y = heureCiel * Math.PI * 2;
 
     // Mer de nuages : couleur du ciel, défile lentement.
     for (const m of mers) {
@@ -510,7 +501,7 @@ export default function setup(ctx: ClientContext) {
     annonce -= dt;
     if (annonce <= 0) {
       annonce = 1000;
-      ctx.emit("ciel:heure", { heure, nuit });
+      ctx.emit("ciel:heure", { heure: heureCiel, nuit });
     }
   });
 }

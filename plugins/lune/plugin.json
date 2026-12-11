@@ -1,0 +1,6 @@
+{
+  "name": "lune",
+  "description": "La lune se vise : tire-lui dessus (pistolet, arbalète…) pendant la nuit, à plusieurs si besoin. Abattue, elle tombe derrière l'horizon dans un grand éclair et le jour se lève pour tout le monde. Une nouvelle lune revient à la nuit suivante.",
+  "dependsOn": ["ciel", "combat"],
+  "priority": 30
+}

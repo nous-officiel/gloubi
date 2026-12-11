@@ -52,6 +52,12 @@ declare module "@gloubi/shared" {
      * "munitions" : à toi de dire `pris = true` si ton plugin s'en occupe (l'objet disparaît alors).
      */
     "combat:ramasse": { id: string; sorte: string; pris: boolean };
+    /**
+     * Un coup vient de partir (après le rayon) : de (x, y, z), dans la direction (dx, dy, dz)
+     * (longueur 1). `touche` : le rayon a heurté quelque chose avant sa portée (sinon : le ciel).
+     * Pour viser ce qui n'a pas de corps (la lune…). Ne pas modifier.
+     */
+    "combat:tir": { de: string; arme: string; x: number; y: number; z: number; dx: number; dy: number; dz: number; portee: number; touche: boolean };
   }
 }
 export {};

@@ -41,6 +41,8 @@ import {
   relireCollection,
   versTexte,
 } from "./especes.js";
+import { instant, type Horloge } from "../ciel/heure.js";
+import type {} from "../ciel/types.js";
 import "./types.js";
 
 /** Une bestiole ne bouge que si un joueur est à moins de ça (m). */
@@ -84,6 +86,12 @@ export default function setup(ctx: ServerContext) {
   const bestioles = ctx.defineComponent("bestiole", { espece: "string", etat: "uint8" });
   const dresseurs = ctx.defineComponent("dresseur", { collection: "string", actif: "string", carapace: "boolean" });
   const T = () => ctx.component("transform")!;
+  /** L'instant du ciel (son horloge peut avoir été avancée : la lune abattue). */
+  const instantDuCiel = (now = Date.now()) => {
+    let h: Horloge | undefined;
+    for (const [, v] of ctx.component("horloge")?.entries() ?? []) h = v;
+    return instant(h, now);
+  };
   const nomDe = (id: string) => ctx.component("player")?.get(id)?.name ?? "quelqu'un";
 
   const betes = new Map<string, Bete>();
@@ -230,7 +238,7 @@ export default function setup(ctx: ServerContext) {
   let recensement = 0;
   ctx.on("world:ready", () => {
     pret = true;
-    const nuit = estNuit();
+    const nuit = estNuit(instantDuCiel());
     for (const e of ESPECES) for (let i = 0; i < e.population; i++) apparaitre(e, [], nuit);
     ctx.log(`${betes.size} bestioles sur l'île`);
   });
@@ -253,7 +261,7 @@ export default function setup(ctx: ServerContext) {
     recensement -= dt;
     if (recensement <= 0) {
       recensement = 2;
-      const nuit = estNuit(now);
+      const nuit = estNuit(instantDuCiel(now));
       const compte = new Map<string, number>();
       for (const b of [...betes.values()]) {
         if (b.e.cle === "lucioline" && !nuit && !js.some((j) => distance(j, T().get(b.id) ?? j) < 25)) {
@@ -546,7 +554,7 @@ export default function setup(ctx: ServerContext) {
     // Un troupeau tout neuf.
     for (const id of [...betes.keys()]) retirer(id);
     prochaine.clear();
-    const nuit = estNuit();
+    const nuit = estNuit(instantDuCiel());
     for (const e of ESPECES) for (let i = 0; i < e.population; i++) apparaitre(e, joueurs(), nuit);
     ctx.broadcast("relance", {});
   });
