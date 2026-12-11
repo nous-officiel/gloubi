@@ -650,10 +650,14 @@ export default function setup(ctx: ClientContext) {
     son("bulle", undefined, 0.5, 1.2);
   }
 
-  /** Ce que le joueur et ses morceaux de pantin ignorent dans les rayons. */
-  const sonGroupe = () => {
-    const ids = [ctx.selfId];
-    for (const [pid, part] of ctx.component("peepPart").entries()) if (part.owner === ctx.selfId) ids.push(pid);
+  /**
+   * Ce que la bulle traverse : les joueurs et leurs pantins (soi-même, et un ami planté devant
+   * le Ronflaon ne doit pas arrêter la seconde bulle).
+   */
+  const joueursEtPantins = () => {
+    const ids: string[] = [];
+    for (const [pid] of ctx.component("player").entries()) ids.push(pid);
+    for (const [pid] of ctx.component("peepPart").entries()) ids.push(pid);
     return ids;
   };
   const rayon = (de: Vector3, a: Vector3, ignore: string[]) => {
@@ -684,7 +688,7 @@ export default function setup(ctx: ClientContext) {
     } else {
       scene.createPickingRayToRef(scene.pointerX, scene.pointerY, null, ray, camera);
     }
-    const ignore = sonGroupe();
+    const ignore = joueursEtPantins();
     // Ce qui est entre la caméra et le joueur (sa propre tête, par-dessus l'épaule) ne compte pas :
     // le rayon part d'à côté de lui.
     const depart = Math.max(0, Vector3.Dot(camera.target.subtract(ray.origin), ray.direction));
