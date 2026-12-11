@@ -521,7 +521,10 @@ function animeModele(m: Modele, g: NonNullable<Modele["glb"]>, t: number, etat: 
   // Sa foulée suit le sol qui défile sous elle : ses pattes ne glissent pas.
   const metres = (taille * a.HAUTEUR) / a.HAUTEUR_MODELE;
   const foulee = a.FOULEE + ((a.FOULEE_FUITE ?? a.FOULEE) - a.FOULEE) * e.fuite;
-  e.pas = (e.pas + (vitesse / metres / foulee) * Math.PI * 2 * dt) % (Math.PI * 200);
+  // Taille nulle (elle sort de sa bulle, ou y rentre) : pas de foulée, sinon 0/0 empoisonne la
+  // pose (NaN) pour toujours et le modèle disparaît.
+  if (metres > 1e-4) e.pas = (e.pas + (vitesse / metres / foulee) * Math.PI * 2 * dt) % (Math.PI * 200);
+  for (const cle of ["pas", "lacet", "tangage", "canons", "recul"] as const) if (!Number.isFinite(e[cle])) e[cle] = 0;
   appliquer(g.sq, a.composer(e));
   m.corps.position.set(0, 0, 0);
   m.corps.rotation.set(0, 0, 0);

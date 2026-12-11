@@ -65,7 +65,7 @@ import {
 } from "./lancer.js";
 import { anime, atelier, bout, canons, luire, type Modele, recul, viser as viserChien } from "./modeles.js";
 import { APPUI_LONG, creerRoue, CSS_ROUE, type EtatCase, etoiles, part, pousser, suivante } from "./roue.js";
-import { distanceSuivi, echelleCompagnon, tourner, TROP_LOIN, vitesseSuivi } from "./compagnon.js";
+import { distanceSuivi, echelleCompagnon, tourner, TROP_HAUT, TROP_LOIN, vitesseSuivi } from "./compagnon.js";
 import "./types.js";
 
 const CSS = `
@@ -1602,10 +1602,14 @@ export default function setup(ctx: ClientContext) {
     versLocal(uTmp, { x: p.x - c.pos.x, y: p.y - c.pos.y, z: p.z - c.pos.z }, loc);
     let dh = Math.hypot(loc.x, loc.z);
     const sortie = now >= c.sortie;
-    if (dh > TROP_LOIN && sortie) {
-      // Trop loin (il a sauté d'une falaise, pris la Rafale…) : elle le rejoint d'un « pop ».
-      const k = R / dh;
-      versMonde(uTmp, -loc.x * k, -loc.z * k, dirM);
+    // Trop loin (il a pris la Rafale…), ou il a sauté d'une falaise, d'une île flottante : elle
+    // le rejoint d'un « pop » dès qu'il a retrouvé le sol (pas pendant sa chute).
+    const decroche = sortie && Math.abs(loc.y) > TROP_HAUT && !!solSous(p.x, p.y, p.z, 0.3, 1.8, ignore);
+    if ((dh > TROP_LOIN || decroche) && sortie) {
+      // Juste sous lui : on le rejoint derrière, du côté où elle regarde.
+      const k = dh > 0.5 ? R / dh : 0;
+      if (k > 0) versMonde(uTmp, -loc.x * k, -loc.z * k, dirM);
+      else versMonde(uTmp, -Math.sin(c.cap) * R, -Math.cos(c.cap) * R, dirM);
       c.pos.set(p.x + dirM.x, p.y + dirM.y, p.z + dirM.z).subtractInPlace(up.scale(1));
       const s = solSous(c.pos.x, c.pos.y, c.pos.z, 3, 8, ignore);
       if (s) c.pos.copyFrom(s);
