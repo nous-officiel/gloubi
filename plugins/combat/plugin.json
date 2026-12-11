@@ -1,6 +1,6 @@
 {
   "name": "combat",
-  "description": "Points de vie, armes à ramasser (pistolet, mitraillette, arbalète), tirs à la souris, soins, munitions, dégâts de chute. Mort : le sac tombe par terre et on revient sur la Place les mains vides. L'archipel est une zone sûre.",
+  "description": "Points de vie, armes à ramasser (pistolet, mitraillette, arbalète), tirs à la souris, soins, munitions, dégâts de chute. Le sac et les pv suivent le compte d'une partie à l'autre. Mort : le sac tombe par terre et on revient sur la Place les mains vides. L'archipel est une zone sûre.",
   "dependsOn": ["physics"],
   "priority": 12
 }

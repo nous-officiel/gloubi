@@ -114,4 +114,33 @@ describe("comptes en jeu", () => {
     expect(store().get("joueur:Vieux")).toBeUndefined();
     await room.leave();
   }, 30_000);
+
+  it("le sac (combat) suit le compte : repris sur une autre machine, l'ancienne session ne l'écrase pas", async () => {
+    const s1 = await session(undefined, "Bob");
+    fournisseur.sujet = "bob";
+    const jeton = await connexion(s1.jeton);
+    const sacs = gloubi.runtime.world.store<{ arme: string; armes: string; munitions: number; atours: string }>("sac");
+    const attendre = async (room: Room) => {
+      for (let i = 0; i < 50 && !sacs.get(room.sessionId); i++) await sleep(50);
+      return sacs.get(room.sessionId)!;
+    };
+    // Machine 1 : il ramasse un pistolet.
+    const ici = await entrer(jeton, "Bob");
+    Object.assign(await attendre(ici), { arme: "pistolet", armes: "pistolet", munitions: 24 });
+    await sleep(100); // un pas : le sac part sous le compte
+    // Machine 2 : la partie reprend ici, l'autre onglet sort.
+    const sorti = new Promise((r) => ici.onLeave(r));
+    const labas = await entrer(jeton, "Bob");
+    const sac = await attendre(labas);
+    expect(sac).toMatchObject({ arme: "pistolet", armes: "pistolet", munitions: 24 });
+    sac.munitions = 7;
+    await sorti;
+    await sleep(100);
+    await labas.leave();
+    await sleep(100);
+    // Il revient plus tard : 7 munitions, pas 24.
+    const retour = await entrer(jeton, "Bob");
+    expect(await attendre(retour)).toMatchObject({ armes: "pistolet", munitions: 7 });
+    await retour.leave();
+  }, 30_000);
 });

@@ -289,7 +289,7 @@ export const SUJETS: Sujet[] = [
     cle: "sauvage",
     titre: "L'Île Sauvage et le combat",
     emoji: "🗡️",
-    motsCles: "ile sauvage combat arme armes tirer pistolet viser vie pv mort mourir parachute phare rayon remonter fouiller cabane village butin munitions soin",
+    motsCles: "ile sauvage combat arme armes tirer pistolet viser vie pv mort mourir sac equipement garder quitter parachute phare rayon remonter fouiller cabane village butin munitions soin",
     touches: [
       ["Espace en tombant", "ouvrir le parachute (encore : couper les sangles)"],
       ["Clic gauche", "tirer (clic droit : viser par-dessus l'épaule)"],
@@ -307,7 +307,7 @@ export const SUJETS: Sujet[] = [
       },
       {
         q: "Comment on se bat ?",
-        r: "L'archipel est une zone sûre, mais pas l'Île Sauvage. Clic gauche pour tirer, clic droit pour viser, 1, 2, 3 pour changer d'arme. Une grosse chute fait mal aussi (le parachute l'évite). À 0 pv, ton sac tombe par terre et tu reviens sur la Place les mains vides.",
+        r: "L'archipel est une zone sûre, mais pas l'Île Sauvage. Clic gauche pour tirer, clic droit pour viser, 1, 2, 3 pour changer d'arme. Une grosse chute fait mal aussi (le parachute l'évite). À 0 pv, ton sac tombe par terre et tu reviens sur la Place les mains vides. Tant que tu ne meurs pas, ton sac te suit : tu le retrouves en revenant jouer, même sur une autre machine si tu es connecté.",
       },
     ],
   },

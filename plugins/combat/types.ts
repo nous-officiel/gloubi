@@ -10,6 +10,8 @@ declare module "@gloubi/shared" {
      * Ce que porte un joueur. `arme` : l'arme en main ("" = poings) ; `armes` : celles qu'il a,
      * séparées par des virgules ; `munitions` : une réserve commune à toutes les armes ;
      * `atours` : ce qu'on porte sur soi (cape…), séparés par des virgules (voir `ATOURS`).
+     * Rangé sous le compte du joueur avec ses pv : il le retrouve en revenant. Perdu à la mort
+     * (le sac tombe par terre) et à la relance de prestige.
      */
     sac: { arme: string; armes: string; munitions: number; atours: string };
     /**
