@@ -3,6 +3,9 @@
  * de bulle (C), la capture qui se secoue, le bestiaire (B), la bestiole qui t'accompagne et son
  * pouvoir (F).
  *
+ * Les chiens (Canigun, Caminigun) tirent : traçantes depuis le bout de leur canon, éclairs,
+ * recul. Une bestiole évolue sous les yeux de tous : une cinématique sur le compagnon.
+ *
  * Viser : maintiens C. Le pointeur de la souris (ou le centre de l'écran, souris capturée)
  * désigne un point, sur une bestiole ou devant elle ; l'arc de la bulle s'y dessine, et la
  * chance de capture s'affiche si elle tombe sur une bestiole. Relâche C pour lancer, clic droit
@@ -18,7 +21,31 @@ import type {} from "../camera/types.js";
 import type {} from "../peeps/types.js";
 import type {} from "../son/types.js";
 import { haut, redresse, versLocal, versMonde } from "../physics/planete.js";
-import { DORT, ENBULLE, ESPECES, ESSOUFFLEE, FLANE, FUIT, PAR_CLE, depuisTexte, unOuUne, type Espece } from "./especes.js";
+import {
+  depuisTexte,
+  DORT,
+  ENBULLE,
+  type Espece,
+  ESSOUFFLEE,
+  estNuit,
+  FAMILLES,
+  FLANE,
+  formeDe,
+  FUIT,
+  GRONDE,
+  lignee,
+  MEUTE_M,
+  niveauLien,
+  PAR_CLE,
+  peutEvoluer,
+  progresLien,
+  SAUVAGES,
+  SONNEE,
+  TIRE,
+  unOuUne,
+} from "./especes.js";
+import { instant, type Horloge } from "../ciel/heure.js";
+import type {} from "../ciel/types.js";
 import { effets } from "./effets.js";
 import {
   chanceDeCapture,
@@ -36,8 +63,8 @@ import {
   surArc,
   vitesseDepart,
 } from "./lancer.js";
-import { anime, atelier, type Modele } from "./modeles.js";
-import { APPUI_LONG, creerRoue, CSS_ROUE, type EtatCase, part, pousser, suivante } from "./roue.js";
+import { anime, atelier, bout, canons, luire, type Modele, recul, viser as viserChien } from "./modeles.js";
+import { APPUI_LONG, creerRoue, CSS_ROUE, type EtatCase, etoiles, part, pousser, suivante } from "./roue.js";
 import { distanceSuivi, echelleCompagnon, tourner, TROP_LOIN, vitesseSuivi } from "./compagnon.js";
 import "./types.js";
 
@@ -107,6 +134,25 @@ const CSS = `
 .bt-carte button:hover { background:#e6f7da; } .bt-carte.actif button { background:#ffe3a0; border-color:#ffb000; color:#6b4a00; }
 .bt-fermer { position:absolute; right:12px; top:10px; border:none; background:none; font-size:22px; cursor:pointer; color:#5d7552; }
 .bt-aide { margin-top:12px; font-size:12.5px; color:#4c6142; }
+.bt-fam { display:inline-block; padding:0 6px; border-radius:6px; color:#fff; font:800 10px system-ui; text-transform:uppercase; letter-spacing:.05em; }
+.bt-etoiles { color:#e8a800; font-size:13px; letter-spacing:1px; } .bt-etoiles i { font-style:normal; color:#c9d6c0; }
+.bt-hud .bt-etoiles { color:#ffe36b; } .bt-hud .bt-etoiles i { color:#ffffff40; }
+.bt-lien { height:4px; border-radius:2px; background:#e2ecd9; margin:4px 0 2px; overflow:hidden; } .bt-lien i { display:block; height:100%; background:#e8a800; }
+.bt-passif { font-size:12px; padding:4px 7px; border-radius:6px; background:#eef4ff; margin-top:5px; }
+.bt-bonus { font-size:11.5px; color:#7a6a3a; margin-top:4px; } .bt-bonus.ok { color:#a87a00; font-weight:700; }
+.bt-carte.evoluee { background:linear-gradient(160deg,#fffdf0,#fff); border-color:#e8c860; }
+.bt-carte.evoluee .bt-rare::after { content:" · forme évoluée"; }
+.bt-carte button.evoluer { background:linear-gradient(90deg,#ffe36b,#ffb347); border-color:#e8a800; color:#4a3000; font-weight:800; animation:bt-evo 1.2s ease-in-out infinite; }
+@keyframes bt-evo { 50% { box-shadow:0 0 12px #ffcf4a; } }
+.bt-meute { display:inline-block; margin-left:6px; padding:0 6px; border-radius:6px; background:#ffe36b; color:#3a2600; font:800 10px system-ui; }
+.bt-hud .evo { margin-top:5px; padding:3px 6px; border-radius:6px; background:#ffe36b; color:#3a2600; font:700 11.5px system-ui; }
+.bt-annonce { position:absolute; left:50%; top:30%; transform:translate(-50%,-50%); text-align:center; pointer-events:none; color:#fff;
+  font:900 34px system-ui, sans-serif; text-shadow:0 3px 0 #6b4a00, 0 0 30px #ffd23f; animation:bt-annonce 3.2s ease-out forwards; }
+.bt-annonce small { display:block; font:700 16px system-ui; color:#fff6d0; text-shadow:0 2px 6px #000a; }
+@keyframes bt-annonce { 0% { transform:translate(-50%,-50%) scale(.3); opacity:0 } 10% { transform:translate(-50%,-50%) scale(1.15); opacity:1 }
+  18% { transform:translate(-50%,-50%) scale(1) } 80% { opacity:1 } 100% { opacity:0; transform:translate(-50%,-60%) scale(1) } }
+.bt-flash { position:absolute; inset:0; pointer-events:none; background:radial-gradient(circle at 50% 50%, #fffbe6 0, #fff3 50%, transparent 80%); animation:bt-flash-e .9s ease-out forwards; }
+@keyframes bt-flash-e { 0% { opacity:0 } 8% { opacity:1 } 100% { opacity:0 } }
 `;
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className = "", texte = "") => {
@@ -119,14 +165,18 @@ const isTyping = () => {
   const a = document.activeElement;
   return a instanceof HTMLInputElement || a instanceof HTMLTextAreaElement || a instanceof HTMLSelectElement || !!(a as HTMLElement | null)?.isContentEditable;
 };
-const ETAT = ["", "💨", "😮‍💨", "💤", "🫧"];
+const ETAT = ["", "💨", "😮‍💨", "💤", "🫧", "💢", "💥", "💫"];
 const RARETE = { commune: "commune", "peu commune": "peu commune", rare: "★ rare" } as const;
 const pct = (x: number) => `${Math.round(x * 100)} %`;
 const accord = (e: Espece, mot: string) => (e.genre === "f" ? `${mot}e` : mot);
 /** L'état d'une bestiole, en mots (pour le viseur). */
 function etatEnMots(e: Espece, etat: number): string {
   if (etat === DORT) return accord(e, "endormi");
+  if (etat === ESSOUFFLEE && e.cle === "canigun") return "il recharge : c'est le moment !";
   if (etat === ESSOUFFLEE) return accord(e, "essoufflé");
+  if (etat === SONNEE) return accord(e, "sonné");
+  if (etat === GRONDE) return "en garde, il gronde";
+  if (etat === TIRE) return "il tire !";
   if (etat === FUIT) return "en fuite";
   if (etat === ENBULLE) return "dans une bulle";
   return e.genre === "f" ? "tranquille, elle ne t'a pas vu" : "tranquille, il ne t'a pas vu";
@@ -472,28 +522,43 @@ export default function setup(ctx: ClientContext) {
     const v = vues.get(id);
     if (v) v.cache = performance.now() + 180;
   });
-  /** Fin de la recharge de chaque pouvoir (ms, horloge locale). */
+  /** Fin de la recharge de chaque pouvoir (ms, horloge locale), et sa durée (s). */
   const recharges = new Map<string, number>();
+  const durees = new Map<string, number>();
+  let meuteVue = false;
   let eclatFin = 0;
-  ctx.onMessage<{ espece: string; s: number }>("recharge", ({ espece, s }) => void recharges.set(espece, performance.now() + s * 1000));
-  ctx.onMessage<{ id: string; espece: string; x: number; y: number; z: number }>("pouvoir", (m) => {
+  ctx.onMessage<{ espece: string; s: number; meute?: boolean }>("recharge", ({ espece, s, meute }) => {
+    recharges.set(espece, performance.now() + s * 1000);
+    durees.set(espece, s);
+    if (meute && !meuteVue) {
+      meuteVue = true;
+      toast("Meute ! Avec un compagnon d'une autre famille près de toi, tes pouvoirs rechargent plus vite.");
+    }
+  });
+  /** La recharge d'une espèce, vue d'ici : secondes restantes et durée totale. */
+  const rechargeDe = (cle: string, now: number) => ({
+    reste: Math.max(0, ((recharges.get(cle) ?? 0) - now) / 1000),
+    total: durees.get(cle) ?? PAR_CLE.get(cle)?.pouvoir.recharge ?? 1,
+  });
+  ctx.onMessage<{ id: string; espece: string; x: number; y: number; z: number; force?: number }>("pouvoir", (m) => {
     const e = PAR_CLE.get(m.espece);
     if (!e) return;
     const p = vec(m);
     const moi = m.id === ctx.selfId;
+    const force = m.force ?? 1;
     switch (e.cle) {
       case "bondouille":
         fx.anneau(p, e.couleur, 1.5, 0.5);
         son("saut", m.id);
         break;
       case "pelotin":
-        fx.anneau(p, e.couleur, 7, 0.9);
+        fx.anneau(p, e.couleur, 7 * force, 0.9);
         fx.jaillir(p, "#ffc4e4", 16, { vitesse: 3, duree: 0.8, taille: 0.14, gravite: -1 });
         son("magie", m.id);
         break;
       case "flaquette":
-        fx.anneau(p, e.couleur, 8, 0.6);
-        fx.anneau(p, "#d9f2ff", 5, 0.45);
+        fx.anneau(p, e.couleur, 8 * force, 0.6);
+        fx.anneau(p, "#d9f2ff", 5 * force, 0.45);
         fx.jaillir(p, "#4fb6ff", 30, { vitesse: 7, duree: 0.7, taille: 0.14 });
         son("vidange", m.id);
         break;
@@ -508,8 +573,8 @@ export default function setup(ctx: ClientContext) {
         fx.anneau(p, e.couleur, 12, 1.2);
         son("magie", m.id, 1, 1.4);
         if (moi) {
-          eclatFin = performance.now() + 15000;
-          toast("Éclat : les bestioles proches brillent pendant 15 s");
+          eclatFin = performance.now() + 15000 * force;
+          toast(`Éclat : les bestioles proches brillent pendant ${Math.round(15 * force)} s`);
         }
         break;
       case "zephyrin":
@@ -517,69 +582,214 @@ export default function setup(ctx: ClientContext) {
         son("souffle", m.id);
         break;
       case "ronflaon":
-        fx.anneau(p, e.couleur, 25, 1.6);
-        fx.anneau(p, "#e5dbff", 15, 1.2);
+        fx.anneau(p, e.couleur, 25 * force, 1.6);
+        fx.anneau(p, "#e5dbff", 15 * force, 1.2);
         son("souffle", m.id, 1, 0.5);
         if (moi) toast("Berceuse : les bestioles autour s'endorment 15 s");
         break;
     }
   });
+
+  // --- Les chiens : salves, balles, sonnées ---------------------------------------------------------
+  ctx.emit("son:definir", { nom: "bt-gronde", son: [0.9, 0.1, 62, 0.06, 0.55, 0.25, 2, 2.4, 0, 0, 0, 0, 0.04, 2.2, 0, 0.25, 0, 0.55, 0, 0.4] });
+  ctx.emit("son:definir", { nom: "bt-aboie", son: [1.1, 0.06, 240, 0.01, 0.05, 0.09, 2, 1.6, -9, 0, 0, 0, 0, 1.4, 0, 0.12, 0.02, 0.7, 0.03] });
+  ctx.emit("son:definir", { nom: "bt-canons", son: [0.55, 0, 90, 0.5, 0.25, 0.15, 3, 1, 14, 0, 0, 0, 0, 0.2, 0, 0, 0, 0.8] });
+  /** Le compagnon d'un joueur est en train de tirer (jusqu'à `fin`, ms), vers `dir`. */
+  const salves = new Map<string, { fin: number; dir: Vector3 }>();
+  let prochaineVisee = 0;
+  ctx.onMessage<{ id: string; espece: string; chauffe: number; duree: number }>("salve", (m) => {
+    const now = performance.now();
+    const c = compagnons.get(m.id);
+    const p = ctx.pose(m.id);
+    const dir = p ? visee3D(p) ?? new Vector3(0, 0, 1) : new Vector3(0, 0, 1);
+    salves.set(m.id, { fin: now + (m.chauffe + m.duree) * 1000 + 250, dir });
+    if (c && m.espece === "caminigun") {
+      canons(c.m, 32);
+      sonEn(c.m.racine.position, "bt-canons", 0.9);
+    } else if (c) sonEn(c.m.racine.position, "bt-aboie", 0.7, 1.1);
+  });
+  ctx.onMessage<{ par: string; espece: string; pts: number[] }>("balles", (m) => {
+    // D'où partent-elles ? Du bout du canon du chien qui tire (sauvage, ou compagnon).
+    const v = vues.get(m.par);
+    const c = compagnons.get(m.par);
+    const modele = v?.m ?? c?.m;
+    const depart = (modele && bout(modele)) ?? (ctx.pose(m.par) ? vec(ctx.pose(m.par)!).addInPlace(hautEn(ctx.pose(m.par)!).scale(0.8)) : undefined);
+    if (!depart) return;
+    const n = Math.floor(m.pts.length / 4);
+    const lourd = m.espece === "caminigun";
+    for (let i = 0; i < n; i++) {
+      const a = new Vector3(m.pts[i * 4]!, m.pts[i * 4 + 1]!, m.pts[i * 4 + 2]!);
+      const touche = m.pts[i * 4 + 3]!;
+      // Les balles d'un même paquet partent l'une après l'autre (un pas du serveur = 33 ms).
+      const retard = (i * 33) / Math.max(1, n);
+      setTimeout(() => {
+        try {
+          const de = (modele && bout(modele)) ?? depart;
+          fx.trait(de, a, lourd ? 0.045 : 0.035, lourd ? 0.08 : 0.1);
+          fx.eclair(de, lourd ? 0.34 : 0.26);
+          if (touche > 0) fx.jaillir(a, touche === 2 ? "#ff6b4a" : "#ffe3a0", touche === 2 ? 5 : 3, { vitesse: 2.6, duree: 0.25, taille: 0.06, gravite: 6 });
+          if (modele) recul(modele);
+        } catch (err) {
+          console.error("[bestioles]", err);
+        }
+      }, retard);
+    }
+    sonEn(depart, lourd ? "rafale" : "tir", lourd ? 0.45 : 0.4, lourd ? 0.8 : 1.15);
+    if (c) {
+      const s = salves.get(m.par);
+      const p = ctx.pose(m.par);
+      if (s && p && n) s.dir = new Vector3(m.pts[(n - 1) * 4]!, m.pts[(n - 1) * 4 + 1]!, m.pts[(n - 1) * 4 + 2]!).subtractInPlace(vec(p)).normalize();
+    }
+  });
+  ctx.onMessage<{ id: string }>("sonnee", ({ id }) => {
+    const v = vues.get(id);
+    if (!v) return;
+    emote(v, "💫", "#ffe36b");
+    const p = ctx.pose(id) ?? T().get(id);
+    if (p) sonEn(vec(p), "choc", 0.5, 1.6);
+  });
+
+  /**
+   * Où vise le joueur : le rayon de la caméra (à travers le pointeur, ou le centre si la souris
+   * est capturée) jusqu'à ce qu'il touche ; rend la direction depuis son épaule (là d'où le serveur
+   * fait partir les balles).
+   */
+  function visee3D(p: { x: number; y: number; z: number }): Vector3 | undefined {
+    const r = new Ray(Vector3.Zero(), Vector3.Forward(), 1);
+    if (document.pointerLockElement === canvas || !document.hasFocus()) {
+      r.origin.copyFrom(camera.position);
+      camera.getTarget().subtractToRef(camera.position, r.direction).normalize();
+    } else scene.createPickingRayToRef(scene.pointerX, scene.pointerY, null, r, camera);
+    const depart = Math.max(0, Vector3.Dot(camera.target.subtract(r.origin), r.direction));
+    const origine = r.origin.add(r.direction.scale(depart));
+    const hit = rayon(origine, origine.add(r.direction.scale(120)), joueursEtPantins());
+    const cible = hit ? new Vector3(hit.x, hit.y, hit.z) : origine.add(r.direction.scale(120));
+    const epaule = vec(p).addInPlace(hautEn(p).scale(0.7));
+    const d = cible.subtract(epaule);
+    return d.lengthSquared() > 1e-6 ? d.normalize() : undefined;
+  }
+
+  // --- Lien et évolution -----------------------------------------------------------------------------
+  ctx.onMessage<{ espece: string; niveau: number }>("lien", ({ espece, niveau }) => {
+    const e = PAR_CLE.get(espece);
+    if (!e) return;
+    son("bonus", undefined, 0.8, 1.2);
+    if (niveau === 2) toast(`Lien ★★ avec ${e.nom} : son pouvoir recharge 20 % plus vite.`, true);
+    else if (niveau === 3) toast(e.evolution ? `Lien ★★★ avec ${e.nom} : il peut évoluer ! (bestiaire, B)` : `Lien ★★★ avec ${e.nom} : ${e.etoile3}`, true);
+  });
+  /** Les évolutions annoncées : le prochain changement de compagnon de ce joueur en est une. */
+  const evolutions = new Map<string, { de: string; vers: string; t: number; nom: string }>();
+  ctx.onMessage<{ id: string; de: string; vers: string; nom: string }>("evolution", (m) => {
+    evolutions.set(m.id, { de: m.de, vers: m.vers, t: performance.now(), nom: m.nom });
+  });
+
   ctx.onMessage("relance", () => {
     recharges.clear();
+    durees.clear();
     toast("Nouvelle partie : les bestiaires repartent de zéro !", true);
   });
 
   // --- Bestiaire (B) ---------------------------------------------------------------------------------
   const moiDresseur = () => ctx.component("dresseur").get(ctx.selfId);
+  /** Mes liens : points par lignée. */
+  const mesLiens = () => depuisTexte(moiDresseur()?.liens ?? "");
+  /** Mon niveau de lien avec la lignée d'une espèce (0 à 3). */
+  function monNiveau(cle: string): number {
+    const base = PAR_CLE.get(lignee(cle));
+    if (!base) return 0;
+    return niveauLien(mesLiens()[base.cle] ?? 0, !!formeDe(base, maCollection()));
+  }
   let rendu = "";
+  function carte(e: Espece, n: number, actif: string, points: number): HTMLElement {
+    const evoluee = !!e.de;
+    const c = el("div", `bt-carte${n ? "" : " inconnue"}${actif === e.cle ? " actif" : ""}${evoluee ? " evoluee" : ""}`);
+    const tete = el("div", "bt-tete");
+    const blob = el("div", "bt-blob");
+    blob.style.background = e.couleur;
+    const titre = el("div");
+    titre.append(el("b", "", n ? e.nom : "???"), el("div", "bt-rare", RARETE[e.rarete]));
+    tete.append(blob, titre);
+    c.append(tete);
+    const fam = el("span", "bt-fam", FAMILLES[e.famille].nom);
+    fam.style.background = FAMILLES[e.famille].couleur;
+    if (n) c.append(el("div", "n", `×${n}`));
+    const base = PAR_CLE.get(lignee(e.cle))!;
+    const possede = !!formeDe(base, maCollection());
+    const niveau = niveauLien(points, possede);
+    if (possede) {
+      const ligne = el("div");
+      const et = el("span", "bt-etoiles");
+      et.innerHTML = etoiles(niveau);
+      ligne.append(fam, document.createTextNode(" "), et);
+      c.append(ligne);
+      const pr = progresLien(points);
+      const barre = el("div", "bt-lien");
+      const i = el("i");
+      i.style.width = `${Math.round(pr.k * 100)}%`;
+      barre.append(i);
+      barre.title = pr.prochain ? `Lien : ${points} / ${pr.prochain} (une capture : +10, un pouvoir : +1)` : "Lien au plus haut";
+      c.append(barre);
+    } else c.append(fam);
+    c.append(el("p", "", n ? e.description : evoluee ? `Évolution d'${base.genre === "f" ? "une" : "un"} ${base.nom} ★★★.` : `Habitat : ${e.habitat}`));
+    if (n) {
+      if (!evoluee) c.append(el("p", "", `🏞 ${e.habitat}`));
+      const pv = el("div", "bt-pouvoir");
+      pv.append(el("b", "", `${e.pouvoir.nom} `), document.createTextNode(`(${e.pouvoir.recharge} s) : ${e.pouvoir.texte}`));
+      c.append(pv);
+      const pa = el("div", "bt-passif");
+      pa.append(el("b", "", `${e.passif.nom} `), document.createTextNode(`(tant qu'${e.genre === "f" ? "elle" : "il"} t'accompagne) : ${e.passif.texte}`));
+      c.append(pa);
+      c.append(el("div", `bt-bonus${niveau >= 2 ? " ok" : ""}`, `★★ recharge −20 %`), el("div", `bt-bonus${niveau >= 3 ? " ok" : ""}`, `★★★ ${e.etoile3}`));
+      const bouton = el("button", "", actif === e.cle ? "Ranger dans sa bulle" : "Prendre avec moi");
+      bouton.onclick = () => ctx.send("choisir", { espece: actif === e.cle ? "" : e.cle });
+      c.append(bouton);
+      if (peutEvoluer(e, niveau, n)) {
+        const evo = el("button", "evoluer", `Faire évoluer en ${PAR_CLE.get(e.evolution!)?.nom} ✨`);
+        evo.onclick = () => {
+          ctx.send("evoluer", { espece: e.cle });
+          fen.hidden = true;
+        };
+        c.append(evo);
+      } else if (e.evolution) {
+        c.append(el("div", "bt-bonus", `Évolue à ★★★ en… ${maCollection()[e.evolution] ? PAR_CLE.get(e.evolution)?.nom : "???"}`));
+      }
+    }
+    return c;
+  }
   function dessinerBestiaire() {
     const d = moiDresseur();
     const col = depuisTexte(d?.collection ?? "");
     const actif = d?.actif ?? "";
-    const cle = `${d?.collection}|${actif}`;
+    const cle = `${d?.collection}|${actif}|${d?.liens}`;
     if (cle === rendu) return;
     rendu = cle;
     fen.replaceChildren();
     const fermer = el("button", "bt-fermer", "×");
     fermer.onclick = () => (fen.hidden = true);
-    const connues = ESPECES.filter((e) => col[e.cle]).length;
+    const connues = SAUVAGES.filter((e) => col[e.cle] || (e.evolution && col[e.evolution])).length;
     const total = Object.values(col).reduce((a, b) => a + b, 0);
-    fen.append(fermer, el("h2", "", "Bestiaire"), el("div", "sous", `${connues} / ${ESPECES.length} espèces · ${total} bestiole${total > 1 ? "s" : ""} capturée${total > 1 ? "s" : ""}`));
+    fen.append(fermer, el("h2", "", "Bestiaire"), el("div", "sous", `${connues} / ${SAUVAGES.length} espèces · ${total} bestiole${total > 1 ? "s" : ""} capturée${total > 1 ? "s" : ""}`));
     const grille = el("div", "bt-grille");
-    for (const e of ESPECES) {
-      const n = col[e.cle] ?? 0;
-      const carte = el("div", `bt-carte${n ? "" : " inconnue"}${actif === e.cle ? " actif" : ""}`);
-      const tete = el("div", "bt-tete");
-      const blob = el("div", "bt-blob");
-      blob.style.background = e.couleur;
-      const titre = el("div");
-      titre.append(el("b", "", n ? e.nom : "???"), el("div", "bt-rare", RARETE[e.rarete]));
-      tete.append(blob, titre);
-      carte.append(tete);
-      if (n) carte.append(el("div", "n", `×${n}`));
-      carte.append(el("p", "", n ? e.description : `Habitat : ${e.habitat}`));
-      if (n) {
-        carte.append(el("p", "", `🏞 ${e.habitat}`));
-        const pv = el("div", "bt-pouvoir");
-        pv.append(el("b", "", `${e.pouvoir.nom} `), document.createTextNode(`(${e.pouvoir.recharge} s) : ${e.pouvoir.texte}`));
-        carte.append(pv);
-        const bouton = el("button", "", actif === e.cle ? "Ranger dans sa bulle" : "Prendre avec moi");
-        bouton.onclick = () => ctx.send("choisir", { espece: actif === e.cle ? "" : e.cle });
-        carte.append(bouton);
-      }
-      grille.append(carte);
+    const liens = depuisTexte(d?.liens ?? "");
+    for (const e of SAUVAGES) {
+      // Une forme évoluée suit sa forme de base : même lignée, même lien.
+      grille.append(carte(e, col[e.cle] ?? 0, actif, liens[e.cle] ?? 0));
+      const ev = e.evolution ? PAR_CLE.get(e.evolution) : undefined;
+      if (ev && (col[ev.cle] || col[e.cle])) grille.append(carte(ev, col[ev.cle] ?? 0, actif, liens[e.cle] ?? 0));
     }
     const aide = el("div", "bt-aide");
     aide.append(
       document.createTextNode("Sur l'Île Sauvage, maintiens "),
       el("kbd", "", "C"),
       document.createTextNode(
-        " pour viser (la souris place le point d'arrivée) et relâche pour lancer la bulle. Au cœur de la bestiole, c'est plus sûr ; si elle court, vise devant elle. Endormie (💤), essoufflée (😮‍💨) ou tranquille, elle se laisse prendre bien plus souvent qu'en fuite ; approche-la par derrière. ",
+        " pour viser (la souris place le point d'arrivée) et relâche pour lancer la bulle. Au cœur de la bestiole, c'est plus sûr ; si elle court, vise devant elle. Endormie (💤), sonnée (💫), essoufflée (😮‍💨) ou tranquille, elle se laisse prendre bien plus souvent qu'en fuite ; trempée, un peu plus encore. ",
       ),
       el("kbd", "", "F"),
       document.createTextNode(" : le pouvoir de la bestiole qui t'accompagne (chacune a sa propre recharge). Maintiens "),
       el("kbd", "", "B"),
-      document.createTextNode(" pour la roue : vise une bestiole à la souris (ou 1 à 8) et relâche pour l'appeler. Le Ronflaon se soulève à deux bulles, de deux joueurs."),
+      document.createTextNode(
+        ` pour la roue (1 à ${SAUVAGES.length}). Le lien grandit à chaque capture (+10) et à chaque pouvoir (+1) : ★★ recharge plus vite, ★★★ renforce le pouvoir, et certaines bestioles évoluent. Deux compagnons de familles différentes, à moins de ${MEUTE_M} m l'un de l'autre, forment une meute : leurs pouvoirs rechargent plus vite.`,
+      ),
     );
     fen.append(grille, aide);
   }
@@ -784,7 +994,7 @@ export default function setup(ctx: ClientContext) {
       if (!cible || ec < cible.ecart) {
         // Le Ronflaon qui attend une seconde bulle : avec la tienne, c'est sûr.
         const aide = v.e.cle === "ronflaon" && b.etat === ENBULLE && !!v.capture?.attente;
-        const chance = aide ? 1 : chanceDeCapture(v.e, b.etat, j.precision, j.qualite);
+        const chance = aide ? 1 : chanceDeCapture(v.e, b.etat, j.precision, j.qualite, b.trempe);
         cible = { id, v, etat: b.etat, precision: j.precision, chance, ecart: ec };
       }
     }
@@ -846,7 +1056,10 @@ export default function setup(ctx: ClientContext) {
           ? `${e.nom} · <b>seconde bulle : à coup sûr</b><small>il est déjà dans la bulle de quelqu'un</small>`
           : `${e.nom} · <b>${pct(cible.chance)}</b><small>seul, c'est presque impossible : il faut deux bulles de deux joueurs</small>`;
       } else if (cible.etat === ENBULLE) html = `${e.nom} <small>déjà dans une bulle</small>`;
-      else html = `${e.nom} · <b>${pct(cible.chance)}</b><small>${etatEnMots(e, cible.etat)} · ${ou}</small>`;
+      else {
+        const trempee = ctx.component("bestiole").get(cible.id)?.trempe ? " · trempé" + (e.genre === "f" ? "e" : "") + " 💧" : "";
+        html = `${e.nom} · <b>${pct(cible.chance)}</b><small>${etatEnMots(e, cible.etat)}${trempee} · ${ou}</small>`;
+      }
     }
     if (viseurInfo.dataset.h !== html) {
       viseurInfo.dataset.h = html;
@@ -881,8 +1094,16 @@ export default function setup(ctx: ClientContext) {
           son("erreur", undefined, 0.4);
           return;
         }
-        // Là où regarde la caméra (le serveur la ramène sur l'horizontale locale).
+        // Là où regarde la caméra (le serveur la ramène sur l'horizontale locale) ; les chiens, eux,
+        // tirent de l'épaule vers ce que vise le réticule.
         ctx.camera.getTarget().subtractToRef(ctx.camera.position, avant);
+        const p = ctx.pose(ctx.selfId);
+        const tir = lignee(d.actif) === "canigun" && p ? visee3D(p) : undefined;
+        if (tir) avant.copyFrom(tir);
+        if (performance.now() < evolutionJusqua) {
+          son("erreur", undefined, 0.4);
+          return;
+        }
         ctx.send("pouvoir", { dx: avant.x, dy: avant.y, dz: avant.z });
       }
     } catch (err) {
@@ -925,7 +1146,7 @@ export default function setup(ctx: ClientContext) {
   const maCollection = () => depuisTexte(moiDresseur()?.collection ?? "");
   const disponibles = () => {
     const col = maCollection();
-    return ESPECES.map((e) => !!col[e.cle]);
+    return SAUVAGES.map((e) => !!formeDe(e, col));
   };
 
   let appuiB = 0;
@@ -976,9 +1197,10 @@ export default function setup(ctx: ClientContext) {
     roueOuverte = false;
     bTenu = false;
     clearTimeout(minuteurB);
-    const e = i !== undefined ? ESPECES[i] : undefined;
+    const base = i !== undefined ? SAUVAGES[i] : undefined;
+    const e = base ? formeDe(base, maCollection()) : undefined;
     const d = moiDresseur();
-    if (e && d && maCollection()[e.cle] && d.actif !== e.cle) {
+    if (e && d && d.actif !== e.cle) {
       roue.maj(etatsRoue(), d.actif, i, undefined);
       roue.fermer(true);
       ctx.send("choisir", { espece: e.cle });
@@ -992,7 +1214,14 @@ export default function setup(ctx: ClientContext) {
     const col = maCollection();
     const now = performance.now();
     const etats = new Map<string, EtatCase>();
-    for (const e of ESPECES) etats.set(e.cle, { n: col[e.cle] ?? 0, reste: Math.max(0, ((recharges.get(e.cle) ?? 0) - now) / 1000) });
+    const liens = mesLiens();
+    for (const e of SAUVAGES) {
+      const forme = formeDe(e, col);
+      const n = (col[e.cle] ?? 0) + (e.evolution ? (col[e.evolution] ?? 0) : 0);
+      const niveau = niveauLien(liens[e.cle] ?? 0, !!forme);
+      const r = rechargeDe(forme?.cle ?? e.cle, now);
+      etats.set(e.cle, { n, forme, reste: r.reste, total: r.total, niveau, evoluable: forme?.cle === e.cle && peutEvoluer(e, niveau, col[e.cle] ?? 0) });
+    }
     return etats;
   }
   function majRoue() {
@@ -1016,10 +1245,10 @@ export default function setup(ctx: ClientContext) {
       try {
         if (capturee()) {
           pousser(manche, ev.movementX, ev.movementY);
-          viser(part(manche.x, manche.y, ESPECES.length));
+          viser(part(manche.x, manche.y, SAUVAGES.length));
         } else {
           const r = roue.racine.getBoundingClientRect();
-          viser(part(ev.clientX - r.left, ev.clientY - r.top, ESPECES.length));
+          viser(part(ev.clientX - r.left, ev.clientY - r.top, SAUVAGES.length));
         }
       } catch (err) {
         console.error("[bestioles]", err);
@@ -1055,7 +1284,7 @@ export default function setup(ctx: ClientContext) {
       if (m) {
         garder(ev);
         const i = Number(m[1]) - 1;
-        if (i < ESPECES.length && disponibles()[i]) fermerRoue(i);
+        if (i < SAUVAGES.length && disponibles()[i]) fermerRoue(i);
         else son("erreur", undefined, 0.3);
       } else if (ev.code === "Escape") {
         garder(ev);
@@ -1095,6 +1324,10 @@ export default function setup(ctx: ClientContext) {
     perles: InstancedMesh[];
     /** Le fil se montre jusqu'à ce moment (ms), en plus de quand elle est loin. */
     lien: number;
+    /** Elle évolue : depuis quand (ms), sa nouvelle forme, et ce qu'on en a déjà joué. */
+    evo?: { debut: number; vers: Espece; nouveau: Modele; nom: string; vu: number; eclat: boolean; pilier: Mesh };
+    /** Le Flair des chiens : le joueur qu'il a à l'œil. */
+    flair?: string;
   }
   const compagnons = new Map<string, Compagnon>();
   /** La dernière bestiole vue avec chaque joueur ("" = aucune) : un changement se joue en bulles. */
@@ -1139,12 +1372,17 @@ export default function setup(ctx: ClientContext) {
       perles.push(b);
     }
     const c: Compagnon = { m, e, pos: pos.clone(), cap: 0, vitesse: 0, sortie, anneau, nom, perles, lien: 0 };
+    canons(m, 0);
     m.racine.setEnabled(false);
     anneau.setEnabled(false);
     compagnons.set(pid, c);
     return c;
   }
   function oublierCompagnon(c: Compagnon) {
+    if (c.evo) {
+      fab.detruire(c.evo.nouveau);
+      c.evo.pilier.dispose();
+    }
     fab.detruire(c.m);
     c.anneau.dispose();
     c.nom.remove();
@@ -1239,6 +1477,116 @@ export default function setup(ctx: ClientContext) {
     );
   }
 
+  // --- L'évolution : une cinématique sur le compagnon --------------------------------------------
+  /** Durée de la cinématique (s). Le serveur bloque le pouvoir un peu plus longtemps. */
+  const EVOLUTION = 4;
+  /** Mon compagnon évolue : pas de pouvoir jusque-là (ms). */
+  let evolutionJusqua = 0;
+  const matPilier = new StandardMaterial("bt-pilier", scene);
+  matPilier.emissiveColor = Color3.FromHexString("#fff2b0");
+  matPilier.diffuseColor = Color3.Black();
+  matPilier.specularColor = Color3.Black();
+  matPilier.disableLighting = true;
+  matPilier.alpha = 0;
+  /** Le compagnon commence à évoluer : sa nouvelle forme attend, cachée, la fin de la cinématique. */
+  function commencerEvolution(pid: string, c: Compagnon, vers: Espece, nom: string) {
+    const nouveau = fab.creer(vers.cle);
+    nouveau.racine.setEnabled(false);
+    const pilier = MeshBuilder.CreateCylinder("bt-pilier", { diameterTop: 0.6, diameterBottom: 1.6, height: 14, tessellation: 24, cap: 0 }, scene);
+    pilier.material = matPilier.clone("bt-pilier-c");
+    pilier.isPickable = false;
+    pilier.rotationQuaternion = new Quaternion();
+    c.evo = { debut: performance.now(), vers, nouveau, nom, vu: -1, eclat: false, pilier };
+    if (pid === ctx.selfId) {
+      evolutionJusqua = performance.now() + EVOLUTION * 1000;
+      toast(`Quoi ? ${c.e.nom} évolue !`, true);
+    } else if (Vector3.Distance(moiPos() ?? c.pos, c.pos) < 60) toast(`Le ${c.e.nom} de ${nom} évolue !`);
+    sonEn(c.pos, "magie", 1, 0.7);
+  }
+  /**
+   * Une image de la cinématique : la bestiole devient une silhouette de lumière, un pilier doré
+   * monte, l'ancienne et la nouvelle forme alternent de plus en plus vite ; un éclat, et la
+   * nouvelle forme reprend ses couleurs.
+   */
+  function evoluer(pid: string, c: Compagnon, now: number, up: Vector3, echelle: number) {
+    const ev = c.evo!;
+    const k = Math.min(1, (now - ev.debut) / (EVOLUTION * 1000));
+    const ancien = c.m;
+    const nouveau = ev.nouveau;
+    // Les deux formes au même endroit, tournées pareil.
+    nouveau.racine.position.copyFrom(ancien.racine.position);
+    nouveau.racine.rotationQuaternion!.copyFrom(ancien.racine.rotationQuaternion!);
+    const centreC = c.pos.add(up.scale(c.e.taille * echelle * 0.5));
+    // Le pilier de lumière.
+    const mat = ev.pilier.material as StandardMaterial;
+    ev.pilier.position.copyFrom(c.pos).addInPlace(up.scale(7));
+    const qp2 = redresse({ x: up.x, y: up.y, z: up.z }, { x: 0, y: 0, z: 0, w: 1 });
+    ev.pilier.rotationQuaternion!.set(qp2.x, qp2.y, qp2.z, qp2.w);
+    mat.alpha = 0.28 * Math.sin(Math.min(1, k / 0.85) * Math.PI);
+    ev.pilier.scaling.set(1 + 0.08 * Math.sin(now / 60), 1, 1 + 0.08 * Math.sin(now / 60));
+    // Des étincelles qui montent du sol.
+    if (Math.random() < 0.5 && k < 0.85) fx.jaillir(c.pos.add(up.scale(0.1)), Math.random() < 0.5 ? "#ffe36b" : "#ffffff", 1, { vitesse: 2, duree: 1, taille: 0.08, gravite: -3, monte: 3 });
+    if (k < 0.15) {
+      // Elle se fige et blanchit.
+      luire(ancien, k / 0.15);
+      anime(ancien, temps, FLANE, 0, echelle);
+    } else if (k < 0.8) {
+      // L'une, puis l'autre, de plus en plus vite.
+      const u = (k - 0.15) / 0.65;
+      const periode = 0.42 * (1 - u) + 0.05 * u;
+      const t = (now - ev.debut) / 1000 - EVOLUTION * 0.15;
+      const i = Math.floor(t / periode);
+      const laNouvelle = i % 2 === 1;
+      ancien.racine.setEnabled(!laNouvelle);
+      nouveau.racine.setEnabled(laNouvelle);
+      luire(ancien, 1);
+      luire(nouveau, 1);
+      const pulse = 1 + 0.08 * Math.sin(((t % periode) / periode) * Math.PI);
+      anime(ancien, temps, FLANE, 0, echelle * pulse);
+      anime(nouveau, temps, FLANE, 0, echelleCompagnon(ev.vers.taille) * pulse);
+      if (i > ev.vu && (periode > 0.12 || i % 3 === 0)) {
+        ev.vu = i;
+        sonEn(centreC, "clic", 0.5, 0.8 + u * 1.4);
+      }
+    } else {
+      if (!ev.eclat) {
+        ev.eclat = true;
+        ancien.racine.setEnabled(false);
+        nouveau.racine.setEnabled(true);
+        fx.anneau(c.pos.add(up.scale(0.1)), "#ffe36b", 5, 0.9, 0.12);
+        fx.anneau(c.pos.add(up.scale(0.1)), "#ffffff", 3, 0.6, 0.08);
+        fx.jaillir(centreC, "#ffe36b", 40, { vitesse: 8, duree: 1.1, taille: 0.16, gravite: 3 });
+        fx.jaillir(centreC, ev.vers.couleur, 20, { vitesse: 5, duree: 0.9, taille: 0.13, gravite: 5 });
+        sonEn(centreC, "bonus", 1, 0.9);
+        sonEn(centreC, "explosion", 0.35, 1.6);
+        const pres = Vector3.Distance(moiPos() ?? c.pos, c.pos) < 40;
+        if (pid === ctx.selfId || pres) {
+          const flash = el("div", "bt-flash");
+          racine.append(flash);
+          setTimeout(() => flash.remove(), 950);
+        }
+        if (pid === ctx.selfId) {
+          const a = el("div", "bt-annonce", `${ev.vers.nom} !`);
+          a.append(el("small", "", `Ton ${c.e.nom} a évolué. Nouveau pouvoir : ${ev.vers.pouvoir.nom}.`));
+          racine.append(a);
+          setTimeout(() => a.remove(), 3300);
+        } else if (pres) toast(`Le ${c.e.nom} de ${ev.nom} est devenu ${ev.vers.nom} !`, true);
+      }
+      luire(nouveau, 1 - (k - 0.8) / 0.2);
+      anime(nouveau, temps, FLANE, 0, echelleCompagnon(ev.vers.taille));
+    }
+    if (k >= 1) {
+      // Fin : la nouvelle forme devient le compagnon.
+      luire(nouveau, 0);
+      fab.detruire(ancien);
+      ev.pilier.material?.dispose();
+      ev.pilier.dispose();
+      c.m = nouveau;
+      c.e = ev.vers;
+      c.evo = undefined;
+    }
+  }
+
   /** Une image de la vie d'un compagnon : il rattrape son dresseur, se pose au sol, le regarde. */
   const loc = { x: 0, y: 0, z: 0 };
   const dirM = { x: 0, y: 0, z: 0 };
@@ -1269,9 +1617,17 @@ export default function setup(ctx: ClientContext) {
       versLocal(uTmp, { x: p.x - c.pos.x, y: p.y - c.pos.y, z: p.z - c.pos.z }, loc);
       dh = Math.hypot(loc.x, loc.z);
     }
+    // Elle tire, ou elle évolue : elle reste plantée là.
+    const salve = salves.get(pid);
+    const tire = !!salve && now < salve.fin;
+    if (salve && !tire) {
+      salves.delete(pid);
+      canons(c.m, 0);
+    }
+    const fige = tire || !!c.evo;
     // Elle court vers lui tant qu'elle est trop loin, s'arrête à sa distance.
     if (sortie) {
-      const voulue = vitesseSuivi(dh - R);
+      const voulue = fige ? 0 : vitesseSuivi(dh - R);
       c.vitesse += (voulue - c.vitesse) * Math.min(1, dt * (voulue > c.vitesse ? 6 : 9));
       const pas = Math.min(c.vitesse * dt, Math.max(0, dh - R * 0.85));
       if (dh > 1e-3 && pas > 0) {
@@ -1288,11 +1644,61 @@ export default function setup(ctx: ClientContext) {
         c.pos.addInPlace(up.scale(Math.abs(ecart) > 3 ? ecart : ecart * Math.min(1, dt * 14)));
       }
     }
-    // Elle regarde où elle va, ou son dresseur quand elle l'attend (en jetant un œil alentour).
-    if (dh > 0.2) {
+    // Elle regarde où elle va, ou son dresseur quand elle l'attend (en jetant un œil alentour) ;
+    // un chien qui tire se tourne vers sa cible, et y pointe sa tête (son arme).
+    let etatAnim = FLANE;
+    let lacet = 0;
+    let tangage = 0;
+    if (tire && salve) {
+      versLocal(uTmp, { x: salve.dir.x, y: salve.dir.y, z: salve.dir.z }, loc);
+      const vers = Math.atan2(loc.x, loc.z);
+      c.cap = tourner(c.cap, vers, dt * 14);
+      lacet = Math.atan2(Math.sin(vers - c.cap), Math.cos(vers - c.cap));
+      tangage = -Math.asin(Math.max(-1, Math.min(1, loc.y)));
+      etatAnim = GRONDE;
+      // Le dresseur qui tient le Barrage : on envoie la visée au serveur, dix fois par seconde.
+      if (pid === ctx.selfId && now > prochaineVisee) {
+        prochaineVisee = now + 100;
+        const d = visee3D(p);
+        if (d) {
+          salve.dir.copyFrom(d);
+          ctx.send("visee", { dx: d.x, dy: d.y, dz: d.z });
+        }
+      }
+    } else if (c.evo) {
+      etatAnim = FLANE;
+    } else if (dh > 0.2) {
       const vers = Math.atan2(loc.x, loc.z) + (c.vitesse < 0.3 ? Math.sin(temps * 0.6 + c.m.phase) * 0.6 : 0);
       c.cap = tourner(c.cap, vers, dt * (c.vitesse > 0.3 ? 10 : 3));
     }
+    // Le Flair des chiens : il se tourne vers le premier joueur qui approche, et gronde.
+    if (!tire && !c.evo && lignee(e.cle) === "canigun" && sortie) {
+      let qui: string | undefined;
+      let dq = 20;
+      for (const [aid] of ctx.component("player").entries()) {
+        if (aid === pid) continue;
+        const ap = ctx.pose(aid);
+        if (!ap) continue;
+        const da = Math.hypot(ap.x - c.pos.x, ap.y - c.pos.y, ap.z - c.pos.z);
+        if (da < dq) {
+          dq = da;
+          qui = aid;
+        }
+      }
+      if (qui !== c.flair) {
+        c.flair = qui;
+        if (qui) sonEn(c.pos, "bt-gronde", pid === ctx.selfId ? 0.8 : 0.4, lignee(e.cle) === "canigun" && e.de ? 0.8 : 1);
+      }
+      const ap = qui ? ctx.pose(qui) : undefined;
+      if (ap) {
+        versLocal(uTmp, { x: ap.x - c.pos.x, y: ap.y - c.pos.y, z: ap.z - c.pos.z }, loc);
+        const vers = Math.atan2(loc.x, loc.z);
+        lacet = Math.atan2(Math.sin(vers - c.cap), Math.cos(vers - c.cap));
+        if (Math.abs(lacet) > 1.1 && c.vitesse < 0.3) c.cap = tourner(c.cap, vers, dt * 4);
+        if (c.vitesse < 0.3) etatAnim = GRONDE;
+      }
+    }
+    viserChien(c.m, lacet, tangage);
     // Où on la dessine.
     const bob = e.vol > 0 ? e.vol * 0.75 + Math.sin(temps * 2.2 + c.m.phase) * 0.12 : 0;
     const k = sortie ? Math.min(1, (now - c.sortie) / 380) : 0;
@@ -1302,7 +1708,8 @@ export default function setup(ctx: ClientContext) {
     qHaut.set(qp.x, qp.y, qp.z, qp.w);
     Quaternion.RotationAxisToRef(Vector3.UpReadOnly, c.cap, qCap);
     qHaut.multiplyToRef(qCap, c.m.racine.rotationQuaternion!);
-    anime(c.m, temps, FLANE, c.vitesse, echelle * (sortie ? ressort(k) : 0));
+    if (c.evo) evoluer(pid, c, now, up, echelle);
+    else anime(c.m, temps, etatAnim, c.vitesse, echelle * (sortie ? ressort(k) : 0));
     // L'anneau à la couleur du dresseur, sous elle.
     c.anneau.setEnabled(sortie);
     c.anneau.position.copyFrom(c.pos).addInPlace(up.scale(0.04));
@@ -1353,6 +1760,13 @@ export default function setup(ctx: ClientContext) {
   const axeX = new Vector3(1, 0, 0);
   const axeZ = new Vector3(0, 0, 1);
   let temps = 0;
+  let astuceRecharge = false;
+  /** L'instant du ciel (le jour, la nuit), comme le serveur. */
+  const instantDuCiel = () => {
+    let h: Horloge | undefined;
+    for (const [, v] of ctx.component("horloge")?.entries() ?? []) h = v;
+    return instant(h, Date.now());
+  };
   ctx.onFrame((dtMs) => {
     const dt = Math.min(0.1, dtMs / 1000);
     temps += dt;
@@ -1363,8 +1777,10 @@ export default function setup(ctx: ClientContext) {
     const teinte = Color3.FromHSV((temps * 40) % 360, 0.35, 1);
     fx.savon.emissiveFresnelParameters!.leftColor = teinte;
 
-    // Les bestioles sauvages.
+    // Les bestioles sauvages. La nuit, la Veilleuse de la Lucioline montre leur nom de plus loin.
     let proche: { v: Vue; d: number } | undefined;
+    const actifMoi = moiDresseur()?.actif ?? "";
+    const veilleuse = actifMoi === "lucioline" && estNuit(instantDuCiel());
     for (const [id, v] of vues) {
       const b = ctx.component("bestiole").get(id);
       const p = ctx.pose(id) ?? T().get(id);
@@ -1375,7 +1791,18 @@ export default function setup(ctx: ClientContext) {
       if (v.capture) v.capture.mesh.setEnabled(visible);
       // Ses réactions : un « ! » quand elle te repère, elle souffle, elle s'endort.
       if (b.etat !== v.etat) {
-        if (d < 45 && b.etat === FUIT && (v.etat === FLANE || v.etat === ESSOUFFLEE)) {
+        if (d < 60 && b.etat === GRONDE && v.etat !== TIRE) {
+          // Le Canigun t'a vu : il gronde, puis aboie.
+          emote(v, "!", "#ff5a52");
+          sonEn(w3.set(p.x, p.y, p.z), "bt-gronde", 0.9);
+          setTimeout(() => sonEn(w3.set(p.x, p.y, p.z), "bt-aboie", 0.8), 650);
+        } else if (d < 45 && b.etat === ESSOUFFLEE && v.e.cle === "canigun") {
+          emote(v, "🔄", "#ffe36b");
+          if (d < 25 && !astuceRecharge) {
+            astuceRecharge = true;
+            toast("Le Canigun recharge : c'est le moment de lancer ta bulle !", true);
+          }
+        } else if (d < 45 && b.etat === FUIT && (v.etat === FLANE || v.etat === ESSOUFFLEE)) {
           emote(v, "!");
           sonEn(w3.set(p.x, p.y, p.z), "clic", 0.5, 1.9);
         } else if (d < 45 && b.etat === ESSOUFFLEE) emote(v, "💦", "#9fd8ff");
@@ -1405,7 +1832,13 @@ export default function setup(ctx: ClientContext) {
       if (d < 25 && b.etat !== ENBULLE && (!proche || d < proche.d)) proche = { v, d };
       // Le nom au-dessus, de près (ou de loin pendant l'Éclat), et le compte à rebours du Ronflaon.
       const attente = v.capture?.attente ? Math.max(0, (v.capture.attente - now) / 1000) : 0;
-      const montrer = d < 14 || (eclat && d < 150) || (attente > 0 && d < 80);
+      const montrer = d < 14 || (eclat && d < 150) || (attente > 0 && d < 80) || (veilleuse && d < 40);
+      // Trempée : des gouttes tombent d'elle. Sonnée : des étoiles lui tournent autour de la tête.
+      if (b.trempe && Math.random() < dt * 10) fx.jaillir(centre(v, p), "#7cc8ff", 1, { vitesse: 0.6, duree: 0.5, taille: 0.06, gravite: 7, monte: -0.5 });
+      if (b.etat === SONNEE && Math.random() < dt * 8) {
+        const tete = centre(v, p).addInPlace(hautEn(p).scale(v.e.taille * 0.55));
+        fx.jaillir(tete, "#ffe36b", 1, { vitesse: 1.4, duree: 0.45, taille: 0.07, gravite: -0.5, monte: 0.2 });
+      }
       const dessus = v.e.vol + v.e.taille * (b.etat === ENBULLE ? 1.55 : 1.15) + 0.25;
       proj.set(p.x + uTmp.x * dessus, p.y + uTmp.y * dessus, p.z + uTmp.z * dessus);
       if (montrer) {
@@ -1414,7 +1847,7 @@ export default function setup(ctx: ClientContext) {
             ? `🫧 ${v.e.nom} : une 2ᵉ bulle ! ${Math.ceil(attente)} s`
             : eclat && d >= 14
               ? `✨ ${v.e.nom} · ${Math.round(d)} m`
-              : `${v.e.nom} ${ETAT[b.etat] ?? ""}`;
+              : `${v.e.nom} ${ETAT[b.etat] ?? ""}${b.trempe ? "💧" : ""}${v.e.cle === "canigun" && b.etat === ESSOUFFLEE ? " recharge !" : ""}`;
         if (v.nom.textContent !== texte) v.nom.textContent = texte;
         v.nom.classList.toggle("eclat", eclat && attente <= 0);
         v.nom.classList.toggle("attente", attente > 0);
@@ -1471,7 +1904,13 @@ export default function setup(ctx: ClientContext) {
       let c = compagnons.get(pid);
       const avant = dejaVu.get(pid);
       const voulu = e?.cle ?? "";
-      if (avant !== voulu) {
+      const evo = evolutions.get(pid);
+      if (avant !== voulu && c && e && evo && avant === evo.de && voulu === evo.vers && performance.now() - evo.t < 6000) {
+        // Une évolution : le même compagnon change de forme, sous nos yeux.
+        dejaVu.set(pid, voulu);
+        evolutions.delete(pid);
+        commencerEvolution(pid, c, e, evo.nom);
+      } else if (avant !== voulu) {
         dejaVu.set(pid, voulu);
         // Un changement : l'ancienne rentre dans sa bulle, la nouvelle en sort. À la première
         // vue (on arrive, il revient), elle est déjà là, sans bulle.
@@ -1506,33 +1945,57 @@ export default function setup(ctx: ClientContext) {
     }
     for (const pid of dejaVu.keys()) if (!vus.has(pid)) dejaVu.delete(pid);
 
-    // Le petit encart du compagnon.
+    // Le petit encart du compagnon : sa famille, ses étoiles, son pouvoir, la meute, l'évolution.
     const d = moiDresseur();
     const e = d?.actif ? PAR_CLE.get(d.actif) : undefined;
     const col = depuisTexte(d?.collection ?? "");
-    const nb = Object.keys(col).length;
-    hud.hidden = !d || (nb === 0 && vues.size === 0);
+    const connues = SAUVAGES.filter((x) => formeDe(x, col)).length;
+    hud.hidden = !d || (connues === 0 && vues.size === 0);
     if (!hud.hidden) {
-      const fin = e ? (recharges.get(e.cle) ?? 0) : 0;
-      const reste = Math.max(0, (fin - now) / 1000);
-      const cle = `${e?.cle}|${Math.ceil(reste)}|${nb}`;
+      const r = e ? rechargeDe(e.cle, now) : { reste: 0, total: 1 };
+      const niveau = e ? monNiveau(e.cle) : 0;
+      // La meute : un autre joueur, près de moi, avec un compagnon d'une autre famille.
+      let meute = false;
+      const mp = e ? ctx.pose(ctx.selfId) : undefined;
+      if (e && mp) {
+        for (const [pid, od] of ctx.component("dresseur").entries()) {
+          const f = od.actif ? PAR_CLE.get(od.actif)?.famille : undefined;
+          if (pid === ctx.selfId || !f || f === e.famille) continue;
+          const op = ctx.pose(pid);
+          if (op && Math.hypot(op.x - mp.x, op.y - mp.y, op.z - mp.z) < MEUTE_M) meute = true;
+        }
+      }
+      // L'indice ne se montre que sur la forme de base qu'on a avec soi (pas sur l'évoluée).
+      const base = e?.evolution ? e : undefined;
+      const evoluable = !!base && peutEvoluer(base, niveau, col[base.cle] ?? 0);
+      const cle = `${e?.cle}|${Math.ceil(r.reste)}|${connues}|${niveau}|${meute}|${evoluable}`;
       if (hud.dataset.cle !== cle) {
         hud.dataset.cle = cle;
         hud.replaceChildren();
         if (e) {
-          hud.append(el("b", "", e.nom), document.createTextNode(" t'accompagne"), el("br"));
-          hud.append(el("kbd", "", "F"), document.createTextNode(` ${e.pouvoir.nom}${reste > 0 ? ` (${Math.ceil(reste)} s)` : " : prêt !"}`));
+          const fam = el("span", "bt-fam", FAMILLES[e.famille].nom);
+          fam.style.background = FAMILLES[e.famille].couleur;
+          const et = el("span", "bt-etoiles");
+          et.innerHTML = etoiles(niveau);
+          hud.append(el("b", "", e.nom), document.createTextNode(" "), fam, document.createTextNode(" "), et);
+          if (meute) hud.append(el("span", "bt-meute", "MEUTE"));
+          hud.append(el("br"), el("kbd", "", "F"), document.createTextNode(` ${e.pouvoir.nom}${r.reste > 0 ? ` (${Math.ceil(r.reste)} s)` : " : prêt !"}`));
           const barre = el("div", "bt-barre");
           barre.append(el("i"));
           hud.append(barre);
+          hud.append(el("div", "", `${e.passif.nom} : ${e.passif.texte}`));
+          if (evoluable) hud.append(el("div", "evo", `★★★ ${base!.nom} peut évoluer : B, puis « Faire évoluer »`));
         } else {
           hud.append(el("b", "", "Aucune bestiole avec toi"), el("br"), document.createTextNode("Maintiens C pour viser une bestiole"));
         }
-        hud.append(el("br"), el("kbd", "", "B"), document.createTextNode(` bestiaire (${nb}/${ESPECES.length})`));
-        if (nb > 1) hud.append(el("br"), document.createTextNode("maintiens "), el("kbd", "", "B"), document.createTextNode(" : changer de bestiole"));
+        hud.append(el("br"), el("kbd", "", "B"), document.createTextNode(` bestiaire (${connues}/${SAUVAGES.length})`));
+        if (connues > 1) hud.append(el("br"), document.createTextNode("maintiens "), el("kbd", "", "B"), document.createTextNode(" : changer de bestiole"));
       }
       const i = hud.querySelector<HTMLElement>(".bt-barre i");
-      if (i && e) i.style.width = `${100 * (1 - Math.min(1, reste / e.pouvoir.recharge))}%`;
+      if (i && e) {
+        i.style.width = `${100 * (1 - Math.min(1, r.reste / r.total))}%`;
+        i.style.background = FAMILLES[e.famille].couleur;
+      }
     }
     if (!fen.hidden) dessinerBestiaire();
 

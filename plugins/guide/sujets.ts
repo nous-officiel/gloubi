@@ -341,11 +341,11 @@ export const SUJETS: Sujet[] = [
     titre: "Les bestioles à capturer",
     emoji: "🫧",
     requiert: "bestiole",
-    motsCles: "roue changer bestiole bestioles creature creatures capturer capture bulle viser visee lancer bestiaire compagnon pouvoir animal animaux collection bondouille pelotin flaquette galetou clignotte lucioline zephyrin ronflaon",
+    motsCles: "roue changer bestiole bestioles creature creatures capturer capture bulle viser visee lancer bestiaire compagnon pouvoir animal animaux collection bondouille pelotin flaquette galetou clignotte lucioline zephyrin ronflaon canigun caminigun chien evolution evoluer lien etoiles famille meute passif",
     touches: [
       ["C", "maintenir pour viser une bestiole, relâcher pour lancer la bulle"],
       ["B", "ouvrir ton bestiaire (et choisir qui t'accompagne)"],
-      ["B maintenu", "la roue des bestioles : vise-en une à la souris (ou 1 à 8), relâche pour l'appeler"],
+      ["B maintenu", "la roue des bestioles : vise-en une à la souris (ou 1 à 9), relâche pour l'appeler"],
       ["F", "utiliser le pouvoir de ta bestiole"],
     ],
     questions: [
@@ -359,7 +359,11 @@ export const SUJETS: Sujet[] = [
       },
       {
         q: "Où vivent les bestioles ?",
-        r: "Bondouille dans les prairies, Pelotin sous les arbres, Flaquette sur les plages, Galetou dans la montagne au nord-est, Clignotte autour des villages et des cabanes, Zéphyrin tout en haut des sommets. La Lucioline ne sort que la nuit. Et le Ronflaon… on l'entend ronfler de loin.",
+        r: "Bondouille dans les prairies, Pelotin sous les arbres, Flaquette sur les plages, Galetou dans la montagne au nord-est, Clignotte autour des villages et des cabanes, Zéphyrin tout en haut des sommets, le Canigun au Camp des Crêtes. La Lucioline ne sort que la nuit. Et le Ronflaon… on l'entend ronfler de loin.",
+      },
+      {
+        q: "Comment attraper le Canigun ?",
+        r: "Il ne fuit pas : il garde le Camp des Crêtes. Approche-toi, il gronde, te charge et tire une courte rafale (pas de quoi te tuer d'un coup). Puis il s'assoit pour recharger en secouant la tête : c'est là qu'il faut lancer ta bulle, elle tient neuf fois sur dix. Encore mieux : endors-le avec la Berceuse du Ronflaon, ou sonne-le avec la Rafale d'un autre Canigun.",
       },
       {
         q: "Comment attraper le Ronflaon ?",
@@ -367,11 +371,19 @@ export const SUJETS: Sujet[] = [
       },
       {
         q: "À quoi servent les bestioles ?",
-        r: "Chacune a un pouvoir. Maintiens B : la roue des bestioles s'ouvre, vise celle que tu veux à la souris (ou tape 1 à 8) et relâche, elle sort de sa bulle et te suit partout. F déclenche son pouvoir, et chacune a sa propre recharge : change de bestiole pour enchaîner les pouvoirs. Un anneau à ta couleur sous ses pattes dit à tout le monde qu'elle est à toi. Bond, soin, vague, carapace, téléportation, rafale, éclat qui révèle les bestioles, et la Berceuse du Ronflaon qui endort toutes les bestioles autour.",
+        r: "Chacune a un pouvoir et un passif. Maintiens B : la roue des bestioles s'ouvre, vise celle que tu veux à la souris (ou tape 1 à 9) et relâche, elle sort de sa bulle et te suit partout. F déclenche son pouvoir, et chacune a sa propre recharge : change de bestiole pour enchaîner les pouvoirs. Tant qu'elle t'accompagne, son passif joue tout seul (sauter plus haut, courir plus vite, ne plus se noyer…). Quatre familles : Élan (se déplacer : Bondouille, Clignotte, Zéphyrin), Ruse (capturer : Flaquette, Lucioline, Ronflaon), Garde (protéger : Galetou, Pelotin) et Croc (attaquer : Canigun).",
+      },
+      {
+        q: "C'est quoi le lien, les étoiles, l'évolution ?",
+        r: "Chaque espèce a un lien avec toi, gardé sur ton compte : +10 à chaque capture, +1 à chaque pouvoir. À ★★, son pouvoir recharge 20 % plus vite ; à ★★★, il est renforcé. Certaines bestioles évoluent à ★★★ : ouvre le bestiaire (B) et appuie sur « Faire évoluer ». Tout le monde voit la scène. Le Canigun devient Caminigun, et sa Rafale devient un Barrage de minigun qui suit ta visée.",
+      },
+      {
+        q: "C'est quoi la meute ?",
+        r: "Deux joueurs à moins de 15 m l'un de l'autre, dont les compagnons sont de familles différentes (un Croc et une Garde, par exemple), rechargent leurs pouvoirs 20 % plus vite. Variez vos bestioles !",
       },
       {
         q: "Les bestioles survivent au prestige ?",
-        r: "Non : à la relance, tout repart de zéro, les bestiaires aussi. Les bestioles, elles, restent sur l'île.",
+        r: "Non : à la relance, tout repart de zéro, les bestiaires, les liens et les évolutions aussi. Les bestioles, elles, restent sur l'île.",
       },
     ],
   },

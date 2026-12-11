@@ -22,6 +22,7 @@
 import type { ServerContext } from "@gloubi/server/context";
 import type { GameEvents } from "@gloubi/shared";
 import { z } from "zod";
+import type {} from "../chat/server.js";
 import type {} from "../combat/types.js";
 import type {} from "../peeps/types.js";
 import type {} from "../physics/types.js";
@@ -39,11 +40,27 @@ import {
   ESSOUFFLEE,
   estNuit,
   FLANE,
+  forceDe,
   FUIT,
+  GRONDE,
+  LIEN_CAPTURE,
+  LIEN_POUVOIR,
+  lignee,
+  type Liens,
+  liensVersTexte,
+  MEUTE_M,
+  niveauLien,
   PAR_CLE,
+  peutEvoluer,
+  rechargeDe,
   relireCollection,
+  relireLiens,
+  SAUVAGES,
+  SONNEE,
+  TIRE,
   versTexte,
 } from "./especes.js";
+import { disperser, rayonSphere, type Salve, salveDe, SAUVAGE } from "./salves.js";
 import {
   ATTENTE_RONFLAON,
   chanceDeCapture,
@@ -71,6 +88,17 @@ const RETOUR_S = 25;
 /** Durées des pouvoirs (s). */
 const CARAPACE_S = 6;
 const BERCEUSE_S = 15;
+const TREMPEE_S = 8;
+/** Le Canigun sauvage : il ne s'éloigne pas plus que ça de son poste (m), et tire à cette distance. */
+const TERRITOIRE = 30;
+const A_PORTEE = 13;
+/** Les cinématiques d'évolution durent tant (s) : pas de pouvoir pendant ce temps. */
+const EVOLUTION_S = 4.2;
+/** Passifs. */
+const SAUT_RESSORT = 8.6;
+const SAUT_NORMAL = 6.5;
+const COURSE_LEGERE = 5.5;
+const COURSE_NORMALE = 5;
 
 interface Bete {
   id: string;
@@ -88,6 +116,27 @@ interface Bete {
   clin: number;
   /** Prise dans une bulle : qui l'a lancée, quand tombe le verdict, et lequel. */
   bulle?: Bulle;
+  /** Sonnée, trempée jusqu'à ce moment (ms). */
+  sonneJusqua: number;
+  trempeJusqua: number;
+  /** Le Canigun : son poste (sur la carte), le joueur qu'il garde à l'œil, ses balles. */
+  poste: { x: number; z: number };
+  cible?: string;
+  tirs: number;
+  prochainTir: number;
+}
+
+/** Une salve en cours (le pouvoir d'un Canigun ou d'un Caminigun). */
+interface Tir {
+  par: string;
+  espece: string;
+  s: Salve;
+  /** La visée, tenue à jour par le client pendant le Barrage. */
+  dir: Vec;
+  reste: number;
+  prochaine: number;
+  /** Les balles touchées depuis la dernière annonce : on les envoie par paquets. */
+  impacts: number[];
 }
 
 interface Bulle {
@@ -115,12 +164,13 @@ interface Partie {
 const endroit = (x: number, z: number, nuit: boolean): Endroit => {
   let lieu = Infinity;
   for (const l of LIEUX) lieu = Math.min(lieu, Math.hypot(l.x - x, l.z - z) - l.r);
-  return { h: hauteur(x, z), foret: foret(x, z), lieu, nuit };
+  const camp = LIEUX.find((l) => l.sorte === "camp");
+  return { h: hauteur(x, z), foret: foret(x, z), lieu, camp: camp ? Math.hypot(camp.x - x, camp.z - z) : Infinity, nuit };
 };
 
 export default function setup(ctx: ServerContext) {
-  const bestioles = ctx.defineComponent("bestiole", { espece: "string", etat: "uint8" });
-  const dresseurs = ctx.defineComponent("dresseur", { collection: "string", actif: "string", carapace: "boolean" });
+  const bestioles = ctx.defineComponent("bestiole", { espece: "string", etat: "uint8", trempe: "boolean" });
+  const dresseurs = ctx.defineComponent("dresseur", { collection: "string", actif: "string", carapace: "boolean", liens: "string" });
   const T = () => ctx.component("transform")!;
   /** L'instant du ciel (son horloge peut avoir été avancée : la lune abattue). */
   const instantDuCiel = (now = Date.now()) => {
@@ -138,6 +188,14 @@ export default function setup(ctx: ServerContext) {
   const recharges = new Map<string, number>(); // "id:espèce" -> fin de recharge (ms), chaque bestiole a la sienne
   const carapaces = new Map<string, number>(); // id -> fin (ms)
   const prochaine = new Map<string, number>(); // espèce -> prochaine apparition possible (ms)
+  /** Les liens des joueurs connectés (points par lignée), gardés en base par compte. */
+  const liens = new Map<string, Liens>();
+  const tirs: Tir[] = [];
+  /** Dernière blessure de chaque joueur (ms) : la Douceur du Pelotin attend 8 s. */
+  const blesse = new Map<string, number>();
+  let douceur = 0;
+  /** Pas de pouvoir jusqu'à ce moment (ms) : sa bestiole est en train d'évoluer. */
+  const evolue = new Map<string, number>();
   let partie: Partie = relirePartie(ctx.store.get("partie"));
   let pret = false;
 
@@ -154,8 +212,8 @@ export default function setup(ctx: ServerContext) {
     d.objectifs.push({
       id: "bestioles:especes",
       titre: "Remplir le bestiaire",
-      detail: `Capturer au moins une bestiole de chacune des ${ESPECES.length} espèces de l'Île Sauvage (C près d'une bestiole).`,
-      cible: ESPECES.length,
+      detail: `Capturer au moins une bestiole de chacune des ${SAUVAGES.length} espèces de l'Île Sauvage (C près d'une bestiole).`,
+      cible: SAUVAGES.length,
       unite: "espèces",
       // Une bestiole aux grandes oreilles, vue de face : tête, oreilles, yeux, sourire, pattes.
       dessin:
@@ -177,6 +235,7 @@ export default function setup(ctx: ServerContext) {
   // pseudo, et d'une machine à l'autre quand il est connecté.
   const cleBestiaire = (compte: string) => `bestiaire:${compte}`;
   const cleChoix = (compte: string) => `choix:${compte}`;
+  const cleLiens = (compte: string) => `lien:${compte}`;
   /** Anciennes sauvegardes, rangées par pseudo (avant les comptes). */
   const cleAncienne = (nom: string) => `joueur:${nom}`;
   const compteDe = (id: string) => ctx.compte(id) ?? "";
@@ -185,7 +244,28 @@ export default function setup(ctx: ServerContext) {
     const d = dresseurs.get(id);
     if (!d) return;
     d.collection = versTexte(c);
+    d.liens = liensVersTexte(liens.get(id) ?? {});
     if (d.actif && !c[d.actif]) d.actif = "";
+  }
+  /** Le niveau de lien d'un joueur avec la lignée d'une espèce (0 à 3). */
+  function niveauDe(id: string, cle: string): number {
+    const base = lignee(cle);
+    const c = collections.get(id) ?? {};
+    const e = PAR_CLE.get(base);
+    const possede = (c[base] ?? 0) > 0 || (!!e?.evolution && (c[e.evolution] ?? 0) > 0);
+    return niveauLien(liens.get(id)?.[base] ?? 0, possede);
+  }
+  function gagnerLien(id: string, cle: string, points: number) {
+    const l = liens.get(id);
+    const compte = compteDe(id);
+    if (!l) return;
+    const base = lignee(cle);
+    const avant = niveauDe(id, base);
+    l[base] = (l[base] ?? 0) + points;
+    majDresseur(id);
+    if (compte) ctx.store.set(cleLiens(compte), l, { vite: true });
+    const apres = niveauDe(id, base);
+    if (apres > avant && avant > 0) ctx.sendTo(id, "lien", { espece: base, niveau: apres });
   }
   function sauverCollection(id: string) {
     const c = collections.get(id);
@@ -207,8 +287,12 @@ export default function setup(ctx: ServerContext) {
     }
     const c = relireCollection(ctx.store.get(cleBestiaire(compte)));
     collections.set(id, c);
+    const l = relireLiens(ctx.store.get(cleLiens(compte)));
+    // Les captures d'avant les liens comptent : chaque bestiole déjà au bestiaire en apporte.
+    if (ctx.store.get(cleLiens(compte)) === undefined) for (const [cle, n] of Object.entries(c)) l[lignee(cle)] = (l[lignee(cle)] ?? 0) + n * LIEN_CAPTURE;
+    liens.set(id, l);
     const actif = ctx.store.get<string>(cleChoix(compte)) ?? "";
-    dresseurs.add(id, { collection: versTexte(c), actif: c[actif] ? actif : "", carapace: false });
+    dresseurs.add(id, { collection: versTexte(c), actif: c[actif] ? actif : "", carapace: false, liens: liensVersTexte(l) });
   });
   // Un invité se connecte à un compte qui existait : ses captures s'ajoutent à celles du compte.
   ctx.on("compte:fusion", ({ de, vers }) => {
@@ -219,14 +303,25 @@ export default function setup(ctx: ServerContext) {
       ctx.store.set(cleBestiaire(vers), b);
       if (!ctx.store.get<string>(cleChoix(vers))) ctx.store.set(cleChoix(vers), ctx.store.get<string>(cleChoix(de)) ?? "");
     }
+    const la = relireLiens(ctx.store.get(cleLiens(de)));
+    if (Object.keys(la).length > 0) {
+      const lb = relireLiens(ctx.store.get(cleLiens(vers)));
+      for (const [cle, n] of Object.entries(la)) lb[cle] = (lb[cle] ?? 0) + n;
+      ctx.store.set(cleLiens(vers), lb);
+    }
     ctx.store.delete(cleBestiaire(de));
     ctx.store.delete(cleChoix(de));
+    ctx.store.delete(cleLiens(de));
   });
   ctx.on("player:leave", ({ id }) => {
     collections.delete(id);
+    liens.delete(id);
     dernierLancer.delete(id);
     for (const e of ESPECES) recharges.delete(`${id}:${e.cle}`);
     carapaces.delete(id);
+    blesse.delete(id);
+    evolue.delete(id);
+    for (let i = tirs.length - 1; i >= 0; i--) if (tirs[i]!.par === id) tirs.splice(i, 1);
   });
 
   ctx.onMessage("choisir", z.object({ espece: z.string().max(32) }), (from, { espece }) => {
@@ -275,8 +370,23 @@ export default function setup(ctx: ServerContext) {
       if (joueurs.some((j) => Math.hypot(j.x - poseTmp.x, j.y - poseTmp.y, j.z - poseTmp.z) < 30)) continue;
       const id = ctx.world.create();
       T().add(id, { x: 0, y: 0, z: 0 });
-      bestioles.add(id, { espece: e.cle, etat: e.cle === "ronflaon" ? DORT : FLANE });
-      const b: Bete = { id, e, cx: x, cz: z, cap: Math.random() * Math.PI * 2, etat: FLANE, minuteur: 1 + Math.random() * 3, dortJusqua: 0, clin: 0 };
+      bestioles.add(id, { espece: e.cle, etat: e.cle === "ronflaon" ? DORT : FLANE, trempe: false });
+      const b: Bete = {
+        id,
+        e,
+        cx: x,
+        cz: z,
+        cap: Math.random() * Math.PI * 2,
+        etat: FLANE,
+        minuteur: 1 + Math.random() * 3,
+        dortJusqua: 0,
+        clin: 0,
+        sonneJusqua: 0,
+        trempeJusqua: 0,
+        poste: { x, z },
+        tirs: 0,
+        prochainTir: 0,
+      };
       if (e.cle === "ronflaon") b.etat = DORT;
       betes.set(id, b);
       poser(b);
@@ -323,6 +433,11 @@ export default function setup(ctx: ServerContext) {
       const d = dresseurs.get(id);
       if (d) d.carapace = false;
     }
+
+    // Les salves des chiens (Rafale, Barrage).
+    tirer(now);
+    // Les passifs des compagnons : sauter plus haut, courir plus vite, se soigner doucement.
+    passifs(dt, now);
 
     // Toutes les 2 s : on complète les populations, et les luciolines s'en vont au lever du jour.
     recensement -= dt;
@@ -373,8 +488,12 @@ export default function setup(ctx: ServerContext) {
         b.etat = DORT;
       } else if (now < b.dortJusqua) {
         b.etat = DORT;
+      } else if (now < b.sonneJusqua) {
+        b.etat = SONNEE;
+      } else if (b.e.cle === "canigun") {
+        vitesse = garder(b, t, proche, d, dt, now);
       } else {
-        if (b.etat === DORT) b.etat = FLANE;
+        if (b.etat === DORT || b.etat === SONNEE) b.etat = FLANE;
         b.minuteur -= dt;
         if (b.etat === FLANE) {
           vitesse = b.e.flane;
@@ -385,13 +504,15 @@ export default function setup(ctx: ServerContext) {
             if (Math.random() < 0.3) b.minuteur = -(1 + Math.random() * 2);
           }
           if (b.minuteur < 0 && b.minuteur > -10) vitesse = 0;
-          if (d < b.e.mefiance && proche) {
+          // Le Bâillement du Ronflaon : on remarque son dresseur bien moins tôt.
+          const mefiance = b.e.mefiance * (proche && accompagne(proche.id, "ronflaon") ? 0.7 : 1);
+          if (d < mefiance && proche) {
             // Elle regarde devant elle : approchée par derrière, elle te remarque bien plus tard.
             haut(t.x, t.y, t.z, u);
             versLocal(u, { x: proche.x - t.x, y: proche.y - t.y, z: proche.z - t.z }, local);
             const a = Math.atan2(local.x, local.z) - b.cap;
             const deFace = Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) < 1.9;
-            if (d < b.e.mefiance * (deFace ? 1 : 0.5)) {
+            if (d < mefiance * (deFace ? 1 : 0.5)) {
               b.etat = FUIT;
               b.minuteur = b.e.souffle;
             }
@@ -419,11 +540,181 @@ export default function setup(ctx: ServerContext) {
           }
         }
       }
-      if (vitesse > 0) avancer(b, vitesse * dt);
+      const trempe = now < b.trempeJusqua;
+      if (vitesse > 0) avancer(b, vitesse * dt * (trempe ? 0.5 : 1));
       if (comp.etat !== b.etat) comp.etat = b.etat;
+      if (comp.trempe !== trempe) comp.trempe = trempe;
       poser(b);
     }
   });
+
+  /** Un joueur a-t-il cette lignée avec lui ? (« canigun » vaut aussi pour un Caminigun.) */
+  const accompagne = (id: string, base: string) => {
+    const a = dresseurs.get(id)?.actif;
+    return !!a && lignee(a) === base;
+  };
+  /** Le cap (rad) de la bestiole vers un point du monde. */
+  function capVers(b: Bete, t: Vec, p: Vec): number | undefined {
+    haut(t.x, t.y, t.z, u);
+    versLocal(u, { x: p.x - t.x, y: p.y - t.y, z: p.z - t.z }, local);
+    return Math.hypot(local.x, local.z) > 1e-3 ? Math.atan2(local.x, local.z) : undefined;
+  }
+
+  /**
+   * Le Canigun garde son camp. Il flâne autour de son poste ; un joueur approche : il se campe et
+   * gronde (un avertissement d'une seconde), le charge s'il est loin, puis tire une courte rafale.
+   * Ensuite il recharge, assis (« essoufflé ») : c'est le moment de le mettre en bulle. Il ne
+   * s'éloigne jamais beaucoup de son poste.
+   */
+  function garder(b: Bete, t: Vec, proche: (Vec & { id: string }) | undefined, d: number, dt: number, now: number): number {
+    if (b.etat === DORT || b.etat === SONNEE || b.etat === FUIT) {
+      b.etat = proche && d < b.e.mefiance ? GRONDE : FLANE;
+      b.minuteur = 0.5;
+      b.cible = proche?.id;
+    }
+    b.minuteur -= dt;
+    const loinDuPoste = Math.hypot(b.cx - b.poste.x, b.cz - b.poste.z);
+    const cible = b.cible ? T().get(b.cible) : undefined;
+    const dc = cible ? distance(cible, t) : Infinity;
+    if (b.etat === FLANE) {
+      let vitesse = b.e.flane;
+      if (b.minuteur <= 0) {
+        b.cap += (Math.random() - 0.5) * 2.4;
+        b.minuteur = 1.5 + Math.random() * 3;
+        if (Math.random() < 0.35) b.minuteur = -(1 + Math.random() * 2.5);
+      }
+      if (b.minuteur < 0 && b.minuteur > -10) vitesse = 0;
+      // Trop loin de son poste : il y retourne.
+      if (loinDuPoste > 12) b.cap = Math.atan2(b.poste.x - b.cx, b.poste.z - b.cz);
+      const mefiance = b.e.mefiance * (proche && accompagne(proche.id, "ronflaon") ? 0.7 : 1);
+      if (proche && d < mefiance) {
+        b.etat = GRONDE;
+        b.cible = proche.id;
+        b.minuteur = 1.1;
+        return 0;
+      }
+      return vitesse;
+    }
+    if (b.etat === GRONDE) {
+      if (!cible || dc > b.e.mefiance + 10 || loinDuPoste > TERRITOIRE + 8) {
+        // Parti, ou trop loin : il retourne à son poste.
+        b.etat = FLANE;
+        b.cible = undefined;
+        b.minuteur = 1;
+        return 0;
+      }
+      const cap = capVers(b, t, cible);
+      if (cap !== undefined) b.cap = cap;
+      if (b.minuteur <= 0 && dc < A_PORTEE) {
+        b.etat = TIRE;
+        b.tirs = SAUVAGE.balles;
+        b.prochainTir = now;
+        return 0;
+      }
+      // Trop loin pour tirer : il charge (sans quitter son territoire).
+      return dc > A_PORTEE - 2 && loinDuPoste < TERRITOIRE ? b.e.fuite : 0;
+    }
+    if (b.etat === TIRE) {
+      if (!cible) {
+        b.etat = ESSOUFFLEE;
+        b.minuteur = b.e.repos;
+        return 0;
+      }
+      const cap = capVers(b, t, cible);
+      if (cap !== undefined) b.cap = cap;
+      while (b.tirs > 0 && now >= b.prochainTir) {
+        b.tirs--;
+        b.prochainTir += SAUVAGE.cadence * 1000;
+        tirSauvage(b, t, cible);
+      }
+      if (b.tirs <= 0) {
+        b.etat = ESSOUFFLEE;
+        b.minuteur = b.e.repos;
+      }
+      return 0;
+    }
+    if (b.etat === ESSOUFFLEE && b.minuteur <= 0) {
+      b.etat = cible && dc < b.e.mefiance ? GRONDE : FLANE;
+      b.minuteur = 0.7;
+    }
+    return 0;
+  }
+
+  /** Une balle du Canigun sauvage, de sa gueule vers le torse de sa cible. */
+  function tirSauvage(b: Bete, t: Vec, cible: Vec) {
+    haut(t.x, t.y, t.z, u);
+    const de = { x: t.x + u.x * 0.85, y: t.y + u.y * 0.85, z: t.z + u.z * 0.85 };
+    const vise = { x: cible.x + u.x * 0.3 - de.x, y: cible.y + u.y * 0.3 - de.y, z: cible.z + u.z * 0.3 - de.z };
+    const l = Math.hypot(vise.x, vise.y, vise.z) || 1;
+    const dir = disperser({ x: vise.x / l, y: vise.y / l, z: vise.z / l }, SAUVAGE.dispersion, Math.random(), Math.random());
+    // Le point de départ un peu devant lui, pour ne pas se toucher lui-même.
+    const depart = { x: de.x + dir.x * 0.5, y: de.y + dir.y * 0.5, z: de.z + dir.z * 0.5 };
+    const impact = balle(b.id, depart, dir, SAUVAGE, []);
+    ctx.broadcast("balles", { par: b.id, espece: "canigun", pts: impact });
+  }
+
+  /**
+   * Une balle : le premier corps (joueur, objet, décor) ou la première bestiole sur sa route. Un
+   * joueur ou ce qui a des pv encaisse, un objet est poussé, une bestiole est sonnée. Rend
+   * l'impact [x, y, z, touché (0 rien, 1 décor, 2 quelqu'un)].
+   */
+  function balle(par: string, de: Vec, dir: Vec, s: Salve, ignore: string[], arme = "canigun"): number[] {
+    const a = { x: de.x + dir.x * s.portee, y: de.y + dir.y * s.portee, z: de.z + dir.z * s.portee };
+    const q: GameEvents["physics:raycast"] = { from: de, to: a, ignore };
+    ctx.emit("physics:raycast", q);
+    let loin = q.hit ? distance(de, q.hit) : s.portee;
+    // Les bestioles ne sont pas dans la physique : leur silhouette, une sphère.
+    let bete: Bete | undefined;
+    if (s.sonne > 0) {
+      for (const b of betes.values()) {
+        if (b.id === par || b.bulle) continue;
+        const t = T().get(b.id);
+        if (!t) continue;
+        haut(t.x, t.y, t.z, u);
+        const k = b.e.vol > 0 ? 0 : b.e.taille * 0.45;
+        const c = { x: t.x + u.x * k, y: t.y + u.y * k, z: t.z + u.z * k };
+        const r = rayonSphere(de, dir, c, b.e.taille * 0.55);
+        if (r !== undefined && r < loin) {
+          loin = r;
+          bete = b;
+        }
+      }
+    }
+    const p = { x: de.x + dir.x * loin, y: de.y + dir.y * loin, z: de.z + dir.z * loin };
+    if (bete) {
+      sonner(bete, s.sonne);
+      return [p.x, p.y, p.z, 2];
+    }
+    if (!q.hit) return [p.x, p.y, p.z, 0];
+    const id = q.hit.id;
+    if (!id) return [p.x, p.y, p.z, 1];
+    const joueur = ctx.component("player")!.has(id) ? id : ctx.component("peepPart")?.get(id)?.owner;
+    const victime = joueur && ctx.component("player")!.has(joueur) ? joueur : ctx.component("vie")?.has(id) ? id : undefined;
+    const tireur = ctx.component("player")!.has(par) ? par : undefined;
+    if (victime) {
+      ctx.emit("combat:degats", { id: victime, montant: s.degats, ...(tireur ? { par: tireur } : {}), cause: "tir", arme });
+      if (joueur && s.pousse > 1) ctx.emit("physics:launch", { id: joueur, x: dir.x * s.pousse, y: dir.y * s.pousse + 0.4, z: dir.z * s.pousse });
+      return [p.x, p.y, p.z, 2];
+    }
+    const corps = ctx.component("body")?.get(id);
+    if (corps && corps.mass > 0 && !corps.kinematic) {
+      const k = s.pousse * corps.mass;
+      ctx.emit("physics:impulse", { id, x: dir.x * k, y: dir.y * k, z: dir.z * k });
+    }
+    return [p.x, p.y, p.z, 1];
+  }
+
+  /** Sonnée : elle titube sur place quelques secondes (le Ronflaon dort trop bien pour ça). */
+  function sonner(b: Bete, s: number) {
+    if (b.e.cle === "ronflaon" || b.bulle || b.etat === DORT) return;
+    const now = Date.now();
+    const neuf = now >= b.sonneJusqua;
+    b.sonneJusqua = now + s * 1000;
+    b.etat = SONNEE;
+    const comp = bestioles.get(b.id);
+    if (comp) comp.etat = SONNEE;
+    if (neuf) ctx.broadcast("sonnee", { id: b.id });
+  }
 
   /** Fait avancer la bestiole de `pas` m sur la carte ; elle fait demi-tour devant l'eau. */
   function avancer(b: Bete, pas: number) {
@@ -486,7 +777,7 @@ export default function setup(ctx: ServerContext) {
     }
     const { precision, qualite } = juger(ecart, cible.e);
     if (precision === "rate" || precision === "frole") {
-      if (precision === "frole") sursaut(cible, v.impact);
+      if (precision === "frole") sursaut(cible, v.impact, v.par);
       ctx.broadcast("impact", { x, y, z, par: v.par, precision, id: cible.id });
       return;
     }
@@ -494,7 +785,16 @@ export default function setup(ctx: ServerContext) {
   }
 
   /** Une bulle lui frôle le nez : elle détale à l'opposé (sauf si elle dort). */
-  function sursaut(b: Bete, de: Vec) {
+  function sursaut(b: Bete, de: Vec, par: string) {
+    if (b.e.cle === "canigun") {
+      // On lui lance une bulle au nez : il se fâche.
+      if (b.etat === FLANE || b.etat === GRONDE) {
+        b.etat = GRONDE;
+        b.cible = par;
+        b.minuteur = Math.min(b.minuteur, 0.4);
+      }
+      return;
+    }
     if (b.etat !== FLANE && b.etat !== ESSOUFFLEE) return;
     if (b.e.fuite <= 0 && b.e.cle !== "galetou") return;
     const t = T().get(b.id);
@@ -552,7 +852,12 @@ export default function setup(ctx: ServerContext) {
     // La bulle éclate : elle détale (le Galetou se roule en boule, le Ronflaon se rendort).
     b.bulle = undefined;
     if (b.e.cle === "ronflaon") b.etat = DORT;
-    else {
+    else if (b.e.cle === "canigun") {
+      // Furieux : il se retourne contre celui qui l'a enfermé.
+      b.etat = GRONDE;
+      b.cible = bu.joueurs[0];
+      b.minuteur = 0.3;
+    } else {
       b.etat = FUIT;
       b.minuteur = b.e.souffle * 1.3;
     }
@@ -571,6 +876,7 @@ export default function setup(ctx: ServerContext) {
       const c = collections.get(id)!;
       const nouvelle = !c[b.e.cle];
       c[b.e.cle] = (c[b.e.cle] ?? 0) + 1;
+      gagnerLien(id, b.e.cle, LIEN_CAPTURE);
       const d = dresseurs.get(id);
       if (d && !d.actif) d.actif = b.e.cle;
       majDresseur(id);
@@ -593,6 +899,28 @@ export default function setup(ctx: ServerContext) {
 
   // --- Pouvoirs ------------------------------------------------------------------------------------
   const dir = z.object({ dx: z.number().finite(), dy: z.number().finite(), dz: z.number().finite() });
+  /** La meute : un autre joueur, près de lui, dont le compagnon est d'une autre famille. */
+  function enMeute(id: string): boolean {
+    const a = dresseurs.get(id)?.actif;
+    const e = a ? PAR_CLE.get(a) : undefined;
+    const t = T().get(id);
+    if (!e || !t) return false;
+    for (const [pid, d] of dresseurs.entries()) {
+      if (pid === id || !d.actif) continue;
+      const f = PAR_CLE.get(d.actif)?.famille;
+      if (!f || f === e.famille) continue;
+      const tp = T().get(pid);
+      if (tp && distance(tp, t) < MEUTE_M) return true;
+    }
+    return false;
+  }
+  /** Le joueur et les membres de son pantin (ses balles ne le touchent pas). */
+  function sonGroupe(id: string): string[] {
+    const ids = [id];
+    for (const [pid, p] of ctx.component("peepPart")?.entries() ?? []) if (p.owner === id) ids.push(pid);
+    return ids;
+  }
+
   ctx.onMessage("pouvoir", dir, (from, v) => {
     const d = dresseurs.get(from);
     const moi = T().get(from);
@@ -601,9 +929,13 @@ export default function setup(ctx: ServerContext) {
     if (!e) return;
     const now = Date.now();
     const cle = `${from}:${e.cle}`;
-    if (now < (recharges.get(cle) ?? 0)) return;
-    recharges.set(cle, now + e.pouvoir.recharge * 1000);
-    ctx.sendTo(from, "recharge", { espece: e.cle, s: e.pouvoir.recharge });
+    if (now < (recharges.get(cle) ?? 0) || now < (evolue.get(from) ?? 0)) return;
+    const niveau = niveauDe(from, e.cle);
+    const force = forceDe(niveau);
+    const meute = enMeute(from);
+    const recharge = rechargeDe(e, niveau, meute);
+    recharges.set(cle, now + recharge * 1000);
+    ctx.sendTo(from, "recharge", { espece: e.cle, s: recharge, meute });
 
     const up = haut(moi.x, moi.y, moi.z, { x: 0, y: 0, z: 0 });
     // La direction visée, ramenée sur l'horizontale locale.
@@ -612,45 +944,175 @@ export default function setup(ctx: ServerContext) {
     const devant = versMonde(up, loc.x / l, loc.z / l, { x: 0, y: 0, z: 0 });
 
     switch (e.cle) {
-      case "bondouille":
-        ctx.emit("physics:launch", { id: from, x: up.x * 15, y: up.y * 15, z: up.z * 15 });
+      case "bondouille": {
+        // 40 % plus haut : la hauteur va comme le carré de la vitesse.
+        const k = 15 * Math.sqrt(force);
+        ctx.emit("physics:launch", { id: from, x: up.x * k, y: up.y * k, z: up.z * k });
         break;
+      }
       case "pelotin":
-        for (const j of joueurs()) if (distance(j, moi) < 7) ctx.emit("combat:degats", { id: j.id, montant: -30, par: from, cause: "soin" });
+        for (const j of joueurs()) if (distance(j, moi) < 7 * force) ctx.emit("combat:degats", { id: j.id, montant: -30 * force, par: from, cause: "soin" });
         break;
       case "flaquette":
-        eclabousser(from, moi, up);
+        eclabousser(from, moi, up, 8 * force);
         break;
       case "galetou": {
-        carapaces.set(from, now + CARAPACE_S * 1000);
+        carapaces.set(from, now + CARAPACE_S * force * 1000);
         d.carapace = true;
         break;
       }
       case "clignotte":
-        clin(from, moi, up, devant);
+        clin(from, moi, up, devant, Math.round(6 * (force > 1 ? 4 / 3 : 1)));
         break;
       case "lucioline":
         break; // l'éclat se voit chez le joueur (client.ts) : le serveur ne fait que la recharge
-      case "zephyrin":
-        ctx.emit("physics:launch", { id: from, x: devant.x * 17 + up.x * 7, y: devant.y * 17 + up.y * 7, z: devant.z * 17 + up.z * 7 });
+      case "zephyrin": {
+        const k = force;
+        ctx.emit("physics:launch", { id: from, x: (devant.x * 17 + up.x * 7) * k, y: (devant.y * 17 + up.y * 7) * k, z: (devant.z * 17 + up.z * 7) * k });
         break;
+      }
       case "ronflaon":
         for (const b of betes.values()) {
           const t = T().get(b.id);
-          if (!t || distance(t, moi) > 25 || b.e.cle === "ronflaon" || b.bulle) continue;
+          if (!t || distance(t, moi) > 25 * force || b.e.cle === "ronflaon" || b.bulle) continue;
           b.dortJusqua = now + BERCEUSE_S * 1000;
+          b.sonneJusqua = 0;
           b.etat = DORT;
           const comp = bestioles.get(b.id);
           if (comp) comp.etat = DORT;
         }
         break;
+      case "canigun":
+      case "caminigun": {
+        const s = salveDe(e.cle, force)!;
+        const n = Math.hypot(v.dx, v.dy, v.dz) || 1;
+        tirs.push({ par: from, espece: e.cle, s, dir: { x: v.dx / n, y: v.dy / n, z: v.dz / n }, reste: s.balles, prochaine: now + s.chauffe * 1000, impacts: [] });
+        ctx.broadcast("salve", { id: from, espece: e.cle, chauffe: s.chauffe, duree: s.balles * s.cadence });
+        break;
+      }
     }
-    ctx.broadcast("pouvoir", { id: from, espece: e.cle, x: moi.x, y: moi.y, z: moi.z });
+    gagnerLien(from, e.cle, LIEN_POUVOIR);
+    ctx.broadcast("pouvoir", { id: from, espece: e.cle, x: moi.x, y: moi.y, z: moi.z, force, meute });
     ctx.emit("bestioles:pouvoir", { id: from, espece: e.cle });
   });
 
-  /** Éclaboussure : tout ce qui bouge à moins de 8 m s'envole, et les bestioles détalent. */
-  function eclabousser(from: string, moi: Vec, up: Vec) {
+  // Pendant le Barrage, le client tient la visée à jour.
+  ctx.onMessage("visee", dir, (from, v) => {
+    const n = Math.hypot(v.dx, v.dy, v.dz);
+    if (n < 0.5) return;
+    for (const tr of tirs) if (tr.par === from) tr.dir = { x: v.dx / n, y: v.dy / n, z: v.dz / n };
+  });
+
+  /** Les salves en cours : chaque balle part de l'épaule du joueur, dans sa visée (un peu écartée). */
+  function tirer(now: number) {
+    for (let i = tirs.length - 1; i >= 0; i--) {
+      const tr = tirs[i]!;
+      const moi = T().get(tr.par);
+      if (!moi || dresseurs.get(tr.par)?.actif !== tr.espece) {
+        tirs.splice(i, 1);
+        continue;
+      }
+      haut(moi.x, moi.y, moi.z, u);
+      const ignore = sonGroupe(tr.par);
+      while (tr.reste > 0 && now >= tr.prochaine) {
+        tr.reste--;
+        tr.prochaine += tr.s.cadence * 1000;
+        const de = { x: moi.x + u.x * 0.7, y: moi.y + u.y * 0.7, z: moi.z + u.z * 0.7 };
+        const d = disperser(tr.dir, tr.s.dispersion, Math.random(), Math.random());
+        tr.impacts.push(...balle(tr.par, de, d, tr.s, ignore, tr.espece));
+      }
+      if (tr.impacts.length) {
+        ctx.broadcast("balles", { par: tr.par, espece: tr.espece, pts: tr.impacts.map((x) => Math.round(x * 100) / 100) });
+        tr.impacts = [];
+      }
+      if (tr.reste <= 0) tirs.splice(i, 1);
+    }
+  }
+
+  /** Les passifs qui touchent au déplacement, et la Douceur du Pelotin. */
+  const proche = (a: number, b: number) => Math.abs(a - b) < 0.01;
+  function passifs(dt: number, now: number) {
+    const moves = ctx.component("move");
+    for (const [id, d] of dresseurs.entries()) {
+      const base = d.actif ? lignee(d.actif) : "";
+      const m = moves?.get(id);
+      if (!m) continue;
+      // On ne touche qu'aux valeurs normales (une course aérienne, un parachute règlent les leurs).
+      const saut = base === "bondouille" ? SAUT_RESSORT : SAUT_NORMAL;
+      if ((proche(m.jumpSpeed, SAUT_NORMAL) || proche(m.jumpSpeed, SAUT_RESSORT)) && !proche(m.jumpSpeed, saut)) m.jumpSpeed = saut;
+      const course = base === "clignotte" ? COURSE_LEGERE : COURSE_NORMALE;
+      if ((proche(m.speed, COURSE_NORMALE) || proche(m.speed, COURSE_LEGERE)) && !proche(m.speed, course)) m.speed = course;
+    }
+    douceur -= dt;
+    if (douceur > 0) return;
+    douceur = 2;
+    for (const [id, d] of dresseurs.entries()) {
+      if (!d.actif || lignee(d.actif) !== "pelotin" || now - (blesse.get(id) ?? 0) < 8000) continue;
+      const vie = ctx.component("vie")?.get(id);
+      if (vie && vie.pv < vie.max) ctx.emit("combat:degats", { id, montant: -1, cause: "soin" });
+    }
+  }
+
+  // --- Évolution -----------------------------------------------------------------------------------
+  /** Les évolutions annoncées dont la bestiole change de forme à ce moment (ms). */
+  const enCours: Array<{ id: string; vers: string; a: number }> = [];
+  ctx.onMessage("evoluer", z.object({ espece: z.string().max(32) }), (from, { espece }) => {
+    const e = PAR_CLE.get(espece);
+    const c = collections.get(from);
+    const d = dresseurs.get(from);
+    const vers = e?.evolution ? PAR_CLE.get(e.evolution) : undefined;
+    const now = Date.now();
+    if (!e || !c || !d || !vers || now < (evolue.get(from) ?? 0)) return;
+    if (!peutEvoluer(e, niveauDe(from, e.cle), c[e.cle] ?? 0)) return;
+    // Elle évolue à côté de son dresseur : si elle n'était pas avec lui, il l'appelle d'abord.
+    const appel = d.actif !== e.cle;
+    if (appel) {
+      d.actif = e.cle;
+      sauverChoix(from, e.cle);
+    }
+    c[e.cle]! -= 1;
+    if (c[e.cle]! <= 0) delete c[e.cle];
+    c[vers.cle] = (c[vers.cle] ?? 0) + 1;
+    sauverCollection(from);
+    sauverChoix(from, vers.cle);
+    const delai = appel ? 900 : 0;
+    evolue.set(from, now + delai + EVOLUTION_S * 1000);
+    recharges.delete(`${from}:${vers.cle}`);
+    for (let i = tirs.length - 1; i >= 0; i--) if (tirs[i]!.par === from) tirs.splice(i, 1);
+    enCours.push({ id: from, vers: vers.cle, a: now + delai });
+  });
+  ctx.on("tick", () => {
+    const now = Date.now();
+    for (let i = enCours.length - 1; i >= 0; i--) {
+      const ev = enCours[i]!;
+      if (now < ev.a) continue;
+      enCours.splice(i, 1);
+      const d = dresseurs.get(ev.id);
+      const vers = PAR_CLE.get(ev.vers);
+      if (!d || !vers) continue;
+      // L'annonce d'abord (la cinématique), la nouvelle forme un instant après : le client sait
+      // que ce changement-là est une évolution, et pas un simple rappel.
+      ctx.broadcast("evolution", { id: ev.id, de: vers.de, vers: vers.cle, nom: nomDe(ev.id) });
+      ctx.emit("bestioles:evolution", { id: ev.id, de: vers.de!, vers: vers.cle });
+      ctx.emit("chat:annonce", { texte: `✨ Le ${PAR_CLE.get(vers.de!)?.nom} de ${nomDe(ev.id)} évolue en ${vers.nom} !` });
+      setTimeout(() => {
+        try {
+          const dd = dresseurs.get(ev.id);
+          if (!dd) return;
+          dd.actif = ev.vers;
+          majDresseur(ev.id);
+        } catch (err) {
+          ctx.log(`évolution : ${String(err)}`);
+        }
+      }, 120);
+    }
+  });
+
+  /**
+   * Éclaboussure : tout ce qui bouge à moins de `portee` m s'envole ; les bestioles, elles, sont
+   * trempées (plus lentes, plus faciles à prendre).
+   */
+  function eclabousser(from: string, moi: Vec, up: Vec, portee: number) {
     const bodies = ctx.component("body");
     const pieces = new Set<string>();
     for (const [pid, p] of ctx.component("peepPart")?.entries() ?? []) pieces.add(pid);
@@ -660,16 +1122,13 @@ export default function setup(ctx: ServerContext) {
       const dy = t.y - moi.y;
       const dz = t.z - moi.z;
       const dist = Math.hypot(dx, dy, dz);
-      if (dist > 8 || dist < 1e-3) continue;
+      if (dist > portee || dist < 1e-3) continue;
       const b = betes.get(id);
       if (b) {
-        if (b.etat !== DORT && !b.bulle) {
-          b.etat = FUIT;
-          b.minuteur = b.e.souffle;
-        }
+        if (!b.bulle) b.trempeJusqua = Date.now() + TREMPEE_S * 1000;
         continue;
       }
-      const force = 10 * (1 - dist / 10);
+      const force = 10 * (1 - dist / (portee + 2));
       const k = force / dist;
       if (ctx.component("player")!.has(id)) {
         ctx.emit("physics:launch", { id, x: dx * k + up.x * 7, y: dy * k + up.y * 7, z: dz * k + up.z * 7 });
@@ -686,7 +1145,7 @@ export default function setup(ctx: ServerContext) {
    * Clin d'œil : jusqu'à 12 m droit devant, par bonds de 2 m qui suivent le relief (une pente ne
    * l'arrête pas), sans traverser un mur ni monter une falaise. On réapparaît posé sur le sol.
    */
-  function clin(from: string, moi: Vec, up: Vec, devant: Vec) {
+  function clin(from: string, moi: Vec, up: Vec, devant: Vec, bonds = 6) {
     const ignore = [from];
     for (const [pid, p] of ctx.component("peepPart")?.entries() ?? []) if (p.owner === from) ignore.push(pid);
     const plus = (a: Vec, d: Vec, k: number) => ({ x: a.x + d.x * k, y: a.y + d.y * k, z: a.z + d.z * k });
@@ -698,7 +1157,7 @@ export default function setup(ctx: ServerContext) {
     // Le sol sous le joueur, pour mesurer les dénivelés.
     let sol = rayon(plus(moi, up, 0.5), plus(moi, up, -6)) ?? plus(moi, up, -0.5);
     let pose: Vec | undefined;
-    for (let k = 1; k <= 6; k++) {
+    for (let k = 1; k <= bonds; k++) {
       const loin = plus(plus(moi, devant, 2 * k), up, 6);
       const g = rayon(loin, plus(loin, up, -26));
       if (!g) break; // le vide (une falaise, la mer profonde) : on s'arrête avant
@@ -715,21 +1174,32 @@ export default function setup(ctx: ServerContext) {
     if (t) Object.assign(t, plus(pose, up, 1.1));
   }
 
-  // La Carapace : un cinquième des dégâts seulement.
+  // La Carapace : un cinquième des dégâts seulement. Et les passifs qui protègent.
   ctx.on("combat:degats", (d) => {
-    if (d.montant > 0 && carapaces.has(d.id) && Date.now() < carapaces.get(d.id)!) d.montant *= 0.2;
+    if (!(d.montant > 0) || !dresseurs.has(d.id)) return;
+    if (carapaces.has(d.id) && Date.now() < carapaces.get(d.id)!) d.montant *= 0.2;
+    blesse.set(d.id, Date.now());
+    const a = dresseurs.get(d.id)?.actif;
+    const base = a ? lignee(a) : "";
+    if (base === "flaquette" && d.cause === "noyade") d.montant = 0;
+    else if (base === "zephyrin" && d.cause === "chute") d.montant = 0;
+    else if (base === "galetou") d.montant *= 0.9;
   });
 
   // --- Prestige : tout repart de zéro ---------------------------------------------------------------
   ctx.on("progression:relance", () => {
     partie = { especes: [], captures: 0 };
     ctx.store.set("partie", partie);
-    for (const prefixe of ["bestiaire:", "choix:", "joueur:", "actif:"]) for (const k of ctx.store.keys(prefixe)) ctx.store.delete(k);
+    for (const prefixe of ["bestiaire:", "choix:", "joueur:", "actif:", "lien:"]) for (const k of ctx.store.keys(prefixe)) ctx.store.delete(k);
     for (const [id] of dresseurs.entries()) {
       collections.set(id, {});
+      liens.set(id, {});
       majDresseur(id);
     }
     recharges.clear();
+    tirs.length = 0;
+    evolue.clear();
+    enCours.length = 0;
     // Un troupeau tout neuf.
     for (const id of [...betes.keys()]) retirer(id);
     vols.length = 0;

@@ -130,6 +130,53 @@ export function effets(scene: Scene, calque: HTMLElement, projeter: Projeter) {
     );
   }
 
+  // --- Traçantes et éclairs de bouche (les chiens) -----------------------------------------------
+  const sourceTrait = MeshBuilder.CreateCylinder("bt-trait", { diameter: 1, height: 1, tessellation: 6 }, scene);
+  const matTrait = new StandardMaterial("bt-trait", scene);
+  matTrait.emissiveColor = Color3.FromHexString("#ffd98a");
+  matTrait.diffuseColor = Color3.Black();
+  matTrait.specularColor = Color3.Black();
+  matTrait.disableLighting = true;
+  matTrait.alpha = 0.85;
+  sourceTrait.material = matTrait;
+  sourceTrait.isPickable = false;
+  sourceTrait.position.set(0, -20000, 0);
+  const axeY = new Vector3(0, 1, 0);
+  /** Une traçante, de `de` à `a` : un trait de lumière qui file et s'éteint en `duree` s. */
+  function trait(de: Vector3, a: Vector3, epaisseur = 0.035, duree = 0.09) {
+    const d = a.subtract(de);
+    const l = d.length();
+    if (l < 0.05) return;
+    const m = sourceTrait.createInstance("bt-trait");
+    m.isPickable = false;
+    m.rotationQuaternion = new Quaternion();
+    Quaternion.FromUnitVectorsToRef(axeY, d.scale(1 / l), m.rotationQuaternion);
+    const dir = d.scale(1 / l);
+    // Un trait plus court que le chemin, qui avance du canon vers l'impact.
+    const long = Math.min(l, 2.5 + l * 0.25);
+    animer(
+      duree,
+      (k) => {
+        const tete = Math.min(l, l * k * 1.6 + long * 0.5);
+        const queue = Math.max(0, tete - long);
+        m.position.copyFrom(de).addInPlace(dir.scale((tete + queue) / 2));
+        m.scaling.set(epaisseur * (1 - k * 0.5), Math.max(0.01, tete - queue), epaisseur * (1 - k * 0.5));
+      },
+      () => m.dispose(),
+    );
+  }
+  /** Un éclair de bouche : une boule de lumière qui gonfle et disparaît, des étincelles. */
+  function eclair(pos: Vector3, taille = 0.28) {
+    const m = source("#fff1b0").createInstance("bt-eclair");
+    m.isPickable = false;
+    m.position.copyFrom(pos);
+    animer(
+      0.06,
+      (k) => m.scaling.setAll(taille * (0.6 + k * 0.8) * (1 - k * 0.6)),
+      () => m.dispose(),
+    );
+  }
+
   // --- Mots qui montent ------------------------------------------------------------------------------
   const mots: Mot[] = [];
   function mot(pos: Vector3, texte: string, classe = "", duree = 1.2) {
@@ -185,7 +232,7 @@ export function effets(scene: Scene, calque: HTMLElement, projeter: Projeter) {
     }
   }
 
-  return { savon, savonOr, bulle, jaillir, anneau, animer, mot, maj };
+  return { savon, savonOr, bulle, jaillir, anneau, animer, mot, maj, trait, eclair };
 }
 
 export type Effets = ReturnType<typeof effets>;

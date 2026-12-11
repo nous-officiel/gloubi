@@ -6,15 +6,32 @@
  * `anime` les fait vivre selon leur état : la Bondouille rebondit, le Pelotin se dandine, la
  * Lucioline bat des ailes, le Ronflaon respire…
  *
- * Le Galetou et la Clignotte, eux, sont de vrais modèles 3D (assets/*.glb), animés os par os dans
- * galetou.ts et renard.ts ; leurs formes simples ci-dessous ne servent que le temps que le fichier
- * charge (ou s'il est illisible).
+ * Le Galetou, la Clignotte, le Canigun et le Caminigun, eux, sont de vrais modèles 3D
+ * (assets/*.glb), animés os par os dans galetou.ts, renard.ts et chien.ts ; leurs formes simples
+ * ci-dessous ne servent que le temps que le fichier charge (ou s'il est illisible).
  */
-import { type AssetContainer, Color3, type InstancedMesh, type InstantiatedEntries, LoadAssetContainerAsync, type Mesh, MeshBuilder, Quaternion, type Scene, StandardMaterial, TransformNode, Vector3 } from "@babylonjs/core";
+import {
+  type AbstractMesh,
+  type AssetContainer,
+  Color3,
+  type InstancedMesh,
+  type InstantiatedEntries,
+  LoadAssetContainerAsync,
+  type Mesh,
+  MeshBuilder,
+  Quaternion,
+  type Scene,
+  StandardMaterial,
+  TransformNode,
+  Vector3,
+} from "@babylonjs/core";
 import "@babylonjs/loaders/glTF";
+import urlCaminigun from "./assets/caminigun.glb?url";
+import urlCanigun from "./assets/canigun.glb?url";
 import urlClignotte from "./assets/clignotte.glb?url";
 import urlGaletou from "./assets/galetou.glb?url";
-import { DORT, ENBULLE, ESSOUFFLEE, FUIT } from "./especes.js";
+import * as C from "./chien.js";
+import { DORT, ENBULLE, ESSOUFFLEE, FUIT, GRONDE, SONNEE, TIRE } from "./especes.js";
 import * as G from "./galetou.js";
 import * as R from "./renard.js";
 import { appliquer, type Etat, type Pose, REPOS, type Squelette, squelette } from "./squelette.js";
@@ -23,7 +40,7 @@ import { appliquer, type Etat, type Pose, REPOS, type Squelette, squelette } fro
 interface Allure {
   url: string;
   nom: string;
-  OS: Record<string, string>;
+  OS: Partial<Record<string, string>>;
   /** Hauteur dans le fichier, et en jeu à taille 1 (m). */
   HAUTEUR_MODELE: number;
   HAUTEUR: number;
@@ -34,11 +51,15 @@ interface Allure {
   MARCHE?: number;
   /** Rotation du modèle autour de la verticale pour qu'il regarde vers +z. */
   LACET?: number;
+  /** Le bout du canon, dans le repère du fichier : d'où partent les balles (les chiens). */
+  BOUT?: [number, number, number];
   composer(e: Etat): Pose;
 }
 const ALLURES: Record<string, Allure> = {
   galetou: { url: urlGaletou, nom: "du Galetou", ...G },
   clignotte: { url: urlClignotte, nom: "de la Clignotte", MARCHE: 0.7, ...R },
+  canigun: { url: urlCanigun, nom: "du Canigun", OS: C.OS_CANIGUN, HAUTEUR_MODELE: C.HAUTEUR_MODELE, HAUTEUR: 1.0, FOULEE: C.FOULEE, MARCHE: 0.8, BOUT: [0, 1.7, 1.33], composer: C.composerCanigun },
+  caminigun: { url: urlCaminigun, nom: "du Caminigun", OS: C.OS_CAMINIGUN, HAUTEUR_MODELE: C.HAUTEUR_MODELE, HAUTEUR: 1.25, FOULEE: C.FOULEE * 0.9, MARCHE: 0.8, BOUT: [0, 1.555, 1.16], composer: C.composerCaminigun },
 };
 
 type Kind = "sphere" | "cylinder" | "cone" | "torus" | "box";
@@ -150,6 +171,24 @@ export const PIECES: Record<string, Piece[]> = {
     P("torus", [0.95, 0.035, 0], [0, -0.02, 0], "#9fd4ff", { a: 0.6, g: 0.4, r: [0.25, 0, 0], role: "anneau" }),
     P("torus", [0.7, 0.03, 0], [0, 0.05, 0], "#c7e7ff", { a: 0.5, g: 0.4, r: [-0.3, 0, 0.2], role: "anneau" }),
   ],
+  canigun: [
+    P("sphere", [0.36, 0.36, 0.8], [0, 0.55, 0], "#3a2620"),
+    P("sphere", [0.26, 0.26, 0.34], [0, 0.78, 0.42], "#3a2620", { role: "tete" }),
+    P("box", [0.08, 0.1, 0.5], [0, 0.95, 0.5], "#40464d", { role: "tete" }),
+    P("cylinder", [0.08, 0.42, 0], [-0.12, 0.21, 0.28], "#c8743c", { role: "patte" }),
+    P("cylinder", [0.08, 0.42, 0], [0.12, 0.21, 0.28], "#c8743c", { role: "patte" }),
+    P("cylinder", [0.08, 0.42, 0], [-0.12, 0.21, -0.28], "#c8743c", { role: "patte" }),
+    P("cylinder", [0.08, 0.42, 0], [0.12, 0.21, -0.28], "#c8743c", { role: "patte" }),
+  ],
+  caminigun: [
+    P("sphere", [0.44, 0.44, 0.9], [0, 0.68, 0], "#3a2620"),
+    P("sphere", [0.3, 0.3, 0.38], [0, 0.95, 0.46], "#3a2620", { role: "tete" }),
+    P("cylinder", [0.22, 0.6, 0], [0, 1.0, 0.6], "#5b636c", { r: [Math.PI / 2, 0, 0], role: "tete" }),
+    P("cylinder", [0.1, 0.52, 0], [-0.15, 0.26, 0.3], "#c8743c", { role: "patte" }),
+    P("cylinder", [0.1, 0.52, 0], [0.15, 0.26, 0.3], "#c8743c", { role: "patte" }),
+    P("cylinder", [0.1, 0.52, 0], [-0.15, 0.26, -0.3], "#c8743c", { role: "patte" }),
+    P("cylinder", [0.1, 0.52, 0], [0.15, 0.26, -0.3], "#c8743c", { role: "patte" }),
+  ],
   ronflaon: [
     P("sphere", [2.2, 1.7, 2.0], [0, 0.86, 0], "#9b7fd9"),
     P("sphere", [1.5, 1.2, 0.6], [0, 0.74, 0.74], "#e5dbff"),
@@ -188,7 +227,50 @@ export interface Modele {
   /** Pour désynchroniser les bestioles entre elles. */
   phase: number;
   /** Quand l'espèce a un vrai modèle 3D (le Galetou) : sa copie, son squelette, ses fondus. */
-  glb?: { entries: InstantiatedEntries; sq: Squelette; etat: Etat; t: number; allure: Allure };
+  glb?: {
+    entries: InstantiatedEntries;
+    sq: Squelette;
+    etat: Etat;
+    t: number;
+    allure: Allure;
+    /** Le bout du canon (les chiens), accroché à l'os de la tête. */
+    bout?: TransformNode;
+    /** Vers où il vise (rad, par rapport à son corps), et la vitesse voulue des canons (rad/s). */
+    lacet: number;
+    tangage: number;
+    canons: number;
+    vitesseCanons: number;
+    maillages: AbstractMesh[];
+  };
+}
+
+/** Le recul d'un coup de feu (les chiens). */
+export function recul(m: Modele) {
+  if (m.glb) m.glb.etat.recul = 1;
+}
+/** Le chien vise : lacet (> 0 vers sa gauche), tangage (> 0 vers le bas), en rad. */
+export function viser(m: Modele, lacet: number, tangage: number) {
+  if (!m.glb) return;
+  m.glb.lacet = lacet;
+  m.glb.tangage = tangage;
+}
+/** Les canons du minigun tournent (rad/s) ; 0 : ils ralentissent jusqu'à l'arrêt. */
+export function canons(m: Modele, vitesse: number) {
+  if (m.glb) m.glb.vitesseCanons = vitesse;
+}
+/** Le bout du canon dans le monde (les chiens), ou undefined. */
+export function bout(m: Modele): Vector3 | undefined {
+  const b = m.glb?.bout;
+  return b ? b.getAbsolutePosition() : undefined;
+}
+/** Une silhouette de lumière (l'évolution) : 0 = normale, 1 = toute blanche. */
+export function luire(m: Modele, k: number, couleur = Color3.White()) {
+  // (Les formes simples sont des instances partagées : on ne les blanchit pas toutes.)
+  for (const x of m.glb?.maillages ?? []) {
+    x.renderOverlay = k > 0.01;
+    x.overlayColor = couleur;
+    x.overlayAlpha = k;
+  }
 }
 
 /** Un atelier : les maillages sources de chaque espèce (une fois), puis autant d'instances qu'il en faut. */
@@ -240,7 +322,7 @@ export function atelier(scene: Scene) {
     pied.rotation.y = allure.LACET ?? 0;
     for (const r of entries.rootNodes) r.parent = pied;
     const noeuds = entries.rootNodes.flatMap((r) => [r, ...r.getDescendants(false)]).filter((x): x is TransformNode => x instanceof TransformNode);
-    const sq = squelette(noeuds, allure.OS, "bassin");
+    const sq = squelette<string>(noeuds, allure.OS, "bassin");
     if (!sq) {
       entries.dispose();
       pied.dispose();
@@ -255,7 +337,22 @@ export function atelier(scene: Scene) {
     }
     for (const p of m.pieces) p.m.dispose();
     m.pieces = [];
-    m.glb = { entries, sq, etat: { ...REPOS }, t: NaN, allure };
+    const maillages = entries.rootNodes.flatMap((r) => r.getChildMeshes());
+    // Le bout du canon : calculé au repos (la copie sort du fichier dans sa pose de liaison), puis
+    // accroché à l'os de la tête pour suivre ses gestes.
+    let b: TransformNode | undefined;
+    const os = sq.os.get("tete")?.noeud;
+    if (allure.BOUT && os && entries.rootNodes[0]) {
+      const racineFichier = entries.rootNodes[0] as TransformNode;
+      racineFichier.computeWorldMatrix(true);
+      for (const n of noeuds) n.computeWorldMatrix(true);
+      const monde = Vector3.TransformCoordinates(new Vector3(...allure.BOUT), racineFichier.getWorldMatrix());
+      const local = Vector3.TransformCoordinates(monde, os.getWorldMatrix().clone().invert());
+      b = new TransformNode(`${m.racine.name}-bout`, scene);
+      b.parent = os;
+      b.position.copyFrom(local);
+    }
+    m.glb = { entries, sq, etat: { ...REPOS }, t: NaN, allure, bout: b, lacet: 0, tangage: 0, canons: 0, vitesseCanons: 0, maillages };
   };
   for (const [cle, allure] of Object.entries(ALLURES)) {
     LoadAssetContainerAsync(allure.url, scene)
@@ -299,6 +396,7 @@ export function atelier(scene: Scene) {
     },
     detruire(m: Modele) {
       enAttente.delete(m);
+      m.glb?.bout?.dispose();
       m.glb?.entries.dispose();
       for (const p of m.pieces) p.m.dispose();
       m.corps.dispose();
@@ -319,9 +417,13 @@ export function anime(m: Modele, t: number, etat: number, vitesse: number, taill
   c.position.set(0, 0, 0);
   c.rotation.set(0, 0, 0);
   c.scaling.set(taille, taille, taille);
-  // Dans la bulle, les formes simples font comme si elles dormaient.
+  // Dans la bulle, les formes simples font comme si elles dormaient ; sonnées, elles titubent.
   const dort = etat === DORT || etat === ENBULLE;
-  const essouffle = etat === ESSOUFFLEE;
+  const essouffle = etat === ESSOUFFLEE || etat === SONNEE;
+  if (etat === SONNEE) {
+    c.rotation.z = Math.sin(k * 3.2) * 0.18;
+    c.rotation.x = Math.cos(k * 3.2) * 0.12;
+  }
   for (const p of m.pieces) {
     p.m.position.copyFrom(p.base);
     p.m.rotation.copyFrom(p.rot);
@@ -403,8 +505,19 @@ function animeModele(m: Modele, g: NonNullable<Modele["glb"]>, t: number, etat: 
   e.fuite = vers(e.fuite, etat === FUIT ? 1 : 0, 10);
   e.bulle = vers(e.bulle, etat === ENBULLE ? 1 : 0, 10);
   e.dort = vers(e.dort, etat === DORT ? 1 : 0, 3);
-  e.aguets = vers(e.aguets, etat === ESSOUFFLEE ? 1 : 0, 7);
+  // Sonnée : les chiens titubent (leur geste à eux) ; les autres font comme essoufflées.
+  const chien = !!a.BOUT;
+  e.aguets = vers(e.aguets, etat === ESSOUFFLEE || (etat === SONNEE && !chien) ? 1 : 0, 7);
+  e.sonne = vers(e.sonne, etat === SONNEE && chien ? 1 : 0, 7);
+  e.garde = vers(e.garde, etat === GRONDE || etat === TIRE ? 1 : 0, 8);
   e.marche = vers(e.marche, Math.min(1, vitesse / (a.MARCHE ?? 0.35)), 6);
+  e.recul = Math.max(0, e.recul - dt * 9);
+  e.lacet = vers(e.lacet, g.lacet, 12);
+  e.tangage = vers(e.tangage, g.tangage, 12);
+  // Les canons : ils s'emballent en un instant, ralentissent lentement.
+  const v = g.canons;
+  g.canons = v + (g.vitesseCanons - v) * Math.min(1, dt * (g.vitesseCanons > v ? 5 : 1.2));
+  e.canons = (e.canons + g.canons * dt) % (Math.PI * 2);
   // Sa foulée suit le sol qui défile sous elle : ses pattes ne glissent pas.
   const metres = (taille * a.HAUTEUR) / a.HAUTEUR_MODELE;
   const foulee = a.FOULEE + ((a.FOULEE_FUITE ?? a.FOULEE) - a.FOULEE) * e.fuite;

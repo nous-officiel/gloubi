@@ -23,9 +23,19 @@ export interface Etat {
   aguets: number;
   /** Dans une bulle. */
   bulle: number;
+  /** Les chiens (chien.ts) : en garde (il gronde, campé, la tête basse vers sa cible), sonné. */
+  garde: number;
+  sonne: number;
+  /** Le recul du dernier coup de feu (1 au coup, retombe vite). */
+  recul: number;
+  /** Vers où il vise, par rapport à son corps (rad) : lacet (> 0 vers sa gauche), tangage (> 0 vers le bas). */
+  lacet: number;
+  tangage: number;
+  /** L'angle des canons du minigun (rad), qui tournent pendant le tir. */
+  canons: number;
 }
 
-export const REPOS: Etat = { t: 0, marche: 0, pas: 0, fuite: 0, dort: 0, aguets: 0, bulle: 0 };
+export const REPOS: Etat = { t: 0, marche: 0, pas: 0, fuite: 0, dort: 0, aguets: 0, bulle: 0, garde: 0, sonne: 0, recul: 0, lacet: 0, tangage: 0, canons: 0 };
 
 /** Une pose : des angles [x, y, z] par os, le bassin qui monte ou descend (m du modèle), et l'échelle de certains os (1 = normale). */
 export interface Pose<O extends string = string> {
@@ -65,7 +75,7 @@ export interface Squelette<O extends string = string> {
 }
 
 /** Retrouve les os (par la fin de leur nom : les copies sont préfixées) et note leur repos. */
-export function squelette<O extends string>(noeuds: TransformNode[], noms: Record<O, string>, bassin: O): Squelette<O> | undefined {
+export function squelette<O extends string>(noeuds: TransformNode[], noms: Partial<Record<O, string>>, bassin: O): Squelette<O> | undefined {
   const parNom = new Map<string, TransformNode>();
   for (const n of noeuds) {
     const m = /Bone_\d+$/.exec(n.name);
@@ -79,7 +89,7 @@ export function squelette<O extends string>(noeuds: TransformNode[], noms: Recor
     return p && /Bone_\d+$/.test(p.name) ? monde(p).multiply(q) : q;
   };
   for (const nom of Object.keys(noms) as O[]) {
-    const n = parNom.get(noms[nom]);
+    const n = parNom.get(noms[nom]!);
     if (!n) return undefined;
     n.rotationQuaternion ??= Quaternion.FromEulerVector(n.rotation);
     const m = monde(n);
