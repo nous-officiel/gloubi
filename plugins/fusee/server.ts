@@ -12,13 +12,29 @@
 import type { GameEvents, ServerContext } from "@gloubi/server/context";
 import { z } from "zod";
 import { COMPTES_A_CREER, type Contrat, contratRempli, ecritureAchat, ecriturePenalite, ecritureVente, type Ecriture, euros, nouveauContrat, prixHT, REGLAGES } from "./contrats.js";
-import { comprimer, CONTROLE, DIR, ECHELLE, ECRAN, ILE, PAD, PASSERELLE, PORTEE_CONTROLE } from "./lieu.js";
+import { comprimer, CONTROLE, DIR, ECHELLE, ECRAN, ILE, MUR, PAD, PASSERELLE, PORTEE_CONTROLE } from "./lieu.js";
 import {
   abandonner, bilan, type Conception, distanceSol, type Evenement, LIMITES, longueurEtage, MODELES, moteur, normaliserConception, nouveauVol, orbite, pas, PAS, type Resultat, type Vol,
 } from "./physique.js";
+import { aLaFin, aLaSauvegarde, auDecollage, type Carnet, type Ecusson, ecussons, fusionner, relireCarnet, type Succes } from "./succes.js";
+import type {} from "../chat/server.js";
+import type {} from "../progression/types.js";
 import "./types.js";
 
 export { REGLAGES };
+/** Ce que reçoit un joueur : ses écussons, et ceux qu'il vient de gagner (ids). */
+export interface MesSucces {
+  ecussons: Ecusson[];
+  nouveaux: string[];
+}
+/** Pour tout le monde : quelqu'un vient de gagner des écussons (`joueur` : son entité, "" s'il est parti). */
+export interface FeteSucces {
+  joueur: string;
+  nom: string;
+  succes: Array<{ titre: string; icone: string; rang: string }>;
+}
+/** L'objectif de la carte (plugin progression) : des contrats honorés, un de plus par prestige. */
+export const OBJECTIF = "fusee:contrats";
 export const WARPS = [1, 2, 5, 10, 25, 50, 100];
 export const COMPTE = 10; // secondes de compte à rebours
 const DUREE_FIN = 20; // secondes d'affichage du résultat avant de remettre une fusée sur le pas
@@ -158,6 +174,8 @@ export default function setup(ctx: ServerContext) {
   let contrat: Contrat | undefined;
   let payee = false;
   let lanceur = "";
+  let lanceurCompte: string | undefined; // à qui vont les succès du vol
+  let prixVol = 0; // prix HT (centimes) de la fusée en vol
   let pieces: Piece[] = [];
   let flammes: Array<{ id: string; etage: number; s: number }> = [];
   let debris: Debris[] = [];
@@ -197,6 +215,24 @@ export default function setup(ctx: ServerContext) {
     // Pas de plugin compta : on fait comme si c'était passé.
     return d.resultat ?? { ok: true as const, id: "" };
   };
+
+  // ---------------------------------------------------------------- les succès (par compte)
+  const cleSucces = (compte: string) => `succes:${compte}`;
+  const carnetDe = (compte: string) => relireCarnet(ctx.store.get(cleSucces(compte)));
+  const joueurDe = (compte: string) => ctx.world.query("player").find((id) => ctx.compte(id) === compte);
+  /** Applique `regle` au carnet du compte, le range, et fête ce qui vient d'être gagné. */
+  function noter(compte: string | undefined, nom: string, regle: (c: Carnet) => Succes[]) {
+    if (!compte) return;
+    const c = carnetDe(compte);
+    const nouveaux = regle(c);
+    ctx.store.set(cleSucces(compte), c);
+    const id = joueurDe(compte);
+    if (id) ctx.sendTo(id, "succes", { ecussons: ecussons(c), nouveaux: nouveaux.map((s) => s.id) } satisfies MesSucces);
+    if (!nouveaux.length) return;
+    const qui = id ? nomDe(id) : nom;
+    ctx.broadcast("succes-fete", { joueur: id ?? "", nom: qui, succes: nouveaux.map((s) => ({ titre: s.titre, icone: s.icone, rang: s.rang })) } satisfies FeteSucces);
+    for (const s of nouveaux) ctx.emit("chat:annonce", { texte: `🏅 ${qui} décroche l'écusson spatial « ${s.titre} » ${s.icone}` });
+  }
 
   // ---------------------------------------------------------------- état diffusé
   const snapshot = () => ({
@@ -288,6 +324,8 @@ export default function setup(ctx: ServerContext) {
     // Le support du grand écran (l'écran lui-même est dessiné par client.ts).
     const dos = { x: ECRAN.x + DIR.x * 0.15, z: ECRAN.z + DIR.z * 0.15 };
     put({ x: dos.x, y: ECRAN.y, z: dos.z, kind: "box", sx: ECRAN.largeur + 0.4, sy: ECRAN.hauteur + 0.4, sz: 0.2, color: "#1c1f26", rot: ECRAN.rot, body: false });
+    // Sous l'écran, le mur des écussons (dessiné par client.ts : chacun y voit les siens).
+    put({ x: dos.x, y: MUR.y, z: dos.z, kind: "box", sx: MUR.largeur + 0.3, sy: MUR.hauteur + 0.3, sz: 0.2, color: "#1c1f26", rot: ECRAN.rot });
     for (const k of [-1, 1]) {
       const px = dos.x + Math.cos(ECRAN.rot) * k * (ECRAN.largeur / 2 - 0.5);
       const pz = dos.z - Math.sin(ECRAN.rot) * k * (ECRAN.largeur / 2 - 0.5);
@@ -522,6 +560,7 @@ export default function setup(ctx: ServerContext) {
     contrat = undefined;
     payee = false;
     lanceur = "";
+    lanceurCompte = undefined;
     warp = 1;
     trace = [];
     evenementsEnvoyes = 0;
@@ -581,6 +620,11 @@ export default function setup(ctx: ServerContext) {
     ].slice(0, 12);
     sauver();
     ctx.emit("fusee:resultat", { nom: c.nom, resultat: v.resultat, altitudeMax: v.altitudeMax, charge: c.charge, contrat: contrat?.id, rempli });
+    if (rempli) ctx.emit("progression:avance", { id: OBJECTIF, ajoute: 1, par: lanceur });
+    const prime = rempli ? (contrat?.prime ?? 0) : 0;
+    noter(lanceurCompte, lanceur, (carnet) =>
+      aLaFin(carnet, { resultat: v.resultat, altitudeMax: v.altitudeMax, charge: c.charge, perigee: o.perigee, apogee: o.apogee, prix: prixVol, panne: v.pannes.some((n) => n > 0), rempli, prime }, Date.now()),
+    );
     publier();
     diffuser();
   }
@@ -616,7 +660,9 @@ export default function setup(ctx: ServerContext) {
       sauv.records.depenses += ht;
     }
     contrat = k;
+    prixVol = ht;
     lanceur = nomDe(id);
+    lanceurCompte = ctx.compte(id);
     enVol = structuredClone(c);
     etat = "compte";
     compte = COMPTE;
@@ -646,6 +692,7 @@ export default function setup(ctx: ServerContext) {
     if (etat === "vol" && vol && enVol) {
       abandonner(vol);
       annoncer(`🧨 ${nomDe(id)} déclenche la sauvegarde en vol !`, "echec");
+      noter(ctx.compte(id), nomDe(id), (carnet) => aLaSauvegarde(carnet, Date.now()));
       terminerVol(vol, enVol);
       return repondre(id, true, "Fusée détruite.");
     }
@@ -660,9 +707,29 @@ export default function setup(ctx: ServerContext) {
     ctx.broadcast("warp", { warp, par: nomDe(id) });
   });
 
-  ctx.on("player:join", ({ id }) => {
+  ctx.on("player:join", ({ id, compte }) => {
+    ctx.sendTo(id, "succes", { ecussons: ecussons(carnetDe(compte)), nouveaux: [] } satisfies MesSucces);
     ctx.sendTo(id, "etat", snapshot());
     ctx.sendTo(id, "historique-vol", { trace, evenements: vol?.evenements ?? [] });
+  });
+
+  // Il jouait en invité, puis se connecte à son compte : les deux carnets n'en font plus qu'un.
+  ctx.on("compte:fusion", ({ de, vers }) => {
+    ctx.store.set(cleSucces(vers), fusionner(carnetDe(vers), carnetDe(de)));
+    ctx.store.delete(cleSucces(de));
+  });
+
+  // L'objectif de la carte : le programme spatial compte pour le prestige (les succès, eux, restent).
+  ctx.on("progression:declarer", (d) => {
+    d.objectifs.push({
+      id: OBJECTIF,
+      titre: d.prestige > 0 ? `Honorer ${1 + d.prestige} contrats spatiaux` : "Honorer un contrat spatial",
+      detail: "Au Centre spatial (passerelle au nord-est de la Place) : choisis un contrat au pupitre (E) et mets son satellite sur la bonne orbite.",
+      cible: 1 + d.prestige,
+      unite: "contrats",
+      // Une fusée sur son panache, et l'orbite qu'elle vise.
+      dessin: "M50 12 Q64 30 60 62 L40 62 Q36 30 50 12 Z M40 50 L28 68 L40 62 M60 50 L72 68 L60 62 M46 34 Q50 30 54 34 Q50 38 46 34 M44 68 L50 88 L56 68 M14 40 Q50 4 86 40",
+    });
   });
 
   ctx.on("world:ready", () => {
@@ -686,6 +753,7 @@ export default function setup(ctx: ServerContext) {
       if (compte <= 0 && enVol) {
         etat = "vol";
         vol = nouveauVol(enVol);
+        noter(lanceurCompte, lanceur, (carnet) => auDecollage(carnet, { prix: prixVol }, Date.now()));
         envoiTelemetrie = 0;
         reste = 0;
         son("decollage");

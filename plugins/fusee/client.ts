@@ -10,9 +10,11 @@ import { Color3, Color4, DynamicTexture, Mesh, MeshBuilder, ParticleSystem, Quat
 import type { ClientContext } from "@gloubi/client/context";
 import type {} from "../son/types.js";
 import { type Contrat, euros, prixHT, TVA } from "./contrats.js";
-import { CONTROLE, ECRAN, PORTEE_CONTROLE } from "./lieu.js";
+import { COULEURS_RANG, dessinerEcusson } from "./ecusson.js";
+import { CONTROLE, ECRAN, MUR, PORTEE_CONTROLE } from "./lieu.js";
 import { bilan, type Conception, type Evenement, LIMITES, MODELES, MOTEURS, moteur, normaliserConception, orbite, RESERVOIRS, TERRE } from "./physique.js";
-import type { EtatMission, Historique, Records, Telemetrie } from "./server.js";
+import type { EtatMission, FeteSucces, Historique, MesSucces, Records, Telemetrie } from "./server.js";
+import type { Ecusson, Rang } from "./succes.js";
 import "./types.js";
 
 const WARPS = [1, 2, 5, 10, 25, 50, 100];
@@ -71,6 +73,33 @@ const CSS = `
 .fz-contrat { display:block; padding:6px 8px; margin:4px 0; border:1px solid #1d3b66; border-radius:6px; cursor:pointer; }
 .fz-contrat.choisi { border-color:#3ddc84; background:#0f2e22; }
 .fz-ecran-bas { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:8px; }
+.fz-palmares { display:flex; align-items:center; gap:12px; margin:2px 0 10px; }
+.fz-palmares b { font:700 20px ui-monospace, Menlo, monospace; color:#ffcf40; }
+.fz-jauge { flex:1; height:10px; border-radius:5px; background:#0e1d38; border:1px solid #1d3b66; overflow:hidden; }
+.fz-jauge i { display:block; height:100%; background:linear-gradient(90deg,#c97b3c,#f5b921,#fff0a8); transition:width .6s; }
+.fz-ecussons { display:grid; grid-template-columns:repeat(auto-fill, minmax(300px, 1fr)); gap:8px; }
+.fz-ecu { display:flex; gap:10px; align-items:center; padding:7px 10px; border:1px solid #1d3b66; border-radius:8px; background:#0b1830; }
+.fz-ecu canvas { width:64px; height:64px; flex:none; background:none; border:none; }
+.fz-ecu .t { font:700 14px system-ui, sans-serif; } .fz-ecu .d { color:#8aa0c0; font-size:12px; }
+.fz-ecu .q { font-size:11px; margin-top:2px; }
+.fz-ecu.gagne { background:linear-gradient(100deg,#10264a,#0b1830 70%); }
+.fz-ecu.gagne.bronze { border-color:#c97b3c; } .fz-ecu.gagne.argent { border-color:#b9c6d6; } .fz-ecu.gagne.or { border-color:#f5b921; box-shadow:0 0 12px #f5b92133 inset; }
+.fz-ecu:not(.gagne) .t { color:#8aa0c0; }
+.fz-ecu .fz-jauge { height:6px; margin-top:4px; }
+.fz-toasts { position:absolute; top:118px; right:18px; display:flex; flex-direction:column; gap:10px; align-items:flex-end; pointer-events:none; }
+.fz-toast { position:relative; overflow:hidden; display:flex; gap:14px; align-items:center; width:min(400px, 86vw); padding:10px 16px 10px 10px; border-radius:14px;
+  background:linear-gradient(100deg,#0f2a55,#081226 75%); border:2px solid var(--rang); box-shadow:0 6px 28px #000b, 0 0 22px color-mix(in srgb, var(--rang) 45%, transparent);
+  animation:fz-toast-in .55s cubic-bezier(.2,1.5,.4,1) both, fz-toast-out .5s ease-in 5.6s both; }
+.fz-toast canvas { width:76px; height:76px; flex:none; background:none; border:none; animation:fz-ecu-pop .7s cubic-bezier(.2,1.8,.4,1) .15s both; }
+.fz-toast .h { font:700 11px system-ui, sans-serif; letter-spacing:1.6px; color:var(--rang); text-transform:uppercase; }
+.fz-toast .t { font:800 18px/1.2 system-ui, sans-serif; color:#fff; margin:1px 0 2px; }
+.fz-toast .d { font-size:12px; color:#b9c9e4; }
+.fz-toast::after { content:""; position:absolute; top:0; bottom:0; width:70px; left:-90px; transform:skewX(-20deg);
+  background:linear-gradient(90deg,transparent,#ffffff55,transparent); animation:fz-reflet 1.1s ease-out .5s both; }
+@keyframes fz-toast-in { from { transform:translateX(120%) scale(.8); opacity:0; } to { transform:none; opacity:1; } }
+@keyframes fz-toast-out { to { transform:translateX(120%); opacity:0; } }
+@keyframes fz-ecu-pop { from { transform:scale(0) rotate(-140deg); } to { transform:none; } }
+@keyframes fz-reflet { to { left:110%; } }
 `;
 
 const h = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<Omit<HTMLElementTagNameMap[K], "style">> & { style?: string } = {}, ...enfants: Array<Node | string>) => {
@@ -111,7 +140,8 @@ export default function setup(ctx: ClientContext) {
   const annonce = h("div", { className: "fz-annonce", hidden: true });
   const hud = h("div", { className: "fz-hud", hidden: true });
   const fen = h("div", { className: "fz-fen", hidden: true });
-  racine.append(style, indice, annonce, hud, fen);
+  const toasts = h("div", { className: "fz-toasts" });
+  racine.append(style, indice, annonce, hud, toasts, fen);
   ctx.ui.append(racine);
 
   let etat: Etat | undefined;
@@ -121,7 +151,8 @@ export default function setup(ctx: ClientContext) {
   let brouillon: Conception = structuredClone(MODELES[0]!);
   let modifie = false;
   let contratChoisi = "";
-  let onglet: "conception" | "vol" | "contrats" = "conception";
+  let onglet: "conception" | "vol" | "contrats" | "succes" = "conception";
+  let ecussons: Ecusson[] = [];
   let finAnnonce = 0;
 
   // ---------------------------------------------------------------- la fenêtre
@@ -131,9 +162,10 @@ export default function setup(ctx: ClientContext) {
     conception: h("button", { onclick: () => montrer("conception") }, "🛠️ Conception"),
     vol: h("button", { onclick: () => montrer("vol") }, "🚀 Vol"),
     contrats: h("button", { onclick: () => montrer("contrats") }, "📜 Contrats & records"),
+    succes: h("button", { onclick: () => montrer("succes") }, "🏅 Succès"),
   };
   const fermerBtn = h("button", { onclick: () => fermer() }, "Fermer (Échap)");
-  fen.append(h("div", { className: "fz-tete" }, h("h2", {}, "CENTRE SPATIAL GLOUBIQUE"), boutonsOnglets.conception, boutonsOnglets.vol, boutonsOnglets.contrats, h("span", { className: "esp" }), fermerBtn), corps);
+  fen.append(h("div", { className: "fz-tete" }, h("h2", {}, "CENTRE SPATIAL GLOUBIQUE"), boutonsOnglets.conception, boutonsOnglets.vol, boutonsOnglets.contrats, boutonsOnglets.succes, h("span", { className: "esp" }), fermerBtn), corps);
 
   const ouvrir = () => {
     fen.hidden = false;
@@ -149,7 +181,8 @@ export default function setup(ctx: ClientContext) {
     msg.textContent = "";
     if (o === "conception") dessinerConception();
     else if (o === "vol") dessinerVol();
-    else dessinerContrats();
+    else if (o === "contrats") dessinerContrats();
+    else dessinerSucces();
   };
 
   // ---------------------------------------------------------------- onglet conception
@@ -511,7 +544,67 @@ export default function setup(ctx: ClientContext) {
     );
   }
 
+  // ---------------------------------------------------------------- onglet succès
+  const vignette = (e: Ecusson, taille: number) => {
+    const c = h("canvas", { width: taille * 2, height: taille * 2 });
+    dessinerEcusson(c.getContext("2d")!, taille, taille, taille - 2, e);
+    return c;
+  };
+  const majBoutonSucces = () => {
+    const n = ecussons.filter((e) => e.quand).length;
+    boutonsOnglets.succes.textContent = ecussons.length ? `🏅 Succès ${n}/${ecussons.length}` : "🏅 Succès";
+  };
+  function dessinerSucces() {
+    const gagnes = ecussons.filter((e) => e.quand).length;
+    const cartes = ecussons.map((e) => {
+      const infos = h("div", { style: "min-width:0;flex:1" }, h("div", { className: "t" }, e.titre), h("div", { className: "d" }, e.detail));
+      if (e.quand) infos.append(h("div", { className: "q ok" }, `✔ ${COULEURS_RANG[e.rang].nom} · gagné le ${new Date(e.quand).toLocaleDateString("fr-FR")}`));
+      else if (e.cible) {
+        const jauge = h("div", { className: "fz-jauge" }, h("i", { style: `width:${(100 * e.valeur) / e.cible}%` }));
+        const affiche = (n: number) => (e.id === "primes" ? euros(n) : fmt(n));
+        infos.append(jauge, h("div", { className: "q gris" }, `${affiche(e.valeur)} / ${affiche(e.cible)}`));
+      }
+      return h("div", { className: `fz-ecu ${e.rang}${e.quand ? " gagne" : ""}` }, vignette(e, 64), infos);
+    });
+    corps.replaceChildren(
+      h("div", { className: "fz-aide" }, "Tes écussons de mission. Ils sont à toi : gardés avec ton compte, ils survivent à la relance de prestige. C'est celui qui appuie sur LANCER qui les gagne. Ils sont aussi accrochés au mur, sous le grand écran de l'île."),
+      h("div", { className: "fz-palmares" }, h("b", {}, `${gagnes} / ${ecussons.length}`), h("div", { className: "fz-jauge" }, h("i", { style: `width:${ecussons.length ? (100 * gagnes) / ecussons.length : 0}%` }))),
+      h("div", { className: "fz-ecussons" }, ...cartes),
+    );
+  }
+  /** La carte « succès débloqué », à droite de l'écran, avec son petit air de victoire. */
+  function feter(e: Ecusson, retard: number) {
+    setTimeout(() => {
+      try {
+        const carte = h("div", { className: "fz-toast", style: `--rang:${COULEURS_RANG[e.rang].bord}` },
+          vignette(e, 76),
+          h("div", {}, h("div", { className: "h" }, `Succès débloqué · ${COULEURS_RANG[e.rang].nom}`), h("div", { className: "t" }, e.titre), h("div", { className: "d" }, e.detail)));
+        toasts.append(carte);
+        setTimeout(() => carte.remove(), 6200);
+        ctx.emit("son:jouer", { son: "bonus", volume: 0.9, hauteur: e.rang === "or" ? 1.25 : e.rang === "argent" ? 1.1 : 1 });
+        setTimeout(() => ctx.emit("son:jouer", { son: "piece", volume: 0.7, hauteur: 1.3 }), 260);
+      } catch (err) {
+        console.error("[fusee]", err);
+      }
+    }, retard);
+  }
+
   // ---------------------------------------------------------------- messages du serveur
+  ctx.onMessage<MesSucces>("succes", (m) => {
+    ecussons = m.ecussons;
+    majBoutonSucces();
+    dessinerMur();
+    if (!fen.hidden && onglet === "succes") dessinerSucces();
+    m.nouveaux.forEach((id, i) => {
+      const e = ecussons.find((x) => x.id === id);
+      if (e) feter(e, i * 900);
+    });
+  });
+  // Quelqu'un (moi compris) vient de gagner un écusson : une gerbe d'étincelles sur lui, pour tout le monde.
+  ctx.onMessage<FeteSucces>("succes-fete", (f) => {
+    if (!f.joueur) return;
+    f.succes.forEach((s, i) => setTimeout(() => gerbe(f.joueur, s.rang as Rang), i * 900));
+  });
   ctx.onMessage<Etat>("etat", (s) => {
     const avant = etat?.etat;
     etat = s;
@@ -665,7 +758,7 @@ export default function setup(ctx: ClientContext) {
     const tu = ctx.component("tuyere");
     for (const [id, f] of flammes) {
       if (!tu.get(id)) {
-        f.fumee.dispose();
+        f.fumee.dispose(false); // la texture de fumée sert à toutes les flammes : on la garde
         f.jet.dispose();
         f.coeur.dispose();
         f.noeud.dispose();
@@ -696,11 +789,92 @@ export default function setup(ctx: ClientContext) {
     }
   };
 
+  // ---------------------------------------------------------------- la gerbe d'un succès
+  function gerbe(joueur: string, rang: Rang) {
+    try {
+      const p = ctx.pose(joueur, pose) ?? ctx.component("transform").get(joueur);
+      if (!p) return;
+      const c = Color3.FromHexString(COULEURS_RANG[rang].bord);
+      const clair = Color3.FromHexString(COULEURS_RANG[rang].clair);
+      const ps = new ParticleSystem("fz-gerbe", 260, ctx.scene);
+      ps.particleTexture = tex;
+      ps.emitter = new Vector3(p.x, p.y + 1.2, p.z);
+      ps.minEmitBox = new Vector3(-0.2, 0, -0.2);
+      ps.maxEmitBox = new Vector3(0.2, 0.3, 0.2);
+      ps.color1 = new Color4(clair.r, clair.g, clair.b, 1);
+      ps.color2 = new Color4(c.r, c.g, c.b, 1);
+      ps.colorDead = new Color4(c.r, c.g, c.b, 0);
+      ps.minSize = 0.07;
+      ps.maxSize = 0.2;
+      ps.minLifeTime = 0.6;
+      ps.maxLifeTime = 1.3;
+      ps.minEmitPower = 2;
+      ps.maxEmitPower = 4.5;
+      ps.direction1 = new Vector3(-0.55, 0.7, -0.55);
+      ps.direction2 = new Vector3(0.55, 1.1, 0.55);
+      ps.gravity = new Vector3(0, -8, 0);
+      ps.blendMode = ParticleSystem.BLENDMODE_ADD;
+      ps.emitRate = 0;
+      ps.manualEmitCount = rang === "or" ? 260 : rang === "argent" ? 170 : 110;
+      ps.start();
+      setTimeout(() => ps.dispose(false), 4000); // sans sa texture, partagée avec la fumée des moteurs
+      if (joueur !== ctx.selfId) ctx.emit("son:jouer", { son: "piece", sur: joueur, volume: 0.5, hauteur: 1.3 });
+    } catch (err) {
+      console.error("[fusee]", err);
+    }
+  }
+
+  // ---------------------------------------------------------------- le mur des écussons, sous l'écran
+  const MUR_W = 1024;
+  const MUR_H = Math.round((MUR_W * MUR.hauteur) / MUR.largeur);
+  const murTex = new DynamicTexture("fz-mur", { width: MUR_W, height: MUR_H }, ctx.scene, true);
+  const murMat = new StandardMaterial("fz-mur-mat", ctx.scene);
+  // La texture en émissif seulement : mise aussi en diffus, elle se multiplierait par elle-même (tout s'assombrit).
+  murMat.diffuseColor = Color3.White();
+  murMat.specularColor = Color3.Black();
+  murMat.emissiveTexture = murTex;
+  murMat.disableLighting = true;
+  const mur = MeshBuilder.CreatePlane("fz-mur", { width: MUR.largeur, height: MUR.hauteur }, ctx.scene);
+  mur.material = murMat;
+  mur.position.set(MUR.x, MUR.y, MUR.z);
+  mur.rotation.y = MUR.rot;
+  mur.isPickable = false;
+  function dessinerMur() {
+    const g = murTex.getContext() as CanvasRenderingContext2D;
+    g.fillStyle = "#04101f";
+    g.fillRect(0, 0, MUR_W, MUR_H);
+    g.strokeStyle = "#2f7dd1";
+    g.lineWidth = 5;
+    g.strokeRect(2.5, 2.5, MUR_W - 5, MUR_H - 5);
+    const gagnes = ecussons.filter((e) => e.quand).length;
+    g.textAlign = "left";
+    g.textBaseline = "alphabetic";
+    g.fillStyle = "#7fd8ff";
+    g.font = "bold 34px system-ui, sans-serif";
+    g.fillText("TES ÉCUSSONS DE MISSION", 26, 48);
+    g.textAlign = "right";
+    g.fillStyle = "#ffcf40";
+    g.fillText(`${gagnes} / ${ecussons.length}`, MUR_W - 26, 48);
+    // Deux rangées, centrées.
+    const parRangee = Math.ceil(ecussons.length / 2) || 1;
+    const pas = (MUR_W - 40) / parRangee;
+    const r = Math.min(pas / 2 - 6, (MUR_H - 70) / 4 - 6);
+    ecussons.forEach((e, i) => {
+      const rangee = Math.floor(i / parRangee);
+      const dans = rangee === 0 ? parRangee : ecussons.length - parRangee;
+      const x = MUR_W / 2 + (i - rangee * parRangee - (dans - 1) / 2) * pas;
+      const y = 66 + (MUR_H - 76) * (rangee === 0 ? 0.25 : 0.75);
+      dessinerEcusson(g, x, y, r, e);
+    });
+    murTex.update();
+  }
+  dessinerMur();
+
   // ---------------------------------------------------------------- le grand écran de l'île
   const ecranTex = new DynamicTexture("fz-ecran", { width: 1024, height: 576 }, ctx.scene, true);
   const ecranMat = new StandardMaterial("fz-ecran-mat", ctx.scene);
-  ecranMat.diffuseTexture = ecranTex;
-  ecranMat.emissiveTexture = ecranTex;
+  ecranMat.specularColor = Color3.Black();
+  ecranMat.emissiveTexture = ecranTex; // en émissif seulement (en diffus aussi, elle s'assombrit elle-même)
   ecranMat.disableLighting = true;
   const ecran = MeshBuilder.CreatePlane("fz-ecran", { width: ECRAN.largeur, height: ECRAN.hauteur }, ctx.scene);
   ecran.material = ecranMat;
