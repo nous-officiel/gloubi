@@ -182,6 +182,7 @@ Côté client, le bus existe aussi (entre plugins client) mais le cœur n'y éme
 | `ciel:astres` | `{ soleil, lune, luneVisible, nuit }` | émis à chaque image par le ciel : directions des astres ; `luneVisible = false` cache sa lune (le plugin lune dessine la sienne) |
 | `camera:reglage` | `{ epaule, distance?, fov, sensibilite }` | émis à chaque image par le plugin `camera` : modifie-le pour passer la caméra par-dessus l'épaule (`epaule` = 1), imposer une distance, zoomer (`fov`) |
 | `physics:terrain`, `physics:raycast` | (comme côté serveur) | un sol en relief pour la prédiction ; un rayon dans la simulation locale |
+| `qualite:niveau` | `{ niveau, nom, ombres, halo }` | émis par le plugin `qualite` quand la qualité change (0 haute … 3 minimale) : règle là-dessus tes effets coûteux ; `ombres` = taille de la carte d'ombres (0 = aucune), `halo` = lueurs |
 
 ## Messages (entre le client.ts et le server.ts d'un même plugin)
 
@@ -249,6 +250,21 @@ fait quoi, utilise le pseudo (`player.name`) ; pour retrouver ce qui est à lui,
 - Clavier : ignore les touches quand un champ texte a le focus (voir `isTyping` dans
   `plugins/movement/client.ts`), sinon taper dans le chat déclenche ton action.
 - `ctx.onFrame(dtMs)` : chaque image, avant le rendu.
+
+### Rester fluide
+
+`pnpm build && BENCH_SANS_GPU=1 pnpm bench:client` mesure le temps processeur d'une image et les
+appels de dessin par passe (image, ombres, halo) : compare avant et après ton plugin.
+
+- **Un objet qui ne bouge plus : fige-le** (`mesh.freezeWorldMatrix()`). Le plugin `render` range
+  alors ce décor par cases et Babylon ne l'examine que si sa case est en vue (sinon, des milliers
+  d'objets passés en revue à chaque image). Pour le bouger à nouveau : `unfreezeWorldMatrix()` d'abord.
+- **Beaucoup de copies du même objet : des instances** (`mesh.createInstance`, ou `instantiateModelsToScene`
+  sans `doNotInstantiate`) : un seul appel de dessin pour toutes. Les formes (`shape`) le font déjà.
+- **Ne touche une position, une lumière, une texture que si elle change.** `light.setEnabled()`
+  repasse sur tous les meshes de la scène, même pour la même valeur ; une `DynamicTexture` renvoyée
+  à la carte graphique à chaque image coûte cher : redessine-la seulement si elle est en vue.
+- Une lumière qui fait des ombres, un halo, un post-traitement : écoute `qualite:niveau`.
 
 ## Réseau : le serveur décide, le client prédit
 

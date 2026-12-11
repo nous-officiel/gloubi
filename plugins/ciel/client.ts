@@ -36,8 +36,10 @@ import {
   VertexBuffer,
   VertexData,
   type AbstractMesh,
+  type Nullable,
 } from "@babylonjs/core";
 import type { ClientContext } from "@gloubi/client/context";
+import type {} from "../qualite/types.js";
 import { directionCube, PLANETE, pole, redresse, surCarte } from "../physics/planete.js";
 import { directionSoleil, heureDuJour as heure, instant } from "./heure.js";
 import "./types.js";
@@ -197,7 +199,7 @@ export default function setup(ctx: ClientContext) {
   const visibles: AbstractMesh[] = [];
   const rel = new Vector3();
   const LARGEUR = SHADOW_SIZE * Math.SQRT2; // le carré d'ombre tient dans ce cercle
-  ombres.getShadowMap()!.getCustomRenderList = (_couche, liste, n) => {
+  const filtrer = (_couche: number, liste: Nullable<readonly AbstractMesh[]>, n: number) => {
     visibles.length = 0;
     if (!liste) return visibles;
     const dir = soleil.direction;
@@ -214,13 +216,27 @@ export default function setup(ctx: ClientContext) {
     }
     return visibles;
   };
+  ombres.getShadowMap()!.getCustomRenderList = filtrer;
+
+  // Qualité (plugin qualite, s'il est là) : taille de la carte d'ombres, ombres ou pas, halo.
+  ctx.on("qualite:niveau", (q) => {
+    glow.isEnabled = q.halo;
+    soleil.shadowEnabled = q.ombres > 0;
+    if (q.ombres > 0 && ombres.mapSize !== q.ombres) {
+      ombres.mapSize = q.ombres; // recrée la carte : on lui remet notre filtre
+      ombres.getShadowMap()!.getCustomRenderList = filtrer;
+    }
+    ombres.filteringQuality = q.ombres >= 2048 ? ShadowGenerator.QUALITY_MEDIUM : ShadowGenerator.QUALITY_LOW;
+  });
 
   // Tout ce que le plugin render affiche porte et reçoit des ombres (sauf les très grands objets :
   // le dessous des îles ne fait pas d'ombre utile et coûterait cher).
   const ombrable = (m: AbstractMesh) => {
     try {
       if (!m.name.startsWith("shape-")) return;
-      m.receiveShadows = true;
+      // Les formes sont des instances : recevoir les ombres se règle sur leur source commune.
+      const porteur = (m as AbstractMesh & { sourceMesh?: AbstractMesh }).sourceMesh ?? m;
+      porteur.receiveShadows = true;
       m.computeWorldMatrix(true);
       if (m.getBoundingInfo().boundingSphere.radiusWorld < 20) ombres.addShadowCaster(m, false);
     } catch (err) {

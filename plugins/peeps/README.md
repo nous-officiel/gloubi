@@ -12,7 +12,9 @@ tibias) relié par des articulations. Le corps subit les rotations de la tête e
   crée un corps physique par membre (`body` capsule + `joint`, plugin `physics`), et replace le
   corps quand la tête réapparaît.
 - `client.ts` : charge `assets/peep.glb` (une copie par joueur, teintée de sa couleur) et, à chaque
-  image, place chaque os d'après la partie du pantin qui le porte.
+  image, place chaque os d'après la partie du pantin qui le porte. Un pantin hors champ n'est ni
+  dessiné ni recalculé ; au-delà de 25 m ses os ne sont recalculés qu'une image sur 2, puis sur 4
+  au-delà de 60 m (la tête, elle, suit à chaque image).
 
 Le corps du modèle est minuscule sous sa tête : vu de la caméra, le pantin passait inaperçu. Il est
 donc grossi (`BODY_SCALE` dans `rig.ts`, autour du cou), dans la physique comme à l'affichage.
