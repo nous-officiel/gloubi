@@ -40,11 +40,16 @@ export interface World {
 /**
  * Stockage persistant clé → valeur (JSON), propre à chaque plugin. Survit aux redémarrages.
  * Tout se passe en mémoire ; le serveur sauvegarde en base toutes les heures et à l'arrêt.
+ * `{ vite: true }` : sauvegardé dans les 10 s (ce qu'un joueur regretterait de perdre si le serveur
+ * plantait : son sac, ses captures). À garder pour de petites valeurs.
  */
+export interface StoreOptions {
+  vite?: boolean;
+}
 export interface Store {
   get<T = unknown>(key: string): T | undefined;
-  set(key: string, value: unknown): void;
-  delete(key: string): void;
+  set(key: string, value: unknown, options?: StoreOptions): void;
+  delete(key: string, options?: StoreOptions): void;
   /** Clés du plugin, éventuellement filtrées par préfixe. */
   keys(prefix?: string): string[];
 }

@@ -190,11 +190,11 @@ export default function setup(ctx: ServerContext) {
   function sauverCollection(id: string) {
     const c = collections.get(id);
     const compte = compteDe(id);
-    if (c && compte) ctx.store.set(cleBestiaire(compte), c);
+    if (c && compte) ctx.store.set(cleBestiaire(compte), c, { vite: true });
   }
   const sauverChoix = (id: string, espece: string) => {
     const compte = compteDe(id);
-    if (compte) ctx.store.set(cleChoix(compte), espece);
+    if (compte) ctx.store.set(cleChoix(compte), espece, { vite: true });
   };
 
   ctx.on("player:join", ({ id, name, compte }) => {

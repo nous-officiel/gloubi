@@ -8,6 +8,9 @@
  *   la tête du tireur (la caméra vise à travers elle) et blesse le premier joueur touché.
  * - Une grosse chute fait mal (le parachute l'évite). À 0 pv : le sac tombe par terre, retour
  *   sur la Place, les mains vides.
+ * - Le sac et les pv sont rangés sous le compte du joueur (`sac:<compte>`) : on les retrouve en
+ *   revenant, sur n'importe quelle machine. Seule la mort les fait perdre (et la relance de prestige,
+ *   qui remet tout à zéro). Un compte ne joue qu'à un endroit : c'est la dernière arrivée qui écrit.
  * - Zone sûre (`combat:zone`) : par défaut tout l'archipel (y > -40). On n'y tire pas, on n'y
  *   est pas blessé.
  *
@@ -20,9 +23,11 @@ import type { ServerContext } from "@gloubi/server/context";
 import { z } from "zod";
 import type {} from "../peeps/types.js";
 import type {} from "../physics/types.js";
+import type {} from "../progression/types.js";
 import type {} from "../render/types.js";
 import { aplatir } from "../physics/planete.js";
 import { ARMES, ATOURS, BOITE, PV_MAX, RAMASSE, RARETES, SOIN, ZONE_SURE_Y } from "./armes.js";
+import { fusionnerSacs, relireSac, type SacSauve } from "./sauvegarde.js";
 import "./types.js";
 
 /** Chute : au-delà de cette vitesse d'impact (m/s), chaque m/s de plus coûte CHUTE_PV pv. */
@@ -69,6 +74,26 @@ export default function setup(ctx: ServerContext) {
   const series = new Map<string, number>();
   /** Atours à rideau : intouchable jusqu'à, et prochain rideau possible à. */
   const rideaux = new Map<string, { jusqua: number; prochain: number }>();
+
+  /** Compte de chaque joueur en jeu, et qui écrit pour chaque compte (la dernière arrivée). */
+  const comptes = new Map<string, string>();
+  const ecrivain = new Map<string, string>();
+  /** Dernier sac écrit en base, par joueur (pour n'écrire que ce qui change). */
+  const sauves = new Map<string, string>();
+  const cleSac = (compte: string) => `sac:${compte}`;
+
+  /** Range le sac et les pv du joueur sous son compte, s'ils ont changé. */
+  function sauver(id: string) {
+    const compte = comptes.get(id);
+    const sac = sacs.get(id);
+    const v = vies.get(id);
+    if (!compte || !sac || !v || ecrivain.get(compte) !== id) return;
+    const s: SacSauve = { arme: sac.arme, armes: sac.armes, munitions: sac.munitions, atours: sac.atours, pv: v.pv };
+    const json = JSON.stringify(s);
+    if (sauves.get(id) === json) return;
+    sauves.set(id, json);
+    ctx.store.set(cleSac(compte), s, { vite: true });
+  }
 
   const T = () => ctx.component("transform")!;
   const nom = (id?: string) => (id ? (ctx.component("player")!.get(id)?.name ?? (vies.get(id)?.nom || "?")) : "");
@@ -291,11 +316,42 @@ export default function setup(ctx: ServerContext) {
     return true;
   }
 
-  ctx.on("player:join", ({ id }) => {
-    vies.add(id, { pv: PV_MAX, max: PV_MAX });
-    sacs.add(id, { arme: "", armes: "", munitions: 0, atours: "" });
+  ctx.on("player:join", ({ id, compte }) => {
+    // Ce qu'il avait en partant (ou à l'autre bout, s'il reprend sa partie sur une autre machine).
+    const s = relireSac(ctx.store.get(cleSac(compte)), PV_MAX);
+    vies.add(id, { pv: s.pv, max: PV_MAX });
+    sacs.add(id, { arme: s.arme, armes: s.armes, munitions: s.munitions, atours: s.atours });
+    comptes.set(id, compte);
+    ecrivain.set(compte, id); // l'ancienne session, si elle traîne encore, n'écrit plus
+    sauves.set(id, JSON.stringify(s));
+  });
+  // Un invité se connecte à un compte qui existait : son sac rejoint celui du compte.
+  ctx.on("compte:fusion", ({ de, vers }) => {
+    const a = ctx.store.get(cleSac(de));
+    if (a !== undefined) {
+      const b = ctx.store.get(cleSac(vers));
+      ctx.store.set(cleSac(vers), b === undefined ? relireSac(a, PV_MAX) : fusionnerSacs(relireSac(a, PV_MAX), relireSac(b, PV_MAX)), { vite: true });
+    }
+    ctx.store.delete(cleSac(de), { vite: true });
+  });
+  // Relance de prestige : tout repart de zéro, le sac aussi (on revient les mains vides).
+  ctx.on("progression:relance", () => {
+    for (const k of ctx.store.keys("sac:")) ctx.store.delete(k, { vite: true });
+    for (const [id, sac] of sacs.entries()) {
+      if (!ctx.component("player")!.has(id)) continue;
+      Object.assign(sac, { arme: "", armes: "", munitions: 0, atours: "" });
+      const v = vies.get(id);
+      if (v) v.pv = v.max;
+      sauves.delete(id);
+      sauver(id);
+    }
   });
   ctx.on("player:leave", ({ id }) => {
+    sauver(id);
+    const compte = comptes.get(id);
+    if (compte && ecrivain.get(compte) === id) ecrivain.delete(compte);
+    comptes.delete(id);
+    sauves.delete(id);
     prochainTir.delete(id);
     chute.delete(id);
     series.delete(id);
@@ -377,5 +433,8 @@ export default function setup(ctx: ServerContext) {
         ctx.world.destroy(bid);
       }
     }
+
+    // 6. Les sacs qui ont changé (ramassage, tir, mort…) partent sous le compte de leur joueur.
+    for (const id of comptes.keys()) sauver(id);
   });
 }

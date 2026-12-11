@@ -5,7 +5,7 @@ import setup from "./server.js";
 
 type Row = Record<string, unknown>;
 
-function monde() {
+function monde(base = new Map<string, unknown>()) {
   const stores = new Map<string, Map<string, Row>>();
   const defaults = new Map<string, Row>();
   const store = (name: string) => {
@@ -29,6 +29,12 @@ function monde() {
   let n = 0;
   const ctx = {
     name: "combat",
+    store: {
+      get: (k: string) => (base.has(k) ? JSON.parse(JSON.stringify(base.get(k))) : undefined),
+      set: (k: string, v: unknown) => void base.set(k, JSON.parse(JSON.stringify(v))),
+      delete: (k: string) => void base.delete(k),
+      keys: (p = "") => [...base.keys()].filter((k) => k.startsWith(p)).sort(),
+    },
     log: vi.fn(),
     broadcast: vi.fn(),
     sendTo: vi.fn(),
@@ -63,12 +69,16 @@ function monde() {
   const tick = (k = 1) => {
     for (let i = 0; i < k; i++) ctx.emit("tick", { dt: 1 / 30, tick: 0 });
   };
-  const joueur = (id: string, x: number, y: number, z: number) => {
+  const joueur = (id: string, x: number, y: number, z: number, compte = `c_${id}`) => {
     store("player").add(id, { name: id.toUpperCase() });
     store("transform").add(id, { x, y, z, qx: 0, qy: 0, qz: 0, qw: 1 });
-    ctx.emit("player:join", { id, name: id, compte: `c_${id}` });
+    ctx.emit("player:join", { id, name: id, compte });
   };
-  return { ctx, store, inputs, handlers, tick, joueur };
+  const part = (id: string, compte = `c_${id}`) => {
+    ctx.emit("player:leave", { id, name: id, compte });
+    ctx.world.destroy(id);
+  };
+  return { ctx, store, inputs, handlers, tick, joueur, part, base };
 }
 
 describe("combat (serveur)", () => {
@@ -272,5 +282,86 @@ describe("combat : points d'accroche (boss, objets uniques)", () => {
     w.ctx.on("combat:ramasse", (q) => void ((q as { pris: boolean }).pris = true));
     w.tick();
     expect(w.store("butin").has(miettes)).toBe(false);
+  });
+
+  describe("le sac suit le compte", () => {
+    it("on retrouve armes, munitions, atours et pv en revenant, même après un redémarrage", () => {
+      const w = monde();
+      w.joueur("a", 50, -140, 50);
+      w.store("sac").add("a", { arme: "arbalete", armes: "pistolet,arbalete", munitions: 31, atours: "cape" });
+      w.store("vie").get("a")!.pv = 64;
+      w.tick();
+      w.part("a");
+      // Le serveur redémarre : un monde neuf, la même base.
+      const w2 = monde(w.base);
+      w2.joueur("a2", 0, 3, 0, "c_a");
+      expect(w2.store("sac").get("a2")).toMatchObject({ arme: "arbalete", armes: "pistolet,arbalete", munitions: 31, atours: "cape" });
+      expect(w2.store("vie").get("a2")!.pv).toBe(64);
+      // Un autre compte arrive les mains vides.
+      w2.joueur("b", 0, 3, 0);
+      expect(w2.store("sac").get("b")).toMatchObject({ arme: "", armes: "", munitions: 0, atours: "" });
+    });
+
+    it("mourir vide le sac pour de bon : on revient les mains vides", () => {
+      const w = monde();
+      w.joueur("a", 50, -140, 50);
+      w.store("sac").add("a", { arme: "pistolet", armes: "pistolet", munitions: 10 });
+      w.tick();
+      w.ctx.emit("combat:degats", { id: "a", montant: 500, par: "b", cause: "tir" });
+      w.tick();
+      w.part("a");
+      w.joueur("a2", 0, 3, 0, "c_a");
+      expect(w.store("sac").get("a2")).toMatchObject({ arme: "", armes: "", munitions: 0 });
+      expect(w.store("vie").get("a2")!.pv).toBe(PV_MAX);
+    });
+
+    it("partie reprise ailleurs : la nouvelle session lit le sac, l'ancienne n'écrit plus", () => {
+      const w = monde();
+      w.joueur("ici", 50, -140, 50, "c_x");
+      w.store("sac").add("ici", { arme: "pistolet", armes: "pistolet", munitions: 20 });
+      w.tick();
+      // La même personne reprend sur une autre machine, avant que l'ancienne session soit partie.
+      w.joueur("labas", 0, 3, 0, "c_x");
+      expect(w.store("sac").get("labas")).toMatchObject({ armes: "pistolet", munitions: 20 });
+      w.store("sac").get("labas")!.munitions = 12;
+      w.store("sac").get("ici")!.munitions = 0;
+      w.tick();
+      w.part("ici", "c_x");
+      w.tick();
+      expect((w.base.get("sac:c_x") as { munitions: number }).munitions).toBe(12);
+      w.part("labas", "c_x");
+      expect((w.base.get("sac:c_x") as { munitions: number }).munitions).toBe(12);
+    });
+
+    it("un sac abîmé ou d'une arme disparue est relu sans planter", () => {
+      const base = new Map<string, unknown>([["sac:c_a", { arme: "bazooka", armes: "bazooka,pistolet,toString", munitions: 5000, atours: "cape,chapeau", pv: -3 }]]);
+      const w = monde(base);
+      w.joueur("a", 0, 3, 0);
+      expect(w.store("sac").get("a")).toMatchObject({ arme: "pistolet", armes: "pistolet", munitions: 999, atours: "cape" });
+      expect(w.store("vie").get("a")!.pv).toBe(PV_MAX);
+    });
+
+    it("un invité qui rejoint son compte y verse son sac", () => {
+      const w = monde();
+      w.base.set("sac:c_invite", { arme: "mitraillette", armes: "mitraillette", munitions: 40, atours: "", pv: 30 });
+      w.base.set("sac:c_compte", { arme: "pistolet", armes: "pistolet", munitions: 5, atours: "cape", pv: 80 });
+      w.ctx.emit("compte:fusion", { de: "c_invite", vers: "c_compte" });
+      expect(w.base.has("sac:c_invite")).toBe(false);
+      expect(w.base.get("sac:c_compte")).toEqual({ arme: "pistolet", armes: "pistolet,mitraillette", munitions: 45, atours: "cape", pv: 80 });
+    });
+
+    it("la relance de prestige vide tous les sacs, en jeu comme en base", () => {
+      const w = monde();
+      w.base.set("sac:c_absent", { arme: "pistolet", armes: "pistolet", munitions: 5, atours: "", pv: 50 });
+      w.joueur("a", 50, -140, 50);
+      w.store("sac").add("a", { arme: "pistolet", armes: "pistolet", munitions: 10, atours: "cape" });
+      w.store("vie").get("a")!.pv = 20;
+      w.tick();
+      w.ctx.emit("progression:relance", { prestige: 1, par: "A" });
+      expect(w.store("sac").get("a")).toMatchObject({ arme: "", armes: "", munitions: 0, atours: "" });
+      expect(w.store("vie").get("a")!.pv).toBe(PV_MAX);
+      expect(w.base.has("sac:c_absent")).toBe(false);
+      expect(w.base.get("sac:c_a")).toMatchObject({ armes: "", munitions: 0 });
+    });
   });
 });

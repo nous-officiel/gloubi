@@ -41,7 +41,7 @@ vers tous les clients). Un joueur est une entité dont l'id est son id de sessio
 | `lumiere` | plugin `render` | `couleur`, `portee` (m), `intensite`, `dy` (hauteur au-dessus de l'entité), `nuit` (ne s'allume que la nuit), `vacille` (flamme) : une vraie lumière ; seules les plus proches de la caméra éclairent (6 à la fois), associe-la à une forme qui brille (`glow`) pour qu'elle se voie de loin |
 | `parachute` | plugin `parachute` | `ouvert` |
 | `vie` | plugin `combat` | `pv`, `max`, `nom` (pour une entité qui n'est pas un joueur : un boss… ; à 0 pv elle déclenche `combat:ko`) |
-| `sac` | plugin `combat` | `arme` (en main, `""` = poings), `armes` (séparées par des virgules), `munitions`, `atours` (ce qu'on porte : `cape`…) |
+| `sac` | plugin `combat` | `arme` (en main, `""` = poings), `armes` (séparées par des virgules), `munitions`, `atours` (ce qu'on porte : `cape`…). Gardé sous le compte du joueur (`sac:<compte>`, avec ses pv) : perdu seulement à la mort ou à la relance de prestige |
 | `butin` | plugin `combat` | `sorte` (une arme, `soin`, `munitions`), `retour` (s avant de réapparaître ; 0 = jamais), `attente` : un objet à ramasser en passant dessus |
 | `boss` | plugin `boss` | `espece`, `nom`, `mult` (multiplicateur), `phase`, `message` (ce qu'il dit), `teinte`, `haut`, `salle` : un boss en combat (il porte aussi `vie`) |
 | `enSalle` | plugin `boss` | `salle`, `fantome` : un joueur enfermé avec un boss (mort : dans les gradins) |
@@ -216,6 +216,10 @@ Chaque plugin a son espace. Les données survivent aux redémarrages et aux red�
 `set` ne touche pas au disque : appelle-le aussi souvent que tu veux, même à chaque tick. C'est
 l'état de la valeur au moment de la sauvegarde qui part en base (un crash brutal perd au plus une heure).
 Ce qui doit persister ou non (un monde, des scores) est le choix de chaque plugin.
+
+Ce qu'un joueur regretterait de perdre si le serveur plantait (son sac, ses captures) peut partir
+en base sans attendre l'heure : `ctx.store.set(clé, valeur, { vite: true })` (pareil pour `delete`)
+l'écrit dans les 10 s. Garde-le pour de petites valeurs, écrites quand elles changent.
 
 ### Ce qui appartient à un joueur : range-le sous son compte
 

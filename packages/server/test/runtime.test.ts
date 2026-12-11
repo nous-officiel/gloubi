@@ -74,6 +74,37 @@ describe("Store", () => {
     expect(() => a.set("x", undefined)).toThrow(/JSON/);
   });
 
+  it("`{ vite: true }` part en base sans attendre l'heure, le reste attend", () => {
+    const dir = mkdtempSync(join(tmpdir(), "gloubi-store-"));
+    const path = join(dir, "t.sqlite");
+    try {
+      const db = new Database(path, 0, 0);
+      const s = db.storeFor("p");
+      s.set("lent", 1);
+      s.set("sac", { armes: "pistolet" }, { vite: true });
+      s.set("ancien", 1);
+      db.flush();
+      s.delete("ancien", { vite: true });
+      db.flushSoon();
+      const lu = new Database(path, 0, 0);
+      expect(lu.storeFor("p").keys()).toEqual(["lent", "sac"]);
+      lu.close();
+      s.set("lent", 2);
+      s.set("sac", { armes: "arbalete" }, { vite: true });
+      db.flushSoon();
+      const lu2 = new Database(path, 0, 0);
+      expect(lu2.storeFor("p").get("sac")).toEqual({ armes: "arbalete" });
+      expect(lu2.storeFor("p").get("lent")).toBe(1); // pas encore
+      lu2.close();
+      db.close();
+      const fin = new Database(path, 0, 0);
+      expect(fin.storeFor("p").get("lent")).toBe(2);
+      fin.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("garde tout en mémoire et n'écrit sur disque qu'à la sauvegarde", () => {
     const dir = mkdtempSync(join(tmpdir(), "gloubi-store-"));
     const path = join(dir, "t.sqlite");
