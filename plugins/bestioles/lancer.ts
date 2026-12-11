@@ -7,7 +7,7 @@
  * la main, suit un arc et arrive sur ce point au bout de `dureeVol` secondes. Le serveur regarde
  * alors où est la bestiole : plus la bulle tombe près de son cœur, plus la capture est sûre.
  */
-import { DORT, ENBULLE, type Espece, ESSOUFFLEE, FLANE, FUIT } from "./especes.js";
+import { DORT, ENBULLE, type Espece, ESSOUFFLEE, FLANE, FUIT, GRONDE, SONNEE, TIRE } from "./especes.js";
 
 export interface V3 {
   x: number;
@@ -88,24 +88,31 @@ export function juger(ecart: number, e: Pick<Espece, "taille">): { precision: Pr
   return { precision: "rate", qualite: 0 };
 }
 
-/** Chance de base selon l'état : endormie, essoufflée, tranquille (elle ne t'a pas vu), en fuite. */
+/**
+ * Chance de base selon l'état : endormie, essoufflée (le Canigun : il recharge), sonnée,
+ * tranquille (elle ne t'a pas vu), en fuite (le Canigun : en garde, ou en train de tirer).
+ */
 export function chanceDeBase(e: Espece, etat: number): number {
   if (e.cle === "ronflaon") return e.chance; // seul ; à deux, à coup sûr (server.ts)
   if (etat === DORT) return 1;
-  if (etat === ESSOUFFLEE) return 0.9;
+  if (etat === ESSOUFFLEE || etat === SONNEE) return 0.9;
   if (etat === FLANE) return 0.75;
-  if (etat === FUIT) return e.chance;
+  if (etat === FUIT || etat === GRONDE || etat === TIRE) return e.chance;
   return 0; // ENBULLE : déjà prise dans une bulle
 }
 
+/** Trempée (la vague de la Flaquette) : des points de chance en plus. */
+export const BONUS_TREMPEE = 0.15;
+
 /**
  * Chance de capturer une bestiole de l'espèce `e` dans l'état `etat`, touchée avec cette
- * précision. Un lancer parfait ajoute 15 points ; un lancer au bord en retire jusqu'à 40 %.
+ * précision (et trempée ou non). Un lancer parfait ajoute 15 points ; un lancer au bord en retire
+ * jusqu'à 40 %.
  */
-export function chanceDeCapture(e: Espece, etat: number, precision: Precision, qualite: number): number {
+export function chanceDeCapture(e: Espece, etat: number, precision: Precision, qualite: number, trempee = false): number {
   if (etat === ENBULLE) return 0;
   if (precision === "frole" || precision === "rate") return 0;
-  const base = chanceDeBase(e, etat);
+  const base = Math.min(1, chanceDeBase(e, etat) + (trempee && e.cle !== "ronflaon" ? BONUS_TREMPEE : 0));
   if (e.cle === "ronflaon") return base;
   if (precision === "parfait") return Math.min(1, base + 0.15);
   return Math.min(1, base * qualite);

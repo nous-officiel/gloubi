@@ -1,13 +1,15 @@
 /**
- * La roue des bestioles : maintiens B, une roue s'ouvre au centre de l'écran avec les huit
- * espèces, chacune toujours à la même place (la mémoire des doigts fait le reste). Un coup de
- * souris vers une part la désigne (elle reste désignée, même si la souris revient au centre),
- * relâcher B l'appelle. Les touches 1 à 8 appellent directement, la molette fait défiler.
+ * La roue des bestioles : maintiens B, une roue s'ouvre au centre de l'écran avec les espèces
+ * de l'île, chacune toujours à la même place (la mémoire des doigts fait le reste). Une forme
+ * évoluée prend la place de l'espèce dont elle vient. Un coup de souris vers une part la désigne
+ * (elle reste désignée, même si la souris revient au centre), relâcher B l'appelle. Les touches
+ * 1 à 9 appellent directement, la molette fait défiler. Chaque part montre la famille (sa
+ * couleur), les étoiles du lien et la recharge du pouvoir.
  *
  * Ce fichier : la géométrie (pure, testée) et le dessin (DOM). client.ts branche le clavier,
  * la souris et ce qu'on envoie au serveur.
  */
-import { ESPECES, type Espece } from "./especes.js";
+import { type Espece, FAMILLES, SAUVAGES } from "./especes.js";
 
 /** Au-delà de cette distance au centre (px), la souris désigne une part. */
 export const ZONE_MORTE = 26;
@@ -91,6 +93,13 @@ export const CSS_ROUE = `
   background:conic-gradient(transparent calc(var(--k,1) * 360deg), #000a 0); }
 .bt-roue .icone .s { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font:800 13px system-ui; color:#fff; }
 .bt-roue .case .avec { position:absolute; right:4px; top:-4px; font-size:13px; }
+.bt-roue .case .etoiles { font-size:10px; letter-spacing:1px; color:#ffe36b; line-height:1; }
+.bt-roue .case .etoiles i { font-style:normal; color:#ffffff40; }
+.bt-roue .case .evo { position:absolute; left:50%; top:-14px; transform:translateX(-50%); padding:0 5px; border-radius:6px; background:#ffe36b; color:#3a2600;
+  font:800 9.5px system-ui; white-space:nowrap; animation:bt-evo 1.2s ease-in-out infinite; }
+@keyframes bt-evo { 50% { box-shadow:0 0 10px #ffe36b; } }
+.bt-roue .icone .fam { position:absolute; right:-3px; bottom:-1px; width:11px; height:11px; border-radius:50%; border:2px solid #0f2a1f; }
+.bt-roue .centre .fam { font-size:10px; font-weight:800; text-transform:uppercase; letter-spacing:.06em; }
 .bt-roue .centre { position:absolute; left:-70px; top:-70px; width:140px; height:140px; border-radius:50%; display:flex; flex-direction:column;
   align-items:center; justify-content:center; padding:10px; box-sizing:border-box; text-align:center; color:#eaffd9;
   font:600 11.5px/1.3 system-ui, sans-serif; background:radial-gradient(circle, #0f2a1ff2 60%, #0f2a1fc0); border:2px solid var(--c, #9be36a88);
@@ -107,14 +116,24 @@ export const CSS_ROUE = `
 `;
 
 export interface EtatCase {
+  /** Combien de bestioles de cette lignée (formes évoluées comprises). */
   n: number;
-  /** Secondes de recharge restantes (0 = prêt). */
+  /** La forme qu'on appelle depuis cette part (la plus évoluée qu'on ait). */
+  forme?: Espece;
+  /** Secondes de recharge restantes (0 = prêt), sur combien. */
   reste: number;
+  total: number;
+  /** Les étoiles du lien (0 à 3), et si elle peut évoluer. */
+  niveau: number;
+  evoluable: boolean;
 }
+
+/** « ★★☆ » : les étoiles du lien, en HTML sûr (pas de texte venu d'ailleurs). */
+export const etoiles = (n: number) => `${"★".repeat(n)}<i>${"★".repeat(Math.max(0, 3 - n))}</i>`;
 
 /** Construit la roue (cachée) et rend de quoi la mettre à jour. */
 export function creerRoue(parent: HTMLElement) {
-  const n = ESPECES.length;
+  const n = SAUVAGES.length;
   const ouv = (Math.PI * 2) / n;
   const racine = document.createElement("div");
   racine.className = "bt-roue";
@@ -129,7 +148,7 @@ export function creerRoue(parent: HTMLElement) {
     const p = document.createElementNS(SVG, "path");
     p.setAttribute("d", couronne(i * ouv, ouv - 0.035, R, r));
     p.setAttribute("class", "part");
-    p.style.setProperty("--c", ESPECES[i]!.couleur);
+    p.style.setProperty("--c", FAMILLES[SAUVAGES[i]!.famille].couleur);
     svg.append(p);
     parts.push(p);
   }
@@ -139,7 +158,7 @@ export function creerRoue(parent: HTMLElement) {
   svg.append(bord);
   racine.append(fond, svg);
 
-  const cases = ESPECES.map((e, i) => {
+  const cases = SAUVAGES.map((e, i) => {
     const c = document.createElement("div");
     c.className = "case";
     const rr = (R + r) / 2;
@@ -156,16 +175,16 @@ export function creerRoue(parent: HTMLElement) {
   manche.className = "manche";
   const aide = document.createElement("div");
   aide.className = "aide";
-  aide.innerHTML = "Vise une part à la souris, relâche <kbd>B</kbd> pour l'appeler · <kbd>1</kbd>…<kbd>8</kbd> direct · molette · clic droit : annuler";
+  aide.innerHTML = `Vise une part à la souris, relâche <kbd>B</kbd> pour l'appeler · <kbd>1</kbd>…<kbd>${n}</kbd> direct · molette · clic droit : annuler`;
   racine.append(centre, manche, aide);
   parent.append(racine);
 
   function dessinerCase(i: number, etat: EtatCase | undefined, actif: boolean) {
     const k = cases[i]!;
-    const cle = `${etat?.n ?? 0}|${Math.ceil(etat?.reste ?? 0)}|${actif}`;
+    const cle = `${etat?.n ?? 0}|${etat?.forme?.cle}|${Math.ceil(etat?.reste ?? 0)}|${actif}|${etat?.niveau}|${etat?.evoluable}`;
     if (k.cle === cle) return;
     k.cle = cle;
-    const e = k.e;
+    const e = etat?.forme ?? k.e;
     const connue = !!etat?.n;
     k.el.classList.toggle("inconnue", !connue);
     parts[i]!.classList.toggle("inconnue", !connue);
@@ -180,10 +199,16 @@ export function creerRoue(parent: HTMLElement) {
     blob.className = "bt-blob";
     blob.style.background = e.couleur;
     icone.append(blob);
+    if (connue) {
+      const fam = document.createElement("div");
+      fam.className = "fam";
+      fam.style.background = FAMILLES[e.famille].couleur;
+      icone.append(fam);
+    }
     if (connue && etat.reste > 0) {
       const rech = document.createElement("div");
       rech.className = "rech";
-      rech.style.setProperty("--k", String(1 - Math.min(1, etat.reste / e.pouvoir.recharge)));
+      rech.style.setProperty("--k", String(1 - Math.min(1, etat.reste / Math.max(0.1, etat.total))));
       const s = document.createElement("div");
       s.className = "s";
       s.textContent = `${Math.ceil(etat.reste)}`;
@@ -198,7 +223,20 @@ export function creerRoue(parent: HTMLElement) {
     nom.textContent = connue ? e.nom : "???";
     const sous = document.createElement("small");
     sous.textContent = connue ? `${e.pouvoir.nom} · ×${etat.n}` : "pas encore capturée";
-    k.el.append(num, icone, nom, sous);
+    k.el.append(num, icone, nom);
+    if (connue) {
+      const et = document.createElement("div");
+      et.className = "etoiles";
+      et.innerHTML = etoiles(etat.niveau);
+      k.el.append(et);
+    }
+    k.el.append(sous);
+    if (connue && etat.evoluable) {
+      const evo = document.createElement("span");
+      evo.className = "evo";
+      evo.textContent = "peut évoluer";
+      k.el.append(evo);
+    }
     if (actif) {
       const avec = document.createElement("span");
       avec.className = "avec";
@@ -229,22 +267,24 @@ export function creerRoue(parent: HTMLElement) {
     /** À chaque image, roue ouverte. `vise` : la part désignée ; `manche` : le point virtuel (px). */
     maj(etats: ReadonlyMap<string, EtatCase>, actif: string, vise: number | undefined, m: { x: number; y: number } | undefined) {
       for (let i = 0; i < n; i++) {
-        const e = ESPECES[i]!;
-        dessinerCase(i, etats.get(e.cle), actif === e.cle);
+        const e = SAUVAGES[i]!;
+        const et = etats.get(e.cle);
+        dessinerCase(i, et, !!actif && (actif === e.cle || actif === e.evolution));
         const v = vise === i;
         cases[i]!.el.classList.toggle("vise", v);
         parts[i]!.classList.toggle("vise", v && !!etats.get(e.cle)?.n);
       }
       manche.hidden = !m;
       if (m) manche.style.transform = `translate(${m.x}px, ${m.y}px)`;
-      const e: Espece | undefined = vise !== undefined ? ESPECES[vise] : ESPECES.find((x) => x.cle === actif);
-      const et = e ? etats.get(e.cle) : undefined;
+      const base: Espece | undefined = vise !== undefined ? SAUVAGES[vise] : SAUVAGES.find((x) => x.cle === actif || x.evolution === actif);
+      const et = base ? etats.get(base.cle) : undefined;
+      const e = et?.forme ?? base;
       const reste = Math.ceil(et?.reste ?? 0);
-      const cle = `${e?.cle}|${et?.n ?? 0}|${reste}|${actif}|${vise}`;
+      const cle = `${e?.cle}|${et?.n ?? 0}|${reste}|${actif}|${vise}|${et?.niveau}`;
       if (cle === centreCle) return;
       centreCle = cle;
       centre.replaceChildren();
-      centre.style.setProperty("--c", e && et?.n ? e.couleur : "#9be36a88");
+      centre.style.setProperty("--c", e && et?.n ? FAMILLES[e.famille].couleur : "#9be36a88");
       const ligne = (classe: string, texte: string, tag: "div" | "b" = "div") => {
         const d = document.createElement(tag);
         d.className = classe;
@@ -258,10 +298,12 @@ export function creerRoue(parent: HTMLElement) {
         ligne("", "???", "b");
         ligne("etat", e.habitat);
       } else {
+        ligne("fam", `${FAMILLES[e.famille].nom} · ${"★".repeat(et.niveau)}`);
         ligne("", e.nom, "b");
         ligne("pv", e.pouvoir.nom);
-        ligne("etat", e.pouvoir.texte);
-        ligne("etat", e.cle === actif ? "★ déjà avec toi" : reste > 0 ? `recharge : ${reste} s` : "pouvoir prêt");
+        ligne("etat", `${e.passif.nom} : ${e.passif.texte}`);
+        ligne("etat", e.cle === actif ? "déjà avec toi" : reste > 0 ? `recharge : ${reste} s` : "pouvoir prêt");
+        if (et.evoluable) ligne("etat", "★★★ : elle peut évoluer (bestiaire, B)");
       }
     },
   };
