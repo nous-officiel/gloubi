@@ -7,6 +7,9 @@
  *
  *   pnpm build && pnpm bench:client
  *   BENCH_BOTS=8 BENCH_SECONDS=10 pnpm bench:client
+ *   BENCH_SANS_GPU=1 pnpm bench:client   (temps processeur seul : la mesure stable, voir plus bas)
+ *   BENCH_QUALITE=basse                  (niveau du plugin qualite ; « haute » par défaut)
+ *   BENCH_TAILLE=1280x720                (taille de la fenêtre, 960x540 par défaut)
  *   (pour des noms de fonctions lisibles : pnpm --filter @gloubi/client exec vite build --minify false)
  */
 import { existsSync, writeFileSync } from "node:fs";
@@ -53,13 +56,19 @@ const loop = setInterval(() => {
 }, 1000 / 30);
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
-const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
+const [largeur, hauteur] = (process.env.BENCH_TAILLE ?? "960x540").split("x").map(Number);
+const page = await browser.newPage({ viewport: { width: largeur!, height: hauteur! } });
 const errors: string[] = [];
 page.on("pageerror", (e) => errors.push(e.message));
+// Qualité fixe (plugin qualite) : en auto, le rendu logiciel du headless la ferait tomber au minimum.
+await page.addInitScript(`localStorage.setItem("gloubi.qualite", ${JSON.stringify(process.env.BENCH_QUALITE ?? "haute")})`);
 await page.goto(`http://localhost:${port}/`);
 await page.waitForFunction(() => "gloubi" in globalThis, null, { timeout: 60_000 });
 await new Promise((r) => setTimeout(r, 4000)); // Havok, modèles, premières chutes
 
+// BENCH_SANS_GPU=1 : les appels de dessin sont comptés mais pas exécutés. En headless le rendu
+// est logiciel (lent, et il dispute le processeur au reste) : sans lui, le temps par image est celui
+// du processeur seul (Babylon, plugins, réseau). C'est la mesure stable pour comparer deux versions.
 // Instrumentation dans la page (en texte : le code transpilé par tsx ne tourne pas tel quel dans la page).
 await page.evaluate(`(() => {
   const g = globalThis.gloubi;
@@ -78,10 +87,24 @@ await page.evaluate(`(() => {
     };
   }
   m.draws = 0;
+  // Appels de dessin par passe : l'image, et chaque texture de rendu (carte d'ombres, halo…).
+  m.passes = {};
+  let passe = "image";
+  const suivre = (rtt) => {
+    if (!rtt || rtt.__bench) return;
+    rtt.__bench = 1;
+    rtt.onBeforeRenderObservable.add(() => { passe = rtt.name; });
+    rtt.onAfterRenderObservable.add(() => { passe = "image"; });
+  };
+  setInterval(() => {
+    for (const l of g.scene.lights) suivre(l.getShadowGenerator && l.getShadowGenerator() && l.getShadowGenerator().getShadowMap());
+    for (const e of g.scene.effectLayers || []) suivre(e._mainTexture);
+    for (const t of g.scene.customRenderTargets) suivre(t);
+  }, 500);
   const gl = g.engine._gl;
   if (gl) for (const k of ["drawElements", "drawElementsInstanced", "drawArrays", "drawArraysInstanced"]) {
     const o = gl[k].bind(gl);
-    gl[k] = function (...a) { m.draws++; return o(...a); };
+    gl[k] = function (...a) { m.draws++; m.passes[passe] = (m.passes[passe] || 0) + 1; ${process.env.BENCH_SANS_GPU ? "" : "return o(...a);"} };
   }
   const render = g.scene.render.bind(g.scene);
   g.scene.render = function (...a) {
@@ -108,10 +131,10 @@ await new Promise((r) => setTimeout(r, SECONDS * 1000));
 const { profile } = (await cdp.send("Profiler.stop")) as {
   profile: { nodes: Array<{ id: number; callFrame: { functionName: string; url: string; lineNumber: number }; children?: number[] }>; samples: number[]; timeDeltas: number[] };
 };
-const m = (await page.evaluate("({ ...globalThis.__m, frames: globalThis.__m.frames.slice(1) })")) as { frames: number[]; render: number; decode: number; decodes: number; bytes: number };
+const m = (await page.evaluate("({ ...globalThis.__m, frames: globalThis.__m.frames.slice(1) })")) as { frames: number[]; render: number; decode: number; decodes: number; bytes: number; draws: number; passes: Record<string, number> };
 const scene = (await page.evaluate(`(() => {
   const g = globalThis.gloubi, s = g.scene;
-  return { meshes: s.meshes.length, actifs: s.getActiveMeshes().length, materiaux: s.materials.length, textures: s.textures.length, lumieres: s.lights.length,
+  return { meshes: s.meshes.length, examines: s.getActiveMeshCandidates().length, actifs: s.getActiveMeshes().length, materiaux: s.materials.length, textures: s.textures.length, lumieres: s.lights.length,
     sommets: s.getTotalVertices(), entites: Object.keys(g.room.state.transform ? Object.fromEntries(g.room.state.transform) : {}).length };
 })()`)) as Record<string, number>;
 clearInterval(loop);
@@ -143,8 +166,9 @@ console.log(`\n=== bench client : ${BOTS} bots, ${SECONDS} s, ${frames.length} i
 console.log(`images : médiane ${pct(0.5).toFixed(1)} ms, p95 ${pct(0.95).toFixed(1)} ms, max ${pct(1).toFixed(1)} ms, > 50 ms : ${frames.filter((f) => f > 50).length}`);
 console.log(`décodage des patchs : ${(m.decode / SECONDS).toFixed(1)} ms/s (${m.decodes} patchs, ${(m.bytes / SECONDS / 1024).toFixed(1)} Ko/s)`);
 console.log(`scene.render (CPU, rendu logiciel en headless) : ${(m.render / frames.length).toFixed(1)} ms/image`);
-console.log(`scène : ${JSON.stringify(scene)}, ${((m as unknown as { draws: number }).draws / frames.length).toFixed(0)} appels de dessin par image`);
-console.log(`JS actif (profil) : ${((total / (SECONDS * 1000)) * 100).toFixed(0)} %, GC ${(((fn.get("(garbage collector)") ?? 0) / (SECONDS * 1000)) * 100).toFixed(0)} %`);
+console.log(`scène : ${JSON.stringify(scene)}`);
+console.log(`appels de dessin par image : ${(m.draws / frames.length).toFixed(0)} (${Object.entries(m.passes).map(([k, n]) => `${k} ${(n / frames.length).toFixed(0)}`).join(", ")})`);
+console.log(`JS actif (profil) : ${((total / (SECONDS * 1000)) * 100).toFixed(0)} %, soit ${(total / frames.length).toFixed(1)} ms par image, GC ${(((fn.get("(garbage collector)") ?? 0) / (SECONDS * 1000)) * 100).toFixed(0)} %`);
 console.log(`\nfonctions les plus coûteuses (temps propre, ms/s) :`);
 for (const [k, ms] of [...fn].filter(([k]) => !k.startsWith("(")).sort((a, b) => b[1] - a[1]).slice(0, 25)) console.log(`  ${(ms / SECONDS).toFixed(1).padStart(6)}  ${k}`);
 console.log(`\npar fichier (ms/s) :`);

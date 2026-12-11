@@ -838,7 +838,10 @@ export default function setup(ctx: ClientContext) {
     majEcran -= dtMs;
     if (majEcran <= 0) {
       majEcran = 250;
-      dessinerEcran();
+      // Redessiner et renvoyer 1024×576 pixels à la carte graphique ne sert que si on le voit.
+      const plans = ctx.scene.frustumPlanes;
+      const vu = !plans?.length || (ecran.isInFrustum(plans) && Vector3.Distance(ctx.camera.globalPosition, ecran.position) < 120);
+      if (vu) dessinerEcran();
     }
   });
 }

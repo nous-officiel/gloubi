@@ -211,7 +211,10 @@ export default function setup(ctx: ClientContext) {
     // On allume en douceur en entrant dans une salle, on éteint en sortant.
     const voulu = moi ? 0.85 : 0;
     projecteurs.intensity += (voulu - projecteurs.intensity) * Math.min(1, 0.004 * dtMs);
-    projecteurs.setEnabled(projecteurs.intensity > 0.01);
+    // Seulement quand ça change : Light.setEnabled repasse sur tous les meshes de la scène, même
+    // pour la même valeur (c'était ~1 ms par image pour rien).
+    const allumes = projecteurs.intensity > 0.01;
+    if (allumes !== projecteurs.isEnabled(false)) projecteurs.setEnabled(allumes);
     if (moi && bossId && b) {
       bandeau.style.display = "flex";
       const v = ctx.component("vie").get(bossId);

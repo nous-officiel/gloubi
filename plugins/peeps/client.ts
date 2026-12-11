@@ -3,12 +3,16 @@
  * à laquelle il appartient (rig.ts). Les parties sont des entités synchronisées par le
  * serveur ; sans elles (pas de physique), tout le modèle suit la tête.
  */
-import { Color3, LoadAssetContainerAsync, Matrix, Quaternion, Vector3, type AssetContainer, type InstantiatedEntries, type TransformNode } from "@babylonjs/core";
+import { BoundingInfo, Color3, LoadAssetContainerAsync, Matrix, Quaternion, Vector3, type AbstractMesh, type AssetContainer, type InstantiatedEntries, type TransformNode } from "@babylonjs/core";
 import "@babylonjs/loaders/glTF";
 import type { ClientContext, Pose as NetPose } from "@gloubi/client/context";
 import modelUrl from "./assets/peep.glb?url";
 import { BODY_SCALE, HEAD, NECK, PARTS, restPoses, SCALE, type Pose } from "./rig.js";
 import "./types.js";
+
+/** Distances (m) au-delà desquelles les os d'un pantin ne sont recalculés qu'une image sur 2, puis sur 4. */
+const LOD_PRES = 25;
+const LOD_LOIN = 60;
 
 /** Part de la couleur du joueur sur le modèle blanc (le reste : blanc, pour garder les détails). */
 const TINT = 0.65;
@@ -24,6 +28,9 @@ interface BoneLink {
 
 interface Peep {
   entries: InstantiatedEntries;
+  meshes: AbstractMesh[];
+  /** Images restantes avant de recalculer les os (pantins lointains : pas à chaque image). */
+  attente: number;
   root: TransformNode;
   armature: TransformNode;
   bones: BoneLink[];
@@ -59,8 +66,14 @@ export default function setup(ctx: ClientContext) {
     const root = entries.rootNodes[0] as TransformNode;
     root.position.setAll(0);
     const tint = Color3.Lerp(Color3.White(), Color3.FromHexString(/^#[0-9a-f]{6}$/i.test(color) ? color : "#ffffff"), TINT);
-    for (const mesh of root.getChildMeshes()) {
-      mesh.alwaysSelectAsActiveMesh = true; // les os l'emmènent loin de sa boîte englobante d'origine
+    const meshes = root.getChildMeshes();
+    for (const mesh of meshes) {
+      // Les os emmènent le corps loin de sa boîte englobante de repos (il pend, se retourne avec la
+      // tête) : on l'agrandit de sa propre taille dans chaque direction plutôt que de dessiner
+      // le pantin toujours, même dans le dos de la caméra.
+      const { minimum, maximum } = mesh.getBoundingInfo();
+      const marge = maximum.subtract(minimum);
+      mesh.setBoundingInfo(new BoundingInfo(minimum.subtract(marge), maximum.add(marge)));
       const mat = mesh.material as unknown as Record<string, unknown> | null;
       if (mat && "albedoColor" in mat) mat.albedoColor = tint;
       else if (mat && "baseColor" in mat) mat.baseColor = tint;
@@ -95,7 +108,7 @@ export default function setup(ctx: ClientContext) {
       const offset = boneRest.multiply(partRest.invert());
       bones.push({ node, part, offset, parent: nodes.indexOf(node.parent as TransformNode) });
     }
-    return { entries, root, armature, bones, shown: new Map() };
+    return { entries, meshes, attente: 0, root, armature, bones, shown: new Map() };
   }
 
   function dispose(p: Peep) {
@@ -112,6 +125,8 @@ export default function setup(ctx: ClientContext) {
 
   ctx.onFrame(() => {
     const transforms = ctx.component("transform");
+    const cam = ctx.camera.globalPosition;
+    const plans = ctx.scene.frustumPlanes;
     for (const [id, info] of ctx.component("peep").entries()) {
       const head = transforms.get(id);
       if (!head || !container) continue;
@@ -121,6 +136,19 @@ export default function setup(ctx: ClientContext) {
 
       // 1. Pose de chaque partie : celle de son entité, ou à défaut collée à la tête.
       const headPose = follow(p, "head", id, head);
+
+      // Niveau de détail : la tête suit à chaque image, mais les os d'un pantin hors champ ne sont
+      // pas recalculés, et ceux d'un pantin lointain une image sur 2 ou 4 (on ne voit pas la
+      // différence à cette taille ; c'est ~20 os × 4 matrices par pantin et par image).
+      if (id !== ctx.selfId) {
+        const d = Vector3.Distance(headPose.pos, cam);
+        const visible = !plans || p.meshes.some((m) => m.isInFrustum(plans));
+        if (!visible || --p.attente > 0) {
+          p.root.position.copyFrom(headPose.pos);
+          continue;
+        }
+        p.attente = d < LOD_PRES ? 1 : d < LOD_LOIN ? 2 : 4;
+      }
       for (const [name, r] of rest) {
         if (name === "head") continue;
         const e = rig?.get(name);
