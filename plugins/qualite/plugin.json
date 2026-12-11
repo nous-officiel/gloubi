@@ -1,6 +1,6 @@
 {
   "name": "qualite",
-  "description": "Garde le jeu fluide : mesure les images par seconde et, si la machine peine, baisse la qualité d'un cran (ombres, halo, résolution), puis la remonte quand elle a de la marge. Petit compteur en bas à droite : un clic choisit auto, haute, moyenne ou basse.",
+  "description": "Garde le jeu fluide : mesure les images par seconde et, si la machine peine, baisse la qualité d'un cran (ombres, halo, et la résolution seulement si la carte graphique est en cause), puis la remonte quand elle a de la marge. Petit compteur à côté du pseudo : un clic choisit auto, haute, moyenne ou basse.",
   "dependsOn": [],
   "priority": 20
 }

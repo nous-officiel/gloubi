@@ -85,3 +85,31 @@ export class Regulateur {
 
   private derniereHausse = -Infinity;
 }
+
+/**
+ * Qui bride la machine : le processeur ou la carte graphique ? Baisser la résolution ne soulage
+ * que la carte graphique. Sur une machine bridée par le processeur (le cas le plus courant ici :
+ * physique, réseau, préparation des images), elle rendrait l'image floue sans gagner une image.
+ *
+ * On compare le temps de calcul d'une image côté processeur à l'intervalle entre deux images :
+ * s'il en remplit l'essentiel, c'est lui. Sinon, l'image attend la carte graphique. Avec une marge
+ * entre les deux seuils, pour ne pas changer d'avis à chaque fenêtre.
+ */
+export class Goulot {
+  /** Faux tant qu'on n'a pas vu la carte graphique faire attendre : pleine résolution. */
+  carteGraphique = false;
+
+  /** `msProcesseur` : temps moyen de calcul d'une image ; `ips` : images par seconde mesurées. */
+  mesure(msProcesseur: number, ips: number): boolean {
+    if (!(ips > 0) || !(msProcesseur > 0)) return this.carteGraphique;
+    const part = msProcesseur / (1000 / ips);
+    if (part < 0.5) this.carteGraphique = true;
+    else if (part > 0.8) this.carteGraphique = false;
+    return this.carteGraphique;
+  }
+
+  /** La résolution à appliquer pour ce niveau. */
+  resolution(niveau: Niveau): number {
+    return this.carteGraphique ? niveau.resolution : 1;
+  }
+}
