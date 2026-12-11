@@ -31,7 +31,7 @@ vers tous les clients). Un joueur est une entité dont l'id est son id de sessio
 
 | Composant | Défini par | Champs |
 |---|---|---|
-| `player` | cœur | `name` |
+| `player` | cœur | `name` (le pseudo ; il peut changer en jeu, voir `pseudo:change`) |
 | `transform` | cœur | `x y z` (position), `qx qy qz qw` (rotation, quaternion) — éphémère |
 | `shape` | plugin `render` | `kind` (`box`/`sphere`/`ellipsoid`/`cylinder`/`cone`/`torus`, tailles détaillées dans `plugins/render/types.ts`), `sx sy sz`, `color` (`#rrggbb`), `glow` (0 à 1 : brille, même la nuit) |
 | `body` | plugin `physics` | `shape` (`box`/`sphere`/`capsule`/`cylinder`), `sx sy sz`, `mass` (0 = fixe), `friction`, `restitution`, `lockRotation`, `layers` `collidesWith` (masques de collision), `kinematic` (fixe que tu déplaces toi-même à chaque tick : plateforme, bras tournant), `gravity` (pesanteur du corps : 1 normal, 0 flotte, -1 tombe vers le haut ; « le bas » est le centre de la planète, voir `plugins/physics/planete.ts`) |
@@ -156,6 +156,9 @@ des autres plugins (« ce joueur va prendre 10 dégâts, quelqu'un veut changer 
 | `progression:fait` | `{ id, titre, par }` | un objectif vient d'être terminé |
 | `progression:difficulte` | `{ facteur, prestige }` | à émettre : remplit la difficulté du moment (1 sans prestige) |
 | `progression:relance` | `{ prestige, par }` | le bouton de l'Île Céleste a relancé la partie : efface ton état de partie |
+| `pseudo:demande` | `{ id, avant, apres, refus? }` | un joueur veut changer de pseudo (touche N) ; mets `refus` (une phrase) pour l'en empêcher |
+| `pseudo:change` | `{ id, avant, apres }` | un joueur a changé de pseudo : déplace ce que tu ranges sous l'ancien |
+| `chat:annonce` | `{ texte }` | à émettre : une ligne d'annonce dans le chat, sans auteur |
 
 Déclare les tiens dans `types.ts`, préfixés par ton nom de plugin :
 

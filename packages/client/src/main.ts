@@ -132,7 +132,9 @@ async function start() {
       .catch(() => "?"),
     new Client(SERVER_URL).joinOrCreate("world", { name }) as Promise<Room>,
   ]);
-  hud.setTitle(`gloubi ${version} — ${name} (${engine.isWebGPU ? "WebGPU" : "WebGL"})`);
+  const title = (n: string) => `gloubi ${version} — ${n} (${engine.isWebGPU ? "WebGPU" : "WebGL"})`;
+  let shownName = name;
+  hud.setTitle(title(name));
   room.onLeave(() => void waitForServerThenReload());
   // Les messages d'un plugin sans client.ts (ou désactivé) ne doivent pas polluer la console.
   room.onMessage("*", () => {});
@@ -227,6 +229,9 @@ async function start() {
       console.error("[gloubi] réseau :", err);
     }
     for (const fn of frameFns) fn(dt);
+    // Un plugin peut changer le pseudo en jeu (composant `player`) : le titre du HUD suit.
+    const current = (state.player?.get(room.sessionId) as { name?: string } | undefined)?.name;
+    if (current && current !== shownName) hud.setTitle(title((shownName = current)));
     scene.render();
   });
 }

@@ -1,0 +1,6 @@
+{
+  "name": "pseudo",
+  "description": "Changer de pseudo en jeu (touche N ou clic sur son nom en haut à gauche) : le nouveau nom apparaît tout de suite chez tout le monde, au-dessus des têtes et dans le chat. Pas de pseudo vide, trop long ou déjà pris par un joueur connecté.",
+  "dependsOn": [],
+  "priority": 0
+}

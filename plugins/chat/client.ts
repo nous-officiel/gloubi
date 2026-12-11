@@ -16,9 +16,12 @@ export default function setup(ctx: ClientContext) {
 
   const show = (line: ChatLine) => {
     const div = document.createElement("div");
-    const who = document.createElement("b");
-    who.textContent = `${line.name} : `;
-    div.append(who, document.createTextNode(line.text)); // textContent : pas d'injection HTML
+    if (line.name) {
+      const who = document.createElement("b");
+      who.textContent = `${line.name} : `;
+      div.append(who);
+    } else div.style.cssText = "font-style:italic;color:#ffe08a"; // annonce (chat:annonce)
+    div.append(document.createTextNode(line.text)); // textContent : pas d'injection HTML
     log.appendChild(div);
     while (log.childElementCount > MAX_LINES) log.firstElementChild?.remove();
   };

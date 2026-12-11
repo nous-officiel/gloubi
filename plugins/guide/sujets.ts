@@ -41,7 +41,7 @@ export const SUJETS: Sujet[] = [
     cle: "bases",
     titre: "Les bases",
     emoji: "🎮",
-    motsCles: "touche touches clavier bouger deplacer sauter camera zoom chat parler commencer debut aide controle souris",
+    motsCles: "touche touches clavier bouger deplacer sauter camera zoom chat parler commencer debut aide controle souris pseudo nom renommer",
     touches: [
       ["ZQSD / flèches", "se déplacer"],
       ["Espace", "sauter (et ouvrir le parachute en tombant)"],
@@ -51,6 +51,7 @@ export const SUJETS: Sujet[] = [
       ["I", "ouvrir la marmite à gloubis, de n'importe où"],
       ["O", "voir les objectifs communs"],
       ["G", "faire grève (ou reprendre le travail)"],
+      ["N", "changer de pseudo"],
     ],
     questions: [
       {
@@ -64,6 +65,10 @@ export const SUJETS: Sujet[] = [
       {
         q: "On a des objectifs ?",
         r: "Oui, communs à tout le monde : touche O. Vaincre le Maestro, produire des gloubis, lancer des fusées… À 100 %, un bouton apparaît sur l'Île Céleste et relance la partie en plus dur (prestige).",
+      },
+      {
+        q: "Comment changer de pseudo ?",
+        r: "Touche N (ou clic sur ton nom, en haut à gauche). Tout le monde voit le nouveau tout de suite, et ton navigateur le retient. Il doit être libre : pas celui d'un joueur présent. Ton bestiaire te suit ; ce que la compta te doit reste sous l'ancien nom.",
       },
       {
         q: "Un bandeau rouge s'affiche…",

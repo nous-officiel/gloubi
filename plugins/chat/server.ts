@@ -6,6 +6,7 @@ const HISTORY = 30;
 
 /** Message diffusé aux clients. */
 export interface ChatLine {
+  /** Vide pour une annonce (`chat:annonce`). */
   name: string;
   text: string;
   at: number;
@@ -15,6 +16,8 @@ declare module "@gloubi/shared" {
   interface GameEvents {
     /** Un joueur a écrit dans le chat (serveur). */
     "chat:said": { id: string; name: string; text: string };
+    /** À émettre (serveur) : une ligne d'annonce dans le chat, sans auteur (« 📛 X s'appelle maintenant Y »). */
+    "chat:annonce": { texte: string };
   }
 }
 
@@ -31,6 +34,11 @@ export default function setup(ctx: ServerContext) {
   };
 
   ctx.on("player:join", ({ id }) => ctx.sendTo(id, "history", history));
+
+  ctx.on("chat:annonce", ({ texte }) => {
+    const clean = texte.trim().slice(0, MAX_LENGTH);
+    if (clean) post({ name: "", text: clean, at: Date.now() });
+  });
 
   ctx.onMessage("say", Say, (from, { text }) => {
     const clean = text.trim().slice(0, MAX_LENGTH);
