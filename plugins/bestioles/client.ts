@@ -452,7 +452,7 @@ export default function setup(ctx: ClientContext) {
         const echelle = 0.8 * s;
         const decale = e.vol > 0 ? 0 : e.taille * 0.45 * echelle;
         m.racine.position.copyFrom(pos).subtractInPlace(u.scale(decale));
-        anime(m, performance.now() / 1000, DORT, 0, echelle);
+        anime(m, performance.now() / 1000, ENBULLE, 0, echelle);
       },
       () => {
         fx.jaillir(bulle.position, "#ffe36b", 8, { vitesse: 2, duree: 0.4, taille: 0.08 });
@@ -1167,6 +1167,6 @@ export default function setup(ctx: ClientContext) {
     v.m.racine.rotationQuaternion!.copyFrom(c.mesh.rotationQuaternion!);
     const bas = v.e.vol > 0 ? 0 : v.e.taille * 0.48 * echelle;
     v.m.racine.position.copyFrom(milieu).subtractInPlace(up.scale(bas));
-    anime(v.m, temps, DORT, 0, echelle);
+    anime(v.m, temps, ENBULLE, 0, echelle);
   }
 }
