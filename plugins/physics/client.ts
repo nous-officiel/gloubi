@@ -24,7 +24,7 @@ import {
 import HavokPhysics from "@babylonjs/havok";
 import havokWasm from "@babylonjs/havok/lib/esm/HavokPhysics.wasm?url";
 import type { ClientContext, GameEvents, Predictor } from "@gloubi/client/context";
-import { applyGravity, bodyKey, brake, type Flight, gravite, hautDe, isKinematic, jointKey, makeJoint, makeShape, type Maillage, pilot, poserSol, raycast, SANS_PESANTEUR, type Sols, SUB_STEPS, type Terrain } from "./sim.js";
+import { applyGravity, type BodySpec, brake, copyBody, type Flight, gravite, hautDe, isKinematic, jointKey, makeJoint, makeShape, type Maillage, pilot, poserSol, raycast, sameBody, SANS_PESANTEUR, type Sols, SUB_STEPS, type Terrain } from "./sim.js";
 import "./types.js";
 
 /** Ce que devient un corps dans la simulation locale. */
@@ -37,11 +37,20 @@ type Kind =
 /** Un groupe (objet, pantin) devient « near » à moins de NEAR_IN m de notre tête, redevient « proxy » au-delà de NEAR_OUT. */
 const NEAR_IN = 4;
 const NEAR_OUT = 6;
+/**
+ * Bulle de simulation : le décor et les proxies n'entrent dans le monde simulé qu'à moins de
+ * BULLE_IN m de notre tête (bord du corps compris), et en sortent au-delà de BULLE_OUT. La
+ * prédiction rejoue plusieurs pas à chaque état reçu : avec les ~2 000 corps du monde dans
+ * Havok, c'était le premier coût d'une image chez un joueur. Les rayons (caméra, visée) passent
+ * aussi par un second monde, jamais simulé, qui garde tout le décor.
+ */
+const BULLE_IN = 40;
+const BULLE_OUT = 55;
 
 interface Local extends Flight {
   node: TransformNode;
   body: PhysicsBody;
-  key: string;
+  spec: BodySpec;
   kind: Kind;
   /** Dernière position serveur appliquée (décor et proxies). */
   at: { x: number; y: number; z: number; qx: number; qy: number; qz: number; qw: number };
@@ -79,6 +88,16 @@ function start(ctx: ClientContext, havok: unknown, early: Early) {
   const plugin = new HavokPlugin(false, havok);
   scene.enablePhysics(SANS_PESANTEUR.clone(), plugin); // pesanteur : `gravite` (sim.ts), comme le serveur
   const physics = scene.getPhysicsEngine()!;
+  // Le monde des rayons : tout le décor et ce qui bouge loin, posés là où le serveur les voit.
+  // Jamais simulé ; un pas minuscule, avant un rayon, seulement si quelque chose y a bougé
+  // (Havok ne met à jour ses boîtes de recherche qu'à un pas).
+  const sceneR = new Scene(ctx.engine);
+  EngineStore._LastCreatedScene = ctx.scene;
+  new FreeCamera("physics-rayons-unused", Vector3.Zero(), sceneR);
+  const pluginR = new HavokPlugin(false, havok);
+  sceneR.enablePhysics(SANS_PESANTEUR.clone(), pluginR);
+  const physicsR = sceneR.getPhysicsEngine()!;
+  let rayonsAJour = false;
 
   const bodies = ctx.component("body");
   const joints = ctx.component("joint");
@@ -90,14 +109,30 @@ function start(ctx: ClientContext, havok: unknown, early: Early) {
   const locals = new Map<string, Local>();
 
   const sols: Sols = new Map();
-  early.sol = (s) => poserSol(scene, sols, s);
+  const solsR: Sols = new Map();
+  early.sol = (s) => {
+    poserSol(scene, sols, s);
+    poserSol(sceneR, solsR, s);
+    rayonsAJour = false;
+  };
   for (const s of early.sols.values()) early.sol(s);
   early.sols.clear();
-  early.raycast = (q) =>
-    raycast(physics as never, (body) => {
-      for (const [id, l] of locals) if (l.body === body) return id;
-      return "";
-    }, q);
+  const idDe = (corps: Map<string, { body: PhysicsBody }>) => (body: PhysicsBody) => {
+    for (const [id, l] of corps) if (l.body === body) return id;
+    return "";
+  };
+  early.raycast = (q) => {
+    if (!rayonsAJour) {
+      (physicsR as unknown as { _step(dt: number): void })._step(1e-4);
+      rayonsAJour = true;
+    }
+    // Les deux mondes, et le point touché le plus proche : nos corps et ce qui est près sont
+    // simulés (monde prédit), le décor lointain n'est que dans le monde des rayons.
+    raycast(physicsR as never, idDe(rayons), q);
+    const loin = q.hit;
+    raycast(physics as never, idDe(locals), q);
+    if (loin && (!q.hit || loin.distance < q.hit.distance)) q.hit = loin;
+  };
   const constraints = new Map<string, { constraint: Physics6DoFConstraint; self: PhysicsBody; to: PhysicsBody; key: string }>();
 
   /**
@@ -141,14 +176,26 @@ function start(ctx: ClientContext, havok: unknown, early: Early) {
     locals.delete(id);
   }
 
-  const place = (l: Local, t: Local["at"]) => {
+  /** Monde des rayons : un corps fixe par corps du décor ou proxy, quelle que soit la distance. */
+  const rayons = new Map<string, { node: TransformNode; body: PhysicsBody; spec: BodySpec; at: Local["at"] }>();
+  const detruireRayon = (id: string) => {
+    const r = rayons.get(id);
+    if (!r) return;
+    r.body.shape?.dispose();
+    r.body.dispose();
+    r.node.dispose();
+    rayons.delete(id);
+    rayonsAJour = false;
+  };
+
+  const place = (l: { node: TransformNode; body: PhysicsBody }, t: Local["at"]) => {
     l.node.position.set(t.x, t.y, t.z);
     // Les composantes arrivent arrondies (transform quantifié) : un quaternion pas tout à fait
     // unitaire fausse Havok (le corps dérivait de 50 cm en quelques pas). On le renormalise.
     l.node.rotationQuaternion!.set(t.qx, t.qy, t.qz, t.qw).normalize();
     l.node.computeWorldMatrix(true);
     l.body.disablePreStep = false; // le temps de téléporter le corps là où est le nœud
-    plugin.setPhysicsBodyTransformation(l.body, l.node);
+    (l.body.transformNode.getScene() === sceneR ? pluginR : plugin).setPhysicsBodyTransformation(l.body, l.node);
     l.body.disablePreStep = true;
   };
   const changed = (a: Local["at"], t: Local["at"]) =>
@@ -162,13 +209,29 @@ function start(ctx: ClientContext, havok: unknown, early: Early) {
   let groupAnchor = new Map<string, string>();
 
   /** Met la simulation locale au niveau des composants : corps créés, changés, déplacés. */
+  // Les groupes articulés ne changent que quand des corps ou des articulations vont et viennent :
+  // on ne les recalcule qu'alors (et une fois par seconde, au cas où une articulation change de cible).
+  let groupes: { anchorOf: Map<string, string>; ancres: string[] } | undefined;
+  let groupesAge = 0;
+  const perimes = () => void (groupes = undefined);
+  bodies.onAdd(perimes);
+  bodies.onRemove(perimes);
+  joints.onAdd(perimes);
+  joints.onRemove(perimes);
+
   function sync() {
-    const anchorOf = anchors();
+    const now = performance.now();
+    if (!groupes || now - groupesAge > 1000) {
+      const a = anchors();
+      groupes = { anchorOf: a, ancres: [...new Set(a.values())] };
+      groupesAge = now;
+    }
+    const anchorOf = groupes.anchorOf;
     const mine = bodies.get(self) ? anchorOf.get(self) : undefined;
     // Groupes proches de notre tête : simulés en entier (pantins compris), pour qu'on puisse les pousser.
     const head = locals.get(self)?.node.position ?? transforms.get(self);
     const near = new Set<string>();
-    for (const anchor of new Set(anchorOf.values())) {
+    for (const anchor of groupes.ancres) {
       const t = transforms.get(anchor);
       if (!head || !t || anchor === mine) continue;
       if (Math.hypot(t.x - head.x, t.y - head.y, t.z - head.z) < (nearAnchors.has(anchor) ? NEAR_OUT : NEAR_IN)) near.add(anchor);
@@ -177,15 +240,50 @@ function start(ctx: ClientContext, havok: unknown, early: Early) {
     groupAnchor = anchorOf;
 
     for (const id of locals.keys()) if (!bodies.get(id) || !transforms.get(id)) destroy(id);
+    for (const id of rayons.keys()) if (!bodies.get(id) || !transforms.get(id)) detruireRayon(id);
     for (const [id, b] of bodies.entries()) {
       const t = transforms.get(id);
       if (!t) continue;
       const anchor = anchorOf.get(id)!;
       const kind: Kind =
         b.mass <= 0 ? (isKinematic(b) ? "proxy" : "static") : anchor === mine ? "self" : near.has(anchor) ? "near" : "proxy";
-      const key = `${bodyKey(b)}|${kind}`;
+      const fixe = kind === "static" || kind === "proxy";
+
+      // Monde des rayons : tout ce qui n'est pas simulé ici, où qu'il soit.
+      const r = rayons.get(id);
+      if (!fixe) {
+        if (r) detruireRayon(id);
+      } else if (r && sameBody(r.spec, b)) {
+        if (changed(r.at, t)) {
+          Object.assign(r.at, { x: t.x, y: t.y, z: t.z, qx: t.qx, qy: t.qy, qz: t.qz, qw: t.qw });
+          place(r, r.at);
+          rayonsAJour = false;
+        }
+      } else {
+        detruireRayon(id);
+        const node = new TransformNode(`rayon-${id}`, sceneR);
+        node.position.set(t.x, t.y, t.z);
+        node.rotationQuaternion = new Quaternion(t.qx, t.qy, t.qz, t.qw).normalize();
+        const body = new PhysicsBody(node, PhysicsMotionType.STATIC, false, sceneR);
+        body.shape = makeShape(b, sceneR);
+        body.disablePreStep = true;
+        body.disableSync = true;
+        rayons.set(id, { node, body, spec: copyBody(b), at: { x: t.x, y: t.y, z: t.z, qx: t.qx, qy: t.qy, qz: t.qz, qw: t.qw } });
+        rayonsAJour = false;
+      }
+
+      // Monde simulé : nos corps, ce qui est près, et le décor dans la bulle.
+      if (fixe) {
+        const rayon = Math.hypot(b.sx, b.sy, b.sz) / 2;
+        const d = head ? Math.hypot(t.x - head.x, t.y - head.y, t.z - head.z) - rayon : 0;
+        if (d > (locals.has(id) ? BULLE_OUT : BULLE_IN)) {
+          if (locals.has(id)) destroy(id);
+          continue;
+        }
+      }
       const existing = locals.get(id);
-      if (existing && existing.key === key) {
+      // Comparer champ à champ : fabriquer un texte par corps (~2 000) à chaque image coûtait cher.
+      if (existing && existing.kind === kind && sameBody(existing.spec, b)) {
         if (kind === "self" || kind === "near") applyGravity(existing, b.gravity);
         // Décor et proxies suivent le serveur (nos corps et ce qui est proche sont simulés).
         if ((kind === "static" || kind === "proxy") && changed(existing.at, t)) {
@@ -204,7 +302,11 @@ function start(ctx: ClientContext, havok: unknown, early: Early) {
       body.shape = makeShape(b, scene);
       if (dynamic) body.setMassProperties({ mass: b.mass, ...(b.lockRotation ? { inertia: Vector3.Zero() } : {}) });
       body.disablePreStep = true;
-      const local: Local = { node, body, key, kind, at: { x: t.x, y: t.y, z: t.z, qx: t.qx, qy: t.qy, qz: t.qz, qw: t.qw } };
+      // Décor et proxies : c'est nous qui les posons (place). Babylon relisait leur position dans
+      // Havok après chaque sous-pas, pour les ~2 000 corps du monde, à chaque pas prédit et à
+      // chaque pas rejoué : le premier coût de la prédiction (voir la trace de perf).
+      body.disableSync = !dynamic;
+      const local: Local = { node, body, spec: copyBody(b), kind, at: { x: t.x, y: t.y, z: t.z, qx: t.qx, qy: t.qy, qz: t.qz, qw: t.qw } };
       if (dynamic) applyGravity(local, b.gravity);
       locals.set(id, local);
     }

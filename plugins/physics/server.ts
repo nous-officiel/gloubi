@@ -34,7 +34,7 @@ import {
 } from "@babylonjs/core";
 import HavokPhysics from "@babylonjs/havok";
 import type { ServerContext } from "@gloubi/server/context";
-import { applyGravity, bodyKey, brake, type Flight, fly, gravite, hasRest, hautDe, isKinematic, jointKey, makeJoint, makeShape, pilot, poserSol, raycast, restOf, SANS_PESANTEUR, type Sols, SUB_STEPS } from "./sim.js";
+import { applyGravity, bodyKey, brake, copyBody, type BodySpec, type Flight, fly, gravite, hasRest, hautDe, isKinematic, jointKey, makeJoint, makeShape, pilot, poserSol, raycast, restOf, SANS_PESANTEUR, sameBody, type Sols, SUB_STEPS } from "./sim.js";
 import "./types.js";
 
 const EPSILON = 1e-3;
@@ -222,6 +222,9 @@ export default async function setup(ctx: ServerContext) {
       const body = new PhysicsBody(node, motion, false, scene);
       body.shape = makeShape(b, scene);
       if (b.mass > 0) body.setMassProperties({ mass: b.mass, ...(b.lockRotation ? { inertia: Vector3.Zero() } : {}) });
+      // Un corps fixe ne bouge pas dans Havok : inutile que Babylon relise sa position après
+      // chaque sous-pas (le décor, l'immense majorité des corps). Téléporté, il suit son nœud.
+      body.disableSync = motion === PhysicsMotionType.STATIC;
       const sim: Sim = { node, body, key: bodyKey(b), spec: copyBody(b), last: { x: t.x, y: t.y, z: t.z }, dynamic: motion === PhysicsMotionType.DYNAMIC, calme: 0 };
       if (motion === PhysicsMotionType.ANIMATED) {
         body.setPrestepType(PhysicsPrestepType.ACTION);
@@ -374,9 +377,3 @@ export default async function setup(ctx: ServerContext) {
   });
 }
 
-type BodySpec = Parameters<typeof bodyKey>[0];
-const copyBody = (b: BodySpec): BodySpec => ({ shape: b.shape, sx: b.sx, sy: b.sy, sz: b.sz, mass: b.mass, lockRotation: b.lockRotation, layers: b.layers, collidesWith: b.collidesWith, kinematic: b.kinematic }) as BodySpec;
-/** Mêmes champs que `bodyKey`, sans fabriquer de texte. */
-function sameBody(a: BodySpec, b: BodySpec): boolean {
-  return a.shape === b.shape && a.sx === b.sx && a.sy === b.sy && a.sz === b.sz && a.mass === b.mass && a.lockRotation === b.lockRotation && a.layers === b.layers && a.collidesWith === b.collidesWith && a.kinematic === b.kinematic;
-}

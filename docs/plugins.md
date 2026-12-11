@@ -257,8 +257,10 @@ fait quoi, utilise le pseudo (`player.name`) ; pour retrouver ce qui est à lui,
 
 ### Rester fluide
 
-`pnpm build && BENCH_SANS_GPU=1 pnpm bench:client` mesure le temps processeur d'une image et les
-appels de dessin par passe (image, ombres, halo) : compare avant et après ton plugin.
+`pnpm build && BENCH_SANS_GPU=1 BENCH_LATENCE=40 pnpm bench:client` mesure le temps processeur d'une
+image et les appels de dessin par passe (image, ombres, halo) : compare avant et après ton plugin.
+`BENCH_LATENCE` simule un serveur distant (ms dans chaque sens) : sans elle, la prédiction ne
+rejoue presque rien et paraît gratuite.
 
 - **Un objet qui ne bouge plus : fige-le** (`mesh.freezeWorldMatrix()`). Le plugin `render` range
   alors ce décor par cases et Babylon ne l'examine que si sa case est en vue (sinon, des milliers
@@ -269,6 +271,11 @@ appels de dessin par passe (image, ombres, halo) : compare avant et après ton p
   repasse sur tous les meshes de la scène, même pour la même valeur ; une `DynamicTexture` renvoyée
   à la carte graphique à chaque image coûte cher : redessine-la seulement si elle est en vue.
 - Une lumière qui fait des ombres, un halo, un post-traitement : écoute `qualite:niveau`.
+- **Pas de `scene.pick` à chaque mouvement de souris** : un rayon contre des milliers de meshes.
+  Cherche au clic, ou limite le prédicat à tes meshes (`scene.pick(x, y, (m) => mesSet.has(m))`).
+- La prédiction physique ne simule que ce qui est à moins de 40 m du joueur (le décor plus loin
+  n'est que dans le monde des rayons de `physics:raycast`) : elle rejoue plusieurs pas à chaque
+  état reçu, chaque corps simulé y coûte plusieurs fois par image.
 
 ## Réseau : le serveur décide, le client prédit
 

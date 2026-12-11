@@ -44,6 +44,14 @@ type Body = Components["body"];
 type Joint = Components["joint"];
 
 export const bodyKey = (b: Body) => `${b.shape}|${b.sx}|${b.sy}|${b.sz}|${b.mass}|${b.lockRotation}|${b.layers}|${b.collidesWith}|${b.kinematic}`;
+export type BodySpec = Parameters<typeof bodyKey>[0];
+/** Copie des champs de `bodyKey`, pour comparer ensuite avec `sameBody`. */
+export const copyBody = (b: BodySpec): BodySpec =>
+  ({ shape: b.shape, sx: b.sx, sy: b.sy, sz: b.sz, mass: b.mass, lockRotation: b.lockRotation, layers: b.layers, collidesWith: b.collidesWith, kinematic: b.kinematic }) as BodySpec;
+/** Mêmes champs que `bodyKey`, sans fabriquer de texte (des milliers de corps, à chaque pas). */
+export function sameBody(a: BodySpec, b: BodySpec): boolean {
+  return a.shape === b.shape && a.sx === b.sx && a.sy === b.sy && a.sz === b.sz && a.mass === b.mass && a.lockRotation === b.lockRotation && a.layers === b.layers && a.collidesWith === b.collidesWith && a.kinematic === b.kinematic;
+}
 export const isKinematic = (b: Pick<Body, "mass" | "kinematic">) => b.kinematic && b.mass <= 0;
 export const jointKey = (j: Joint) =>
   `${j.to}|${j.px}|${j.py}|${j.pz}|${j.tx}|${j.ty}|${j.tz}|${j.swing}|${j.twist}|${j.rx}|${j.ry}|${j.rz}|${j.rw}`;
