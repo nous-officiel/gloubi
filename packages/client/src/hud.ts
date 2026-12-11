@@ -1,22 +1,53 @@
 import type { Crash, PluginHost } from "@gloubi/shared";
 
-/** Petit HUD : pseudo, version, plugins chargés et désactivés (les raisons sont dans le bandeau et la console). */
+/**
+ * Petit HUD : pseudo, version, plugins chargés et désactivés (les raisons sont dans le bandeau et la console).
+ * La liste des plugins est repliée en un compteur (« 🧩 23 plugins ▸ ») ; un clic la déplie ou la replie.
+ * Les plugins désactivés restent signalés en rouge sur le compteur replié.
+ */
 export function createHud(host: PluginHost, getLoaded: () => string[]) {
   const el = document.createElement("div");
   el.id = "gloubi-hud";
   document.body.appendChild(el);
   const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+  const KEY = "gloubi.hud.plugins-ouverts";
+  let open = false;
+  try {
+    open = localStorage.getItem(KEY) === "1";
+  } catch {}
   let title = "gloubi";
   let status = "";
   const render = () => {
     const loaded = getLoaded().filter((n) => host.isActive(n));
     const disabled = [...host.disabled.keys()];
+    const s = (n: number) => (n > 1 ? "s" : "");
+    const toggle =
+      `<span class="toggle" title="${open ? "replier" : "voir la liste"}">🧩 ${loaded.length} plugin${s(loaded.length)} ${open ? "▾" : "▸"}` +
+      (disabled.length && !open ? ` <span class="err">⚠ ${disabled.length} désactivé${s(disabled.length)}</span>` : "") +
+      `</span>`;
     el.innerHTML =
       `<b>${esc(title)}</b>` +
       (status ? `\n<span class="err">${esc(status)}</span>` : "") +
-      `\n<span class="ok">chargés (${loaded.length})</span> : ${esc(loaded.join(", ") || "aucun")}` +
-      (disabled.length ? `\n<span class="err">désactivés (${disabled.length})</span> : ${esc(disabled.join(", "))}` : "");
+      `\n${toggle}` +
+      (open
+        ? `\n<span class="ok">chargés (${loaded.length})</span> : ${esc(loaded.join(", ") || "aucun")}` +
+          (disabled.length ? `\n<span class="err">désactivés (${disabled.length})</span> : ${esc(disabled.join(", "))}` : "")
+        : "");
   };
+  // Le clic ne doit pas atteindre le jeu (tir, capture de la souris…).
+  const onToggle = (e: Event) => (e.target as Element | null)?.closest?.(".toggle");
+  for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup"]) {
+    el.addEventListener(type, (e) => void (onToggle(e) && e.stopPropagation()));
+  }
+  el.addEventListener("click", (e) => {
+    if (!onToggle(e)) return;
+    e.stopPropagation();
+    open = !open;
+    try {
+      localStorage.setItem(KEY, open ? "1" : "0");
+    } catch {}
+    render();
+  });
   render();
   return {
     render,
