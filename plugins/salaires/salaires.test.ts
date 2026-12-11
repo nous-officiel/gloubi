@@ -62,7 +62,7 @@ function monde() {
   const joueur = (id: string, name: string) => {
     store("player").add(id, { name });
     store("move").add(id, { speed: 5 });
-    ctx.emit("player:join", { id, name });
+    ctx.emit("player:join", { id, name, compte: `c_${name}` });
   };
   const tick = (secondes: number) => {
     for (let t = 0; t < secondes; t += 1) ctx.emit("tick", { dt: 1, tick: 0 });

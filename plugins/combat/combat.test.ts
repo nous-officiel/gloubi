@@ -66,7 +66,7 @@ function monde() {
   const joueur = (id: string, x: number, y: number, z: number) => {
     store("player").add(id, { name: id.toUpperCase() });
     store("transform").add(id, { x, y, z, qx: 0, qy: 0, qz: 0, qw: 1 });
-    ctx.emit("player:join", { id, name: id });
+    ctx.emit("player:join", { id, name: id, compte: `c_${id}` });
   };
   return { ctx, store, inputs, handlers, tick, joueur };
 }

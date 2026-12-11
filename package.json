@@ -16,7 +16,8 @@
     "check": "pnpm typecheck && pnpm test && pnpm smoke",
     "new-plugin": "tsx scripts/new-plugin.ts",
     "smoke:client": "tsx scripts/smoke-client.ts",
-    "asset": "tsx scripts/asset.ts"
+    "asset": "tsx scripts/asset.ts",
+    "oidc:local": "tsx scripts/oidc-local.ts"
   },
   "dependencies": {
     "@babylonjs/core": "^9.39.0",
@@ -28,6 +29,7 @@
     "@gloubi/client": "workspace:*",
     "@gloubi/server": "workspace:*",
     "@gloubi/shared": "workspace:*",
+    "openid-client": "^6.9.1",
     "zod": "^4.6.7",
     "zzfx": "^1.4.0"
   },

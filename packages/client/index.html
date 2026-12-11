@@ -17,6 +17,15 @@
       #gloubi-hud .ok { color: #8f8; } #gloubi-hud .err { color: #f88; }
       #gloubi-hud .toggle { pointer-events: auto; cursor: pointer; user-select: none; }
       #gloubi-hud .toggle:hover { text-decoration: underline; }
+      #gloubi-hud .action { color: #9cf; }
+      #gloubi-hud .note { color: #fd8; }
+      #gloubi-ailleurs {
+        position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; align-items: center;
+        justify-content: center; gap: 16px; background: rgba(10,10,20,.85); color: #fff; font: 18px/1.4 system-ui, sans-serif;
+      }
+      #gloubi-ailleurs button {
+        font: inherit; padding: 8px 20px; border: 0; border-radius: 6px; background: #4a8cff; color: #fff; cursor: pointer;
+      }
       #gloubi-crashes {
         position: fixed; top: 8px; left: 50%; transform: translateX(-50%); z-index: 20;
         max-width: min(720px, 90vw); max-height: 40vh; overflow: auto; padding: 8px 32px 8px 12px;

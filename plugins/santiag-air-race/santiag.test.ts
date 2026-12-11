@@ -97,7 +97,7 @@ function fakeCtx() {
       store("transform").add(id, { x, y, z });
       store("move").add(id, { x: 0, z: 0, speed: 5, jump: false, jumpSpeed: 6.5, fall: 0 });
       store("body").add(id, { gravity: 1 });
-      events.get("player:join")!({ id, name: "Zorg" });
+      events.get("player:join")!({ id, name: "Zorg", compte: `c_${id}` });
     },
     setInput: (name: string, id: string, v: Record<string, unknown>) => void inputs.set(`${name}:${id}`, v),
     tick: () => events.get("tick")!({ dt: 1 / 30, tick: 1 }),
@@ -203,7 +203,7 @@ describe("santiag-air-race (serveur)", () => {
     expect(tour.payload).toMatchObject({ nom: "Zorg", battu: true });
     const temps = (tour.payload as { temps: number }).temps;
     expect(temps).toBeGreaterThan(7000);
-    expect(c.data.get("santiag:record:Zorg")).toBe(temps);
+    expect(c.data.get("santiag:record:c_p1")).toBe(temps);
 
     // Le circuit se ré-arme : la porte 2 seule ne relance rien.
     teleporte(1);
@@ -226,7 +226,7 @@ describe("santiag-air-race (serveur)", () => {
   it("nettoie au départ du joueur", () => {
     const c = fakeCtx();
     monte(c);
-    c.events.get("player:leave")!({ id: "p1", name: "Zorg" });
+    c.events.get("player:leave")!({ id: "p1", name: "Zorg", compte: "c_p1" });
 
     expect(c.monteStore().size).toBe(0);
   });

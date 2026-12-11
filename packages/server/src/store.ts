@@ -38,6 +38,11 @@ export class Database {
     }
   }
 
+  /** La base elle-même, pour les tables du cœur (comptes). Les plugins passent par `storeFor`. */
+  get sql(): DatabaseSync {
+    return this.db;
+  }
+
   private entries(plugin: string): Map<string, Entry> {
     let m = this.data.get(plugin);
     if (!m) {

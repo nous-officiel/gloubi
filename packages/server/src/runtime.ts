@@ -1,6 +1,7 @@
 import type { Client, Room } from "@colyseus/core";
 import { CONFIG_DISABLED_REASON, CRASHES_MESSAGE, MAX_CRASHES, PluginHost, validateSync, type Crash, type StandardSchemaV1 } from "@gloubi/shared";
 import type { MessageHandler } from "./context.js";
+import { Comptes } from "./comptes.js";
 import type { Database } from "./store.js";
 import { InputRegistry } from "./inputs.js";
 import { WorldRegistry } from "./world.js";
@@ -22,8 +23,13 @@ export class Runtime {
   /** Tous les plugins présents dans plugins/, chargés ou non. */
   knownPlugins = new Set<string>();
   room: Room | undefined;
+  /** Comptes des joueurs (identifiant stable, sessions, identités OIDC). */
+  readonly comptes: Comptes;
+  /** Compte de chaque joueur en jeu, par id de session. */
+  readonly compteDe = new Map<string, string>();
 
   constructor(readonly db: Database) {
+    this.comptes = new Comptes(db.sql);
     this.host.onDisable = (plugin, reason) => {
       // Un plugin désactivé pendant le chargement ne laisse pas de composants orphelins.
       this.world.forgetOwner(plugin);
@@ -61,6 +67,11 @@ export class Runtime {
     } else {
       entry.handler(from, payload);
     }
+  }
+
+  /** Ids de session des joueurs en jeu avec ce compte. */
+  joueursDuCompte(compte: string): string[] {
+    return [...this.compteDe].filter(([, c]) => c === compte).map(([id]) => id);
   }
 
   clientOf(id: string): Client | undefined {
