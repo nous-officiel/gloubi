@@ -41,7 +41,7 @@ export const SUJETS: Sujet[] = [
     cle: "bases",
     titre: "Les bases",
     emoji: "🎮",
-    motsCles: "touche touches clavier bouger deplacer sauter camera zoom chat parler commencer debut aide controle souris pseudo nom renommer",
+    motsCles: "touche touches clavier bouger deplacer sauter camera zoom chat parler commencer debut aide controle souris pseudo nom renommer plein ecran fullscreen agrandir",
     touches: [
       ["ZQSD / flèches", "se déplacer"],
       ["Espace", "sauter (et ouvrir le parachute en tombant)"],
@@ -52,6 +52,7 @@ export const SUJETS: Sujet[] = [
       ["O", "voir les objectifs communs"],
       ["G", "faire grève (ou reprendre le travail)"],
       ["N", "changer de pseudo"],
+      ["L", "plein écran (Échap pour en sortir)"],
     ],
     questions: [
       {
@@ -69,6 +70,10 @@ export const SUJETS: Sujet[] = [
       {
         q: "Comment changer de pseudo ?",
         r: "Touche N (ou clic sur ton nom, en haut à gauche). Tout le monde voit le nouveau tout de suite, et ton navigateur le retient. Il doit être libre : pas celui d'un joueur présent. Ton bestiaire te suit ; ce que la compta te doit reste sous l'ancien nom.",
+      },
+      {
+        q: "Comment jouer en plein écran ?",
+        r: "Touche L, ou le petit bouton à côté de ton pseudo en haut à gauche, comme sur une vidéo. Échap (ou L) pour en sortir. Sur iPhone, Safari ne le permet pas pour un jeu ; sur iPad, ça marche.",
       },
       {
         q: "Un bandeau rouge s'affiche…",
@@ -336,10 +341,11 @@ export const SUJETS: Sujet[] = [
     titre: "Les bestioles à capturer",
     emoji: "🫧",
     requiert: "bestiole",
-    motsCles: "bestiole bestioles creature creatures capturer capture bulle viser visee lancer bestiaire compagnon pouvoir animal animaux collection bondouille pelotin flaquette galetou clignotte lucioline zephyrin ronflaon",
+    motsCles: "roue changer bestiole bestioles creature creatures capturer capture bulle viser visee lancer bestiaire compagnon pouvoir animal animaux collection bondouille pelotin flaquette galetou clignotte lucioline zephyrin ronflaon",
     touches: [
       ["C", "maintenir pour viser une bestiole, relâcher pour lancer la bulle"],
       ["B", "ouvrir ton bestiaire (et choisir qui t'accompagne)"],
+      ["B maintenu", "la roue des bestioles : vise-en une à la souris (ou 1 à 8), relâche pour l'appeler"],
       ["F", "utiliser le pouvoir de ta bestiole"],
     ],
     questions: [
@@ -361,7 +367,7 @@ export const SUJETS: Sujet[] = [
       },
       {
         q: "À quoi servent les bestioles ?",
-        r: "Chacune a un pouvoir. Ouvre ton bestiaire (B) et prends-en une avec toi : elle flotte dans sa bulle près de ta tête, et F déclenche son pouvoir. Bond, soin, vague, carapace, téléportation, rafale, éclat qui révèle les bestioles, et la Berceuse du Ronflaon qui endort toutes les bestioles autour.",
+        r: "Chacune a un pouvoir. Maintiens B : la roue des bestioles s'ouvre, vise celle que tu veux à la souris (ou tape 1 à 8) et relâche, elle sort de sa bulle et te suit partout. F déclenche son pouvoir, et chacune a sa propre recharge : change de bestiole pour enchaîner les pouvoirs. Un anneau à ta couleur sous ses pattes dit à tout le monde qu'elle est à toi. Bond, soin, vague, carapace, téléportation, rafale, éclat qui révèle les bestioles, et la Berceuse du Ronflaon qui endort toutes les bestioles autour.",
       },
       {
         q: "Les bestioles survivent au prestige ?",

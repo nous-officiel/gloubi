@@ -1,0 +1,268 @@
+/**
+ * La roue des bestioles : maintiens B, une roue s'ouvre au centre de l'écran avec les huit
+ * espèces, chacune toujours à la même place (la mémoire des doigts fait le reste). Un coup de
+ * souris vers une part la désigne (elle reste désignée, même si la souris revient au centre),
+ * relâcher B l'appelle. Les touches 1 à 8 appellent directement, la molette fait défiler.
+ *
+ * Ce fichier : la géométrie (pure, testée) et le dessin (DOM). client.ts branche le clavier,
+ * la souris et ce qu'on envoie au serveur.
+ */
+import { ESPECES, type Espece } from "./especes.js";
+
+/** Au-delà de cette distance au centre (px), la souris désigne une part. */
+export const ZONE_MORTE = 26;
+/** Le « manche » virtuel (souris capturée) ne va pas plus loin que ça. */
+export const MANCHE = 90;
+/** Plus court que ça, un appui sur B est un simple appui (le bestiaire) ; plus long, la roue. */
+export const APPUI_LONG = 170;
+
+/**
+ * La part que désigne un déplacement (dx, dy) depuis le centre, en pixels d'écran (y vers le
+ * bas) : 0 en haut, puis dans le sens des aiguilles d'une montre. undefined dans la zone morte.
+ */
+export function part(dx: number, dy: number, n: number, mort = ZONE_MORTE): number | undefined {
+  if (Math.hypot(dx, dy) < mort) return undefined;
+  const a = Math.atan2(dx, -dy); // 0 en haut, positif vers la droite
+  const pas = (Math.PI * 2) / n;
+  return ((Math.round(a / pas) % n) + n) % n;
+}
+
+/** Le manche virtuel : on ajoute le mouvement de la souris, borné à `max` px du centre. */
+export function pousser(m: { x: number; y: number }, dx: number, dy: number, max = MANCHE) {
+  m.x += dx;
+  m.y += dy;
+  const l = Math.hypot(m.x, m.y);
+  if (l > max) {
+    m.x *= max / l;
+    m.y *= max / l;
+  }
+  return m;
+}
+
+/** La molette : la prochaine part disponible dans un sens (+1 / -1), en partant de `de`. */
+export function suivante(de: number | undefined, sens: number, dispo: readonly boolean[]): number | undefined {
+  const n = dispo.length;
+  let i = de ?? (sens > 0 ? -1 : 0);
+  for (let k = 0; k < n; k++) {
+    i = (((i + sens) % n) + n) % n;
+    if (dispo[i]) return i;
+  }
+  return undefined;
+}
+
+const R = 190; // rayon extérieur (px, repère du SVG)
+const r = 74; // rayon intérieur
+const SVG = "http://www.w3.org/2000/svg";
+
+/** Une part de couronne, centrée sur l'angle `a` (0 en haut), d'ouverture `ouv`. */
+function couronne(a: number, ouv: number, ext: number, int: number) {
+  const p = (ang: number, rr: number) => `${(Math.sin(ang) * rr).toFixed(1)} ${(-Math.cos(ang) * rr).toFixed(1)}`;
+  const a0 = a - ouv / 2;
+  const a1 = a + ouv / 2;
+  return `M ${p(a0, int)} L ${p(a0, ext)} A ${ext} ${ext} 0 0 1 ${p(a1, ext)} L ${p(a1, int)} A ${int} ${int} 0 0 0 ${p(a0, int)} Z`;
+}
+
+export const CSS_ROUE = `
+.bt-roue { position:absolute; left:50%; top:50%; width:0; height:0; pointer-events:none; z-index:5; }
+.bt-roue .fond { position:absolute; left:-260px; top:-260px; width:520px; height:520px; border-radius:50%;
+  background:radial-gradient(circle, #0a1d14aa 0, #0a1d1466 45%, transparent 70%); }
+.bt-roue .anneau { position:absolute; left:-200px; top:-200px; width:400px; height:400px; overflow:visible;
+  transform:scale(.82) rotate(-12deg); opacity:0; transition:transform .16s cubic-bezier(.2,1.5,.4,1), opacity .12s; }
+.bt-roue.ouverte .anneau { transform:none; opacity:1; }
+.bt-roue .part { fill:#0f2a1fd0; stroke:#9be36a55; stroke-width:1.5; transition:fill .1s; }
+.bt-roue .part.inconnue { fill:#1a221ec0; stroke:#ffffff18; }
+.bt-roue .part.vise { fill:var(--c); fill-opacity:.55; stroke:#fff; stroke-width:2.5; }
+.bt-roue .part.actif { stroke:#ffe36b; stroke-width:2.5; }
+.bt-roue .bord { fill:none; stroke:#ffffff30; stroke-width:1; }
+.bt-roue .case { position:absolute; width:92px; margin-left:-46px; margin-top:-46px; display:flex; flex-direction:column; align-items:center;
+  color:#eaffd9; font:600 11px system-ui, sans-serif; text-align:center; text-shadow:0 1px 2px #000c;
+  transform:scale(.6); opacity:0; transition:transform .18s cubic-bezier(.2,1.6,.4,1), opacity .12s; }
+.bt-roue.ouverte .case { transform:scale(1); opacity:1; }
+.bt-roue.ouverte .case.vise { transform:scale(1.18); }
+.bt-roue .case .num { position:absolute; left:6px; top:-2px; font:700 10px ui-monospace, monospace; color:#ffffffaa; }
+.bt-roue .case b { font-size:12.5px; color:#fff; }
+.bt-roue .case small { font-size:10.5px; color:#cfe6c0; }
+.bt-roue .case.inconnue { color:#8a9585; } .bt-roue .case.inconnue b { color:#8a9585; }
+.bt-roue .icone { position:relative; width:46px; height:40px; margin-bottom:2px; }
+.bt-roue .icone .bt-blob { width:46px; height:40px; }
+.bt-roue .case.inconnue .bt-blob { background:#3b453f !important; box-shadow:inset -4px -5px 0 #0003; }
+.bt-roue .case.inconnue .bt-blob::before, .bt-roue .case.inconnue .bt-blob::after { display:none; }
+.bt-roue .icone .rech { position:absolute; inset:-4px; border-radius:50%;
+  background:conic-gradient(transparent calc(var(--k,1) * 360deg), #000a 0); }
+.bt-roue .icone .s { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font:800 13px system-ui; color:#fff; }
+.bt-roue .case .avec { position:absolute; right:4px; top:-4px; font-size:13px; }
+.bt-roue .centre { position:absolute; left:-70px; top:-70px; width:140px; height:140px; border-radius:50%; display:flex; flex-direction:column;
+  align-items:center; justify-content:center; padding:10px; box-sizing:border-box; text-align:center; color:#eaffd9;
+  font:600 11.5px/1.3 system-ui, sans-serif; background:radial-gradient(circle, #0f2a1ff2 60%, #0f2a1fc0); border:2px solid var(--c, #9be36a88);
+  box-shadow:0 0 22px #000a, 0 0 0 4px #00000030; transform:scale(.6); opacity:0; transition:transform .14s, opacity .1s; }
+.bt-roue.ouverte .centre { transform:scale(1); opacity:1; }
+.bt-roue .centre b { font-size:15px; color:#fff; }
+.bt-roue .centre .pv { color:var(--c, #9be36a); font-weight:800; font-size:12.5px; margin-top:2px; }
+.bt-roue .centre .etat { margin-top:3px; font-size:10.5px; color:#cfe6c0; }
+.bt-roue .manche { position:absolute; left:-5px; top:-5px; width:10px; height:10px; border-radius:50%; background:#fff; box-shadow:0 0 0 2px #0008, 0 0 8px #fff; }
+.bt-roue .aide { position:absolute; width:560px; left:-280px; top:218px; text-align:center; color:#eaffd9; font:600 12px system-ui, sans-serif; text-shadow:0 1px 2px #000; }
+.bt-roue .aide kbd { padding:0 5px; border-radius:3px; background:#eaffd9; color:#0f2a1f; font:700 11px ui-monospace, monospace; }
+.bt-roue.choisi .anneau, .bt-roue.choisi .case:not(.vise), .bt-roue.choisi .centre { opacity:0; transition:opacity .18s; }
+.bt-roue.choisi .case.vise { transform:scale(1.45); opacity:0; transition:transform .22s ease-out, opacity .22s; }
+`;
+
+export interface EtatCase {
+  n: number;
+  /** Secondes de recharge restantes (0 = prêt). */
+  reste: number;
+}
+
+/** Construit la roue (cachée) et rend de quoi la mettre à jour. */
+export function creerRoue(parent: HTMLElement) {
+  const n = ESPECES.length;
+  const ouv = (Math.PI * 2) / n;
+  const racine = document.createElement("div");
+  racine.className = "bt-roue";
+  racine.hidden = true;
+  const fond = document.createElement("div");
+  fond.className = "fond";
+  const svg = document.createElementNS(SVG, "svg");
+  svg.setAttribute("class", "anneau");
+  svg.setAttribute("viewBox", "-200 -200 400 400");
+  const parts: SVGPathElement[] = [];
+  for (let i = 0; i < n; i++) {
+    const p = document.createElementNS(SVG, "path");
+    p.setAttribute("d", couronne(i * ouv, ouv - 0.035, R, r));
+    p.setAttribute("class", "part");
+    p.style.setProperty("--c", ESPECES[i]!.couleur);
+    svg.append(p);
+    parts.push(p);
+  }
+  const bord = document.createElementNS(SVG, "circle");
+  bord.setAttribute("class", "bord");
+  bord.setAttribute("r", String(R + 6));
+  svg.append(bord);
+  racine.append(fond, svg);
+
+  const cases = ESPECES.map((e, i) => {
+    const c = document.createElement("div");
+    c.className = "case";
+    const rr = (R + r) / 2;
+    c.style.left = `${Math.sin(i * ouv) * rr}px`;
+    c.style.top = `${-Math.cos(i * ouv) * rr}px`;
+    c.style.transitionDelay = `${i * 12}ms`;
+    racine.append(c);
+    return { el: c, e, cle: "" };
+  });
+
+  const centre = document.createElement("div");
+  centre.className = "centre";
+  const manche = document.createElement("div");
+  manche.className = "manche";
+  const aide = document.createElement("div");
+  aide.className = "aide";
+  aide.innerHTML = "Vise une part à la souris, relâche <kbd>B</kbd> pour l'appeler · <kbd>1</kbd>…<kbd>8</kbd> direct · molette · clic droit : annuler";
+  racine.append(centre, manche, aide);
+  parent.append(racine);
+
+  function dessinerCase(i: number, etat: EtatCase | undefined, actif: boolean) {
+    const k = cases[i]!;
+    const cle = `${etat?.n ?? 0}|${Math.ceil(etat?.reste ?? 0)}|${actif}`;
+    if (k.cle === cle) return;
+    k.cle = cle;
+    const e = k.e;
+    const connue = !!etat?.n;
+    k.el.classList.toggle("inconnue", !connue);
+    parts[i]!.classList.toggle("inconnue", !connue);
+    parts[i]!.classList.toggle("actif", actif);
+    k.el.replaceChildren();
+    const num = document.createElement("span");
+    num.className = "num";
+    num.textContent = String(i + 1);
+    const icone = document.createElement("div");
+    icone.className = "icone";
+    const blob = document.createElement("div");
+    blob.className = "bt-blob";
+    blob.style.background = e.couleur;
+    icone.append(blob);
+    if (connue && etat.reste > 0) {
+      const rech = document.createElement("div");
+      rech.className = "rech";
+      rech.style.setProperty("--k", String(1 - Math.min(1, etat.reste / e.pouvoir.recharge)));
+      const s = document.createElement("div");
+      s.className = "s";
+      s.textContent = `${Math.ceil(etat.reste)}`;
+      icone.append(rech, s);
+    } else if (!connue) {
+      const s = document.createElement("div");
+      s.className = "s";
+      s.textContent = "?";
+      icone.append(s);
+    }
+    const nom = document.createElement("b");
+    nom.textContent = connue ? e.nom : "???";
+    const sous = document.createElement("small");
+    sous.textContent = connue ? `${e.pouvoir.nom} · ×${etat.n}` : "pas encore capturée";
+    k.el.append(num, icone, nom, sous);
+    if (actif) {
+      const avec = document.createElement("span");
+      avec.className = "avec";
+      avec.textContent = "★";
+      avec.title = "avec toi";
+      k.el.append(avec);
+    }
+  }
+
+  let centreCle = "";
+  return {
+    racine,
+    ouvrir() {
+      racine.classList.remove("choisi");
+      racine.hidden = false;
+      void racine.offsetWidth; // relancer les transitions
+      racine.classList.add("ouverte");
+    },
+    fermer(choisi: boolean) {
+      racine.classList.remove("ouverte");
+      if (choisi) {
+        racine.classList.add("choisi");
+        setTimeout(() => {
+          if (!racine.classList.contains("ouverte")) racine.hidden = true;
+        }, 230);
+      } else racine.hidden = true;
+    },
+    /** À chaque image, roue ouverte. `vise` : la part désignée ; `manche` : le point virtuel (px). */
+    maj(etats: ReadonlyMap<string, EtatCase>, actif: string, vise: number | undefined, m: { x: number; y: number } | undefined) {
+      for (let i = 0; i < n; i++) {
+        const e = ESPECES[i]!;
+        dessinerCase(i, etats.get(e.cle), actif === e.cle);
+        const v = vise === i;
+        cases[i]!.el.classList.toggle("vise", v);
+        parts[i]!.classList.toggle("vise", v && !!etats.get(e.cle)?.n);
+      }
+      manche.hidden = !m;
+      if (m) manche.style.transform = `translate(${m.x}px, ${m.y}px)`;
+      const e: Espece | undefined = vise !== undefined ? ESPECES[vise] : ESPECES.find((x) => x.cle === actif);
+      const et = e ? etats.get(e.cle) : undefined;
+      const reste = Math.ceil(et?.reste ?? 0);
+      const cle = `${e?.cle}|${et?.n ?? 0}|${reste}|${actif}|${vise}`;
+      if (cle === centreCle) return;
+      centreCle = cle;
+      centre.replaceChildren();
+      centre.style.setProperty("--c", e && et?.n ? e.couleur : "#9be36a88");
+      const ligne = (classe: string, texte: string, tag: "div" | "b" = "div") => {
+        const d = document.createElement(tag);
+        d.className = classe;
+        d.textContent = texte;
+        centre.append(d);
+      };
+      if (!e) {
+        ligne("", "Aucune bestiole", "b");
+        ligne("etat", "vise une part");
+      } else if (!et?.n) {
+        ligne("", "???", "b");
+        ligne("etat", e.habitat);
+      } else {
+        ligne("", e.nom, "b");
+        ligne("pv", e.pouvoir.nom);
+        ligne("etat", e.pouvoir.texte);
+        ligne("etat", e.cle === actif ? "★ déjà avec toi" : reste > 0 ? `recharge : ${reste} s` : "pouvoir prêt");
+      }
+    },
+  };
+}
