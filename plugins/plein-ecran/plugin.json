@@ -1,0 +1,6 @@
+{
+  "name": "plein-ecran",
+  "description": "Le plein écran comme sur une vidéo (client seulement) : petit bouton discret à côté du pseudo (en haut à gauche) et touche L, Échap pour sortir. La page entière passe en plein écran (HUD et panneaux restent), la visée souris est reprise, le canvas suit la taille.",
+  "dependsOn": [],
+  "priority": 0
+}

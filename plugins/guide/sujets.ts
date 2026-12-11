@@ -41,7 +41,7 @@ export const SUJETS: Sujet[] = [
     cle: "bases",
     titre: "Les bases",
     emoji: "🎮",
-    motsCles: "touche touches clavier bouger deplacer sauter camera zoom chat parler commencer debut aide controle souris pseudo nom renommer",
+    motsCles: "touche touches clavier bouger deplacer sauter camera zoom chat parler commencer debut aide controle souris pseudo nom renommer plein ecran fullscreen agrandir",
     touches: [
       ["ZQSD / flèches", "se déplacer"],
       ["Espace", "sauter (et ouvrir le parachute en tombant)"],
@@ -52,6 +52,7 @@ export const SUJETS: Sujet[] = [
       ["O", "voir les objectifs communs"],
       ["G", "faire grève (ou reprendre le travail)"],
       ["N", "changer de pseudo"],
+      ["L", "plein écran (Échap pour en sortir)"],
     ],
     questions: [
       {
@@ -69,6 +70,10 @@ export const SUJETS: Sujet[] = [
       {
         q: "Comment changer de pseudo ?",
         r: "Touche N (ou clic sur ton nom, en haut à gauche). Tout le monde voit le nouveau tout de suite, et ton navigateur le retient. Il doit être libre : pas celui d'un joueur présent. Ton bestiaire te suit ; ce que la compta te doit reste sous l'ancien nom.",
+      },
+      {
+        q: "Comment jouer en plein écran ?",
+        r: "Touche L, ou le petit bouton à côté de ton pseudo en haut à gauche, comme sur une vidéo. Échap (ou L) pour en sortir. Sur iPhone, Safari ne le permet pas pour un jeu ; sur iPad, ça marche.",
       },
       {
         q: "Un bandeau rouge s'affiche…",
