@@ -1,6 +1,8 @@
 {
   "name": "bestioles",
-  "description": "Huit espèces de petites bestioles vivent sur l'Île Sauvage (prairies, forêts, plages, montagne, villages, la nuit…). Maintiens C pour viser (la bulle part en arc, plus elle tombe près du cœur de la bestiole, plus la capture est sûre), puis la bulle se secoue avant de se sceller. B ouvre ton bestiaire, et la bestiole qui t'accompagne te prête son pouvoir avec F (bond, soin, vague, carapace, téléportation, rafale…). Objectifs de carte : remplir le bestiaire et capturer des bestioles.",
-  "dependsOn": ["ile-sauvage"],
+  "description": "Huit espèces de petites bestioles vivent sur l'Île Sauvage (prairies, forêts, plages, montagne, villages, la nuit…). Maintiens C pour viser (la bulle part en arc, plus elle tombe près du cœur de la bestiole, plus la capture est sûre), puis la bulle se secoue avant de se sceller. B ouvre ton bestiaire, B maintenu la roue pour changer de bestiole en un geste ; celle qui t'accompagne te suit au sol (un anneau à ta couleur sous ses pattes) et te prête son pouvoir avec F (bond, soin, vague, carapace, téléportation, rafale…). Objectifs de carte : remplir le bestiaire et capturer des bestioles.",
+  "dependsOn": [
+    "ile-sauvage"
+  ],
   "priority": 25
 }

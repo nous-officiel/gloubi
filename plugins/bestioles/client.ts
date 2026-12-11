@@ -17,7 +17,7 @@ import type { ClientContext } from "@gloubi/client/context";
 import type {} from "../camera/types.js";
 import type {} from "../peeps/types.js";
 import type {} from "../son/types.js";
-import { haut, redresse } from "../physics/planete.js";
+import { haut, redresse, versLocal, versMonde } from "../physics/planete.js";
 import { DORT, ENBULLE, ESPECES, ESSOUFFLEE, FLANE, FUIT, PAR_CLE, depuisTexte, unOuUne, type Espece } from "./especes.js";
 import { effets } from "./effets.js";
 import {
@@ -37,6 +37,8 @@ import {
   vitesseDepart,
 } from "./lancer.js";
 import { anime, atelier, type Modele } from "./modeles.js";
+import { APPUI_LONG, creerRoue, CSS_ROUE, type EtatCase, part, pousser, suivante } from "./roue.js";
+import { distanceSuivi, echelleCompagnon, tourner, TROP_LOIN, vitesseSuivi } from "./compagnon.js";
 import "./types.js";
 
 const CSS = `
@@ -81,6 +83,9 @@ const CSS = `
 .bt-hud { position:absolute; right:14px; bottom:64px; min-width:190px; padding:8px 10px; border-radius:10px; background:#0f2a1fd9; color:#eaffd9;
   font:12px system-ui, sans-serif; border:1px solid #9be36a88; pointer-events:none; }
 .bt-hud b { font-size:14px; color:#fff; } .bt-hud kbd, .bt-fen kbd { padding:0 5px; border-radius:3px; background:#eaffd9; color:#0f2a1f; font:700 11px ui-monospace, monospace; }
+.bt-hud.flash { animation:bt-flash .6s ease-out; }
+@keyframes bt-flash { 0% { transform:scale(1.08); box-shadow:0 0 0 3px #ffe36b, 0 0 24px #ffe36baa; } 100% { transform:none; box-shadow:none; } }
+.bt-nom.bt-a { font-size:11px; padding:1px 6px; background:#0f2a1fb0; color:#eaffd9; border-width:2px; }
 .bt-barre { height:5px; border-radius:3px; background:#ffffff22; margin-top:5px; overflow:hidden; }
 .bt-barre i { display:block; height:100%; background:#9be36a; }
 .bt-fen { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); width:min(860px,95vw); max-height:86vh; overflow:auto; padding:16px 18px;
@@ -161,7 +166,7 @@ export default function setup(ctx: ClientContext) {
   const { scene, camera, canvas } = ctx;
   const racine = el("div", "bt");
   const style = el("style");
-  style.textContent = CSS;
+  style.textContent = CSS + CSS_ROUE;
   const indice = el("div", "bt-indice");
   const toasts = el("div", "bt-toasts");
   const hud = el("div", "bt-hud");
@@ -419,7 +424,7 @@ export default function setup(ctx: ClientContext) {
       setTimeout(() => son(moi.nouvelle ? "bonus" : "piece", undefined, 0.9), 250);
       const avec = m.pour.filter((p) => p.id !== ctx.selfId).map((p) => p.nom);
       const ensemble = avec.length ? ` avec ${avec.join(" et ")}` : "";
-      toast(moi.nouvelle ? `Nouvelle espèce : ${e.nom}${ensemble} ! (B : bestiaire)` : `${e.nom} ${accord(e, "capturé")}${ensemble} !`, moi.nouvelle);
+      toast(moi.nouvelle ? `Nouvelle espèce : ${e.nom}${ensemble} ! (maintiens B pour changer)` : `${e.nom} ${accord(e, "capturé")}${ensemble} !`, moi.nouvelle);
     } else {
       toast(`${m.pour.map((p) => p.nom).join(" et ")} ${m.pour.length > 1 ? "ont" : "a"} capturé ${unOuUne(e)}`);
     }
@@ -572,7 +577,9 @@ export default function setup(ctx: ClientContext) {
         " pour viser (la souris place le point d'arrivée) et relâche pour lancer la bulle. Au cœur de la bestiole, c'est plus sûr ; si elle court, vise devant elle. Endormie (💤), essoufflée (😮‍💨) ou tranquille, elle se laisse prendre bien plus souvent qu'en fuite ; approche-la par derrière. ",
       ),
       el("kbd", "", "F"),
-      document.createTextNode(" : le pouvoir de la bestiole qui t'accompagne. Le Ronflaon se soulève à deux bulles, de deux joueurs."),
+      document.createTextNode(" : le pouvoir de la bestiole qui t'accompagne (chacune a sa propre recharge). Maintiens "),
+      el("kbd", "", "B"),
+      document.createTextNode(" pour la roue : vise une bestiole à la souris (ou 1 à 8) et relâche pour l'appeler. Le Ronflaon se soulève à deux bulles, de deux joueurs."),
     );
     fen.append(grille, aide);
   }
@@ -854,18 +861,20 @@ export default function setup(ctx: ClientContext) {
     try {
       if (ev.repeat || isTyping()) return;
       if (ev.code === "KeyB") {
-        fen.hidden = !fen.hidden;
+        // Un appui bref : le bestiaire ; maintenu : la roue (voir plus bas).
         if (!fen.hidden) {
-          rendu = "";
-          dessinerBestiaire();
+          fen.hidden = true;
+          return;
         }
+        appuyerB();
       } else if (ev.code === "Escape") {
         if (vise) finirVisee();
         else if (!fen.hidden) fen.hidden = true;
       } else if (ev.code === "KeyC") {
-        if (!fen.hidden) return;
+        if (!fen.hidden || roueOuverte) return;
         commencerVisee();
       } else if (ev.code === "KeyF") {
+        if (roueOuverte) return;
         const d = moiDresseur();
         if (!d?.actif) return;
         if (performance.now() < (recharges.get(d.actif) ?? 0)) {
@@ -882,6 +891,7 @@ export default function setup(ctx: ClientContext) {
   });
   addEventListener("keyup", (ev) => {
     try {
+      if (ev.code === "KeyB") relacherB();
       if (ev.code !== "KeyC" || !vise) return;
       lancerBulle();
       finirVisee();
@@ -894,9 +904,170 @@ export default function setup(ctx: ClientContext) {
     if (vise && ev.button === 2) finirVisee();
   });
   canvas.addEventListener("contextmenu", (ev) => {
-    if (vise) ev.preventDefault();
+    if (vise || roueOuverte) ev.preventDefault();
   });
-  addEventListener("blur", () => finirVisee());
+  addEventListener("blur", () => {
+    finirVisee();
+    bTenu = false;
+    clearTimeout(minuteurB);
+    if (roueOuverte) fermerRoue(undefined);
+  });
+
+  // --- La roue (B maintenu) ------------------------------------------------------------------------
+  const roue = creerRoue(racine);
+  let roueOuverte = false;
+  let bTenu = false;
+  let minuteurB = 0;
+  /** La part désignée (elle le reste quand la souris revient au centre). */
+  let roueVise: number | undefined;
+  const manche = { x: 0, y: 0 };
+  const capturee = () => document.pointerLockElement === canvas;
+  const maCollection = () => depuisTexte(moiDresseur()?.collection ?? "");
+  const disponibles = () => {
+    const col = maCollection();
+    return ESPECES.map((e) => !!col[e.cle]);
+  };
+
+  let appuiB = 0;
+  function appuyerB() {
+    bTenu = true;
+    appuiB = performance.now();
+    clearTimeout(minuteurB);
+    minuteurB = window.setTimeout(() => {
+      try {
+        if (bTenu) ouvrirRoue();
+      } catch (err) {
+        console.error("[bestioles]", err);
+      }
+    }, APPUI_LONG);
+  }
+  function relacherB() {
+    if (!bTenu) return;
+    bTenu = false;
+    clearTimeout(minuteurB);
+    if (roueOuverte) fermerRoue(roueVise);
+    // Un appui bref ; s'il a duré (une image lente a retardé la roue), on n'ouvre rien.
+    else if (performance.now() - appuiB < APPUI_LONG + 80) ouvrirBestiaire();
+  }
+  function ouvrirBestiaire() {
+    fen.hidden = false;
+    rendu = "";
+    dessinerBestiaire();
+  }
+  function ouvrirRoue() {
+    if (roueOuverte || !moiDresseur()) return;
+    // Rien de capturé : rien à choisir, le bestiaire explique.
+    if (!disponibles().some(Boolean)) {
+      bTenu = false;
+      ouvrirBestiaire();
+      return;
+    }
+    finirVisee();
+    roueOuverte = true;
+    roueVise = undefined;
+    manche.x = manche.y = 0;
+    majRoue();
+    roue.ouvrir();
+    son("ouvrir", undefined, 0.35, 1.35);
+  }
+  /** Ferme la roue ; `i` : l'espèce à appeler (si on l'a, et si ce n'est pas déjà elle). */
+  function fermerRoue(i: number | undefined) {
+    if (!roueOuverte) return;
+    roueOuverte = false;
+    bTenu = false;
+    clearTimeout(minuteurB);
+    const e = i !== undefined ? ESPECES[i] : undefined;
+    const d = moiDresseur();
+    if (e && d && maCollection()[e.cle] && d.actif !== e.cle) {
+      roue.maj(etatsRoue(), d.actif, i, undefined);
+      roue.fermer(true);
+      ctx.send("choisir", { espece: e.cle });
+      son("declic", undefined, 0.55, 1.1);
+    } else {
+      roue.fermer(false);
+      son("fermer", undefined, 0.25, 1.2);
+    }
+  }
+  function etatsRoue() {
+    const col = maCollection();
+    const now = performance.now();
+    const etats = new Map<string, EtatCase>();
+    for (const e of ESPECES) etats.set(e.cle, { n: col[e.cle] ?? 0, reste: Math.max(0, ((recharges.get(e.cle) ?? 0) - now) / 1000) });
+    return etats;
+  }
+  function majRoue() {
+    roue.maj(etatsRoue(), moiDresseur()?.actif ?? "", roueVise, capturee() ? manche : undefined);
+  }
+  function viser(i: number | undefined) {
+    if (i === undefined || i === roueVise) return;
+    roueVise = i;
+    son("clic", undefined, disponibles()[i] ? 0.25 : 0.12, 1.3 + i * 0.06);
+  }
+  // Roue ouverte, la souris et les chiffres sont à elle : on les attrape avant les autres plugins
+  // (la caméra ne tourne pas, le combat ne tire pas et ne change pas d'arme).
+  const garder = (ev: Event) => {
+    ev.stopPropagation();
+    if (ev.cancelable) ev.preventDefault();
+  };
+  addEventListener(
+    "pointermove",
+    (ev) => {
+      if (!roueOuverte) return;
+      try {
+        if (capturee()) {
+          pousser(manche, ev.movementX, ev.movementY);
+          viser(part(manche.x, manche.y, ESPECES.length));
+        } else {
+          const r = roue.racine.getBoundingClientRect();
+          viser(part(ev.clientX - r.left, ev.clientY - r.top, ESPECES.length));
+        }
+      } catch (err) {
+        console.error("[bestioles]", err);
+      }
+      ev.stopPropagation();
+    },
+    true,
+  );
+  addEventListener(
+    "pointerdown",
+    (ev) => {
+      if (!roueOuverte) return;
+      garder(ev);
+      if (ev.button === 0) fermerRoue(roueVise);
+      else if (ev.button === 2) fermerRoue(undefined);
+    },
+    true,
+  );
+  addEventListener(
+    "wheel",
+    (ev) => {
+      if (!roueOuverte) return;
+      garder(ev);
+      viser(suivante(roueVise, ev.deltaY > 0 ? 1 : -1, disponibles()));
+    },
+    { capture: true, passive: false },
+  );
+  addEventListener(
+    "keydown",
+    (ev) => {
+      if (!roueOuverte) return;
+      const m = /^Digit([1-9])$/.exec(ev.code) ?? /^Numpad([1-9])$/.exec(ev.code);
+      if (m) {
+        garder(ev);
+        const i = Number(m[1]) - 1;
+        if (i < ESPECES.length && disponibles()[i]) fermerRoue(i);
+        else son("erreur", undefined, 0.3);
+      } else if (ev.code === "Escape") {
+        garder(ev);
+        fermerRoue(undefined);
+      }
+    },
+    true,
+  );
+  ctx.on("camera:reglage", (r) => {
+    if (roueOuverte) r.sensibilite = 0;
+  });
+
   // En visant : la caméra passe légèrement à l'épaule, la souris tourne moins vite.
   ctx.on("camera:reglage", (r) => {
     if (!vise) return;
@@ -905,11 +1076,268 @@ export default function setup(ctx: ClientContext) {
   });
 
   // --- Les compagnons et les carapaces ------------------------------------------------------------
-  const compagnons = new Map<string, { m: Modele; e: Espece; pos: Vector3; bulle: InstancedMesh }>();
-  const sourceBulle = MeshBuilder.CreateSphere("bt-compagnon-bulle", { diameter: 1, segments: 14 }, scene);
+  /**
+   * La bestiole qui accompagne un joueur : elle marche derrière lui (compagnon.ts), un anneau à
+   * la couleur de son dresseur sous les pattes, son nom et celui du dresseur au-dessus (chez les
+   * autres), et un fil de bulles qui la relie à lui quand elle traîne loin derrière.
+   */
+  interface Compagnon {
+    m: Modele;
+    e: Espece;
+    /** Le point du sol sous elle. */
+    pos: Vector3;
+    cap: number;
+    vitesse: number;
+    /** Elle sort de sa bulle à ce moment (ms) : invisible avant, puis elle grandit d'un bond. */
+    sortie: number;
+    anneau: Mesh;
+    nom: HTMLElement;
+    perles: InstancedMesh[];
+    /** Le fil se montre jusqu'à ce moment (ms), en plus de quand elle est loin. */
+    lien: number;
+  }
+  const compagnons = new Map<string, Compagnon>();
+  /** La dernière bestiole vue avec chaque joueur ("" = aucune) : un changement se joue en bulles. */
+  const dejaVu = new Map<string, string>();
+  const sourceBulle = MeshBuilder.CreateSphere("bt-compagnon-perle", { diameter: 1, segments: 10 }, scene);
   sourceBulle.material = fx.savon;
   sourceBulle.position.set(0, -20000, 0);
   sourceBulle.isPickable = false;
+  const PERLES = 7;
+  const matsAnneau = new Map<string, StandardMaterial>();
+  const matAnneau = (couleur: string) => {
+    let m = matsAnneau.get(couleur);
+    if (!m) {
+      m = new StandardMaterial(`bt-anneau-${couleur}`, scene);
+      const c = Color3.FromHexString(/^#[0-9a-f]{6}$/i.test(couleur) ? couleur : "#9be36a");
+      m.emissiveColor = c;
+      m.diffuseColor = Color3.Black();
+      m.specularColor = Color3.Black();
+      m.disableLighting = true;
+      m.alpha = 0.75;
+      matsAnneau.set(couleur, m);
+    }
+    return m;
+  };
+  const couleurDe = (pid: string) => ctx.component("peep").get(pid)?.color ?? "#9be36a";
+  const nomDe = (pid: string) => ctx.component("player").get(pid)?.name ?? "";
+
+  function creerCompagnon(pid: string, e: Espece, pos: Vector3, sortie: number): Compagnon {
+    const m = fab.creer(e.cle);
+    const anneau = MeshBuilder.CreateTorus(`bt-anneau-${pid}`, { diameter: 1, thickness: 0.07, tessellation: 36 }, scene);
+    anneau.material = matAnneau(couleurDe(pid));
+    anneau.isPickable = false;
+    anneau.rotationQuaternion = new Quaternion();
+    const nom = el("div", "bt-nom bt-a");
+    nom.hidden = true;
+    calque.append(nom);
+    const perles: InstancedMesh[] = [];
+    for (let i = 0; i < PERLES; i++) {
+      const b = sourceBulle.createInstance(`bt-perle-${pid}-${i}`);
+      b.isPickable = false;
+      b.setEnabled(false);
+      perles.push(b);
+    }
+    const c: Compagnon = { m, e, pos: pos.clone(), cap: 0, vitesse: 0, sortie, anneau, nom, perles, lien: 0 };
+    m.racine.setEnabled(false);
+    anneau.setEnabled(false);
+    compagnons.set(pid, c);
+    return c;
+  }
+  function oublierCompagnon(c: Compagnon) {
+    fab.detruire(c.m);
+    c.anneau.dispose();
+    c.nom.remove();
+    for (const b of c.perles) b.dispose();
+  }
+
+  /** Le sol sous un point (le long du haut local), ou undefined. */
+  const solTmp = new Vector3();
+  function solSous(x: number, y: number, z: number, au: number, sous: number, ignore: string[]): Vector3 | undefined {
+    haut(x, y, z, uTmp);
+    const q: { from: { x: number; y: number; z: number }; to: { x: number; y: number; z: number }; ignore: string[]; hit?: { x: number; y: number; z: number } } = {
+      from: { x: x + uTmp.x * au, y: y + uTmp.y * au, z: z + uTmp.z * au },
+      to: { x: x - uTmp.x * sous, y: y - uTmp.y * sous, z: z - uTmp.z * sous },
+      ignore,
+    };
+    ctx.emit("physics:raycast", q as never);
+    return q.hit ? solTmp.set(q.hit.x, q.hit.y, q.hit.z) : undefined;
+  }
+
+  /** Une bulle qui monte de la main du joueur et file au sol, où la bestiole sortira. */
+  function appeler(pid: string, e: Espece, p: { x: number; y: number; z: number }, ignore: string[]) {
+    const up = hautEn(p);
+    // Devant soi (là où regarde la caméra) ; chez les autres, vers nous (on voit la scène).
+    const dir = new Vector3();
+    if (pid === ctx.selfId) camera.getTarget().subtractToRef(camera.position, dir);
+    else {
+      const m = moiPos();
+      if (m) m.subtractToRef(vec(p), dir);
+    }
+    dir.subtractInPlace(up.scale(Vector3.Dot(dir, up)));
+    if (dir.lengthSquared() < 1e-6) dir.set(1, 0, 0).subtractInPlace(up.scale(up.x));
+    dir.normalize();
+    const loin = distanceSuivi(e.taille) + 0.8;
+    const visee = vec(p).addInPlace(dir.scale(loin));
+    const sol = solSous(visee.x, visee.y, visee.z, 3, 8, ignore);
+    const point = sol ? sol.clone() : visee.subtractInPlace(up.scale(1.2));
+    const de = main(p, pid === ctx.selfId);
+    const t = 0.42;
+    const c = creerCompagnon(pid, e, point, performance.now() + t * 1000);
+    haut(point.x, point.y, point.z, uTmp);
+    c.cap = Math.atan2(-dir.x, -dir.z); // provisoire : corrigé à la première image
+    c.lien = performance.now() + 2200;
+    voler(de, point.add(up.scale(0.25)), t);
+    fx.animer(t, () => {}, () => {
+      const centreC = point.add(up.scale(e.vol > 0 ? e.vol * 0.8 : e.taille * 0.4));
+      fx.jaillir(centreC, e.couleur, 16, { vitesse: 3.2, duree: 0.6, taille: 0.11, gravite: 5 });
+      fx.jaillir(centreC, "#ffffff", 8, { vitesse: 2, duree: 0.5, taille: 0.07, gravite: -1, monte: 1.5 });
+      fx.anneau(point.add(up.scale(0.05)), couleurDe(pid), 1.4, 0.55, 0.06);
+      sonEn(centreC, "magie", 0.35, 1.5);
+      if (pid === ctx.selfId) fx.mot(centreC.add(up.scale(0.9)), `${e.nom} !`, "prise", 1);
+    });
+  }
+
+  /** Elle rentre : la bulle l'enveloppe, puis file se loger dans la main de son dresseur. */
+  function rappeler(pid: string, c: Compagnon) {
+    const depart = c.m.racine.position.clone();
+    const up = hautEn(depart);
+    const centreC = depart.add(up.scale(c.e.vol > 0 ? 0 : c.e.taille * 0.4 * echelleCompagnon(c.e.taille)));
+    const b = fx.bulle("bt-rappel", 1);
+    const diam = Math.max(0.8, c.e.taille * echelleCompagnon(c.e.taille) * 1.5);
+    const echelle0 = c.m.corps.scaling.x;
+    c.anneau.setEnabled(false);
+    c.nom.hidden = true;
+    for (const p of c.perles) p.setEnabled(false);
+    sonEn(centreC, "bulle", 0.45, 0.9);
+    const pos = new Vector3();
+    fx.animer(
+      0.55,
+      (k) => {
+        if (k < 0.4) {
+          const g = k / 0.4;
+          b.position.copyFrom(centreC);
+          b.scaling.setAll(diam * ressort(g));
+          c.m.corps.scaling.setAll(echelle0 * (1 - 0.75 * lisse(g)));
+        } else {
+          c.m.racine.setEnabled(false);
+          const g = lisse((k - 0.4) / 0.6);
+          const p = ctx.pose(pid);
+          const a = p ? main(p, pid === ctx.selfId) : centreC;
+          Vector3.LerpToRef(centreC, a, g, pos);
+          pos.addInPlace(up.scale(Math.sin(g * Math.PI) * 0.9));
+          b.position.copyFrom(pos);
+          b.scaling.setAll(diam * (1 - 0.8 * g));
+        }
+      },
+      () => {
+        fx.jaillir(b.position, "#d9f2ff", 7, { vitesse: 1.6, duree: 0.35, taille: 0.06, gravite: -1, monte: 1 });
+        sonEn(b.position, "pop", 0.35, 1.7);
+        b.dispose();
+        oublierCompagnon(c);
+      },
+    );
+  }
+
+  /** Une image de la vie d'un compagnon : il rattrape son dresseur, se pose au sol, le regarde. */
+  const loc = { x: 0, y: 0, z: 0 };
+  const dirM = { x: 0, y: 0, z: 0 };
+  const qCap = new Quaternion();
+  const qHaut = new Quaternion();
+  const perle = new Vector3();
+  function suivre(pid: string, c: Compagnon, p: { x: number; y: number; z: number }, dt: number, now: number, ignore: string[]) {
+    const e = c.e;
+    const echelle = echelleCompagnon(e.taille);
+    const R = distanceSuivi(e.taille);
+    haut(p.x, p.y, p.z, uTmp);
+    const up = new Vector3(uTmp.x, uTmp.y, uTmp.z);
+    versLocal(uTmp, { x: p.x - c.pos.x, y: p.y - c.pos.y, z: p.z - c.pos.z }, loc);
+    let dh = Math.hypot(loc.x, loc.z);
+    const sortie = now >= c.sortie;
+    if (dh > TROP_LOIN && sortie) {
+      // Trop loin (il a sauté d'une falaise, pris la Rafale…) : elle le rejoint d'un « pop ».
+      const k = R / dh;
+      versMonde(uTmp, -loc.x * k, -loc.z * k, dirM);
+      c.pos.set(p.x + dirM.x, p.y + dirM.y, p.z + dirM.z).subtractInPlace(up.scale(1));
+      const s = solSous(c.pos.x, c.pos.y, c.pos.z, 3, 8, ignore);
+      if (s) c.pos.copyFrom(s);
+      fx.jaillir(c.pos.add(up.scale(0.4)), e.couleur, 10, { vitesse: 2.4, duree: 0.45, taille: 0.09, gravite: 4 });
+      fx.anneau(c.pos.add(up.scale(0.05)), couleurDe(pid), 1, 0.4, 0.05);
+      sonEn(c.pos, "pop", 0.4, 1.4);
+      c.vitesse = 0;
+      c.lien = now + 900;
+      versLocal(uTmp, { x: p.x - c.pos.x, y: p.y - c.pos.y, z: p.z - c.pos.z }, loc);
+      dh = Math.hypot(loc.x, loc.z);
+    }
+    // Elle court vers lui tant qu'elle est trop loin, s'arrête à sa distance.
+    if (sortie) {
+      const voulue = vitesseSuivi(dh - R);
+      c.vitesse += (voulue - c.vitesse) * Math.min(1, dt * (voulue > c.vitesse ? 6 : 9));
+      const pas = Math.min(c.vitesse * dt, Math.max(0, dh - R * 0.85));
+      if (dh > 1e-3 && pas > 0) {
+        versMonde(uTmp, (loc.x / dh) * pas, (loc.z / dh) * pas, dirM);
+        c.pos.x += dirM.x;
+        c.pos.y += dirM.y;
+        c.pos.z += dirM.z;
+      }
+      // Le sol sous ses pattes (pentes, marches, toits), lissé.
+      const h = Math.max(0, Vector3.Dot(vec(p).subtractInPlace(c.pos), up));
+      const s = solSous(c.pos.x, c.pos.y, c.pos.z, h + 1.2, 6, ignore);
+      if (s) {
+        const ecart = Vector3.Dot(s.subtract(c.pos), up);
+        c.pos.addInPlace(up.scale(Math.abs(ecart) > 3 ? ecart : ecart * Math.min(1, dt * 14)));
+      }
+    }
+    // Elle regarde où elle va, ou son dresseur quand elle l'attend (en jetant un œil alentour).
+    if (dh > 0.2) {
+      const vers = Math.atan2(loc.x, loc.z) + (c.vitesse < 0.3 ? Math.sin(temps * 0.6 + c.m.phase) * 0.6 : 0);
+      c.cap = tourner(c.cap, vers, dt * (c.vitesse > 0.3 ? 10 : 3));
+    }
+    // Où on la dessine.
+    const bob = e.vol > 0 ? e.vol * 0.75 + Math.sin(temps * 2.2 + c.m.phase) * 0.12 : 0;
+    const k = sortie ? Math.min(1, (now - c.sortie) / 380) : 0;
+    c.m.racine.setEnabled(sortie);
+    c.m.racine.position.copyFrom(c.pos).addInPlace(up.scale(bob));
+    redresse(uTmp, qp);
+    qHaut.set(qp.x, qp.y, qp.z, qp.w);
+    Quaternion.RotationAxisToRef(Vector3.UpReadOnly, c.cap, qCap);
+    qHaut.multiplyToRef(qCap, c.m.racine.rotationQuaternion!);
+    anime(c.m, temps, FLANE, c.vitesse, echelle * (sortie ? ressort(k) : 0));
+    // L'anneau à la couleur du dresseur, sous elle.
+    c.anneau.setEnabled(sortie);
+    c.anneau.position.copyFrom(c.pos).addInPlace(up.scale(0.04));
+    c.anneau.rotationQuaternion!.copyFrom(qHaut);
+    const rAnneau = Math.max(0.55, e.taille * echelle * 1.15) * (sortie ? ressort(k) : 0);
+    c.anneau.scaling.set(rAnneau * (1 + Math.sin(temps * 3) * 0.04), 1, rAnneau * (1 + Math.sin(temps * 3) * 0.04));
+    // Son nom et celui de son dresseur (chez les autres, d'assez près).
+    const moi = ctx.pose(ctx.selfId);
+    const dMoi = moi ? Math.hypot(moi.x - c.pos.x, moi.y - c.pos.y, moi.z - c.pos.z) : Infinity;
+    if (pid !== ctx.selfId && sortie && dMoi < 22) {
+      const texte = `${e.nom} · ${nomDe(pid)}`;
+      if (c.nom.textContent !== texte) c.nom.textContent = texte;
+      c.nom.style.borderColor = couleurDe(pid);
+      placer(c.nom, c.pos.add(up.scale(bob + e.taille * echelle * 1.15 + 0.35)));
+    } else c.nom.hidden = true;
+    // Le fil de bulles, de la main du dresseur à elle : quand elle traîne loin, et juste après l'appel.
+    const fil = Math.max(sortie && now < c.lien ? Math.min(1, (c.lien - now) / 500) : 0, Math.min(1, Math.max(0, (dh - R - 1.5) / 3)));
+    const de = main(p, false);
+    const a = c.pos.add(up.scale(bob + e.taille * echelle * 0.5));
+    for (let i = 0; i < PERLES; i++) {
+      const b = c.perles[i]!;
+      if (fil <= 0.02 || !sortie) {
+        b.setEnabled(false);
+        continue;
+      }
+      const t = (i + 1) / (PERLES + 1);
+      Vector3.LerpToRef(de, a, t, perle);
+      // Il pend un peu, et des ondes y courent vers la bestiole.
+      perle.addInPlace(up.scale(-Math.sin(t * Math.PI) * 0.35));
+      b.setEnabled(true);
+      b.position.copyFrom(perle);
+      b.scaling.setAll(fil * (0.1 + 0.05 * Math.sin(temps * 7 - i * 0.9)));
+    }
+  }
+
   const matCarapace = new StandardMaterial("bt-carapace", scene);
   matCarapace.diffuseColor = Color3.FromHexString("#b8b0a0");
   matCarapace.emissiveColor = new Color3(0.35, 0.32, 0.25);
@@ -1000,7 +1428,8 @@ export default function setup(ctx: ClientContext) {
       }
     }
     if (vise) majVisee(now);
-    indice.hidden = vise || !proche || !fen.hidden;
+    if (roueOuverte) majRoue();
+    indice.hidden = vise || roueOuverte || !proche || !fen.hidden;
     if (!indice.hidden && proche) {
       const cle = `${proche.v.e.cle}`;
       if (indice.dataset.cle !== cle) {
@@ -1013,18 +1442,14 @@ export default function setup(ctx: ClientContext) {
       }
     }
 
-    // Les compagnons (tous les joueurs), qui flottent dans leur bulle autour de la tête.
+    // Les compagnons (tous les joueurs), qui suivent leur dresseur.
     const vus = new Set<string>();
+    const ignore: string[] = [];
+    for (const [pid] of ctx.component("player").entries()) ignore.push(pid);
+    for (const [pid] of ctx.component("peepPart").entries()) ignore.push(pid);
     for (const [pid, d] of ctx.component("dresseur").entries()) {
       const e = d.actif ? PAR_CLE.get(d.actif) : undefined;
       const p = ctx.pose(pid);
-      let c = compagnons.get(pid);
-      if (c && (!e || c.e !== e)) {
-        fab.detruire(c.m);
-        c.bulle.dispose();
-        compagnons.delete(pid);
-        c = undefined;
-      }
       // Carapace.
       let cara = carapaces.get(pid);
       if (d.carapace && p) {
@@ -1041,44 +1466,45 @@ export default function setup(ctx: ClientContext) {
         cara.dispose();
         carapaces.delete(pid);
       }
-      if (!e || !p) continue;
+      if (!p) continue;
       vus.add(pid);
-      if (!c) {
-        const m = fab.creer(e.cle);
-        const b = sourceBulle.createInstance(`bt-compagnon-bulle-${pid}`);
-        b.isPickable = false;
-        c = { m, e, pos: new Vector3(p.x, p.y, p.z), bulle: b };
-        compagnons.set(pid, c);
+      let c = compagnons.get(pid);
+      const avant = dejaVu.get(pid);
+      const voulu = e?.cle ?? "";
+      if (avant !== voulu) {
+        dejaVu.set(pid, voulu);
+        // Un changement : l'ancienne rentre dans sa bulle, la nouvelle en sort. À la première
+        // vue (on arrive, il revient), elle est déjà là, sans bulle.
+        if (c) {
+          compagnons.delete(pid);
+          if (avant !== undefined) rappeler(pid, c);
+          else oublierCompagnon(c);
+          c = undefined;
+        }
+        if (e) {
+          if (avant !== undefined) appeler(pid, e, p, ignore);
+          else {
+            haut(p.x, p.y, p.z, uTmp);
+            const sol = solSous(p.x, p.y, p.z, 0.5, 4, ignore);
+            creerCompagnon(pid, e, sol ? sol.clone() : vec(p), 0);
+          }
+        }
+        if (pid === ctx.selfId) {
+          hud.classList.remove("flash");
+          void hud.offsetWidth;
+          hud.classList.add("flash");
+        }
+        c = compagnons.get(pid);
       }
-      haut(p.x, p.y, p.z, uTmp);
-      redresse(uTmp, qp);
-      // Une orbite lente autour de la tête, dans le plan horizontal local.
-      const a = temps * 0.7 + (pid.charCodeAt(0) % 7);
-      const ox = Math.cos(a) * 1.1;
-      const oz = Math.sin(a) * 1.1;
-      qTmp.set(qp.x, qp.y, qp.z, qp.w);
-      const off = new Vector3(ox, 0.8 + Math.sin(temps * 2) * 0.12, oz).rotateByQuaternionToRef(qTmp, w3);
-      const cible3 = new Vector3(p.x + off.x, p.y + off.y, p.z + off.z);
-      const k = Math.min(1, dt * 8);
-      c.pos.addInPlace(cible3.subtract(c.pos).scale(k));
-      if (Vector3.Distance(c.pos, cible3) > 12) c.pos.copyFrom(cible3);
-      const echelleC = Math.min(0.75, 0.48 / e.taille);
-      // Il regarde dans le sens de son orbite.
-      const lacet = Quaternion.RotationAxis(Vector3.Up(), -a);
-      qTmp.multiplyToRef(lacet, c.m.racine.rotationQuaternion!);
-      // Le modèle a les pieds en y = 0 (sauf les volants) : on le centre dans sa bulle.
-      const centreC = e.vol > 0 ? 0 : e.taille * 0.45 * echelleC;
-      c.m.racine.position.set(c.pos.x - uTmp.x * centreC, c.pos.y - uTmp.y * centreC, c.pos.z - uTmp.z * centreC);
-      anime(c.m, temps, 0, 0.3, echelleC);
-      c.bulle.position.copyFrom(c.pos);
-      c.bulle.scaling.setAll(0.75 + Math.sin(temps * 3) * 0.02);
+      if (!c || !e) continue;
+      suivre(pid, c, p, dt, now, ignore);
     }
     for (const [pid, c] of compagnons) {
       if (vus.has(pid)) continue;
-      fab.detruire(c.m);
-      c.bulle.dispose();
+      oublierCompagnon(c);
       compagnons.delete(pid);
     }
+    for (const pid of dejaVu.keys()) if (!vus.has(pid)) dejaVu.delete(pid);
 
     // Le petit encart du compagnon.
     const d = moiDresseur();
@@ -1103,6 +1529,7 @@ export default function setup(ctx: ClientContext) {
           hud.append(el("b", "", "Aucune bestiole avec toi"), el("br"), document.createTextNode("Maintiens C pour viser une bestiole"));
         }
         hud.append(el("br"), el("kbd", "", "B"), document.createTextNode(` bestiaire (${nb}/${ESPECES.length})`));
+        if (nb > 1) hud.append(el("br"), document.createTextNode("maintiens "), el("kbd", "", "B"), document.createTextNode(" : changer de bestiole"));
       }
       const i = hud.querySelector<HTMLElement>(".bt-barre i");
       if (i && e) i.style.width = `${100 * (1 - Math.min(1, reste / e.pouvoir.recharge))}%`;
