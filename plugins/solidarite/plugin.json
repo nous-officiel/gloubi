@@ -1,0 +1,6 @@
+{
+  "name": "solidarite",
+  "description": "Sortir du piège de la grève quand il n'y a plus d'argent : si la banque ne peut pas payer les grévistes, l'État verse l'activité partielle (une part de ce qu'on leur doit, toutes les 30 s). Et un camarade peut payer un gréviste en gloubis de la marmite commune (touche P à côté de lui).",
+  "dependsOn": ["salaires", "compta"],
+  "priority": 0
+}

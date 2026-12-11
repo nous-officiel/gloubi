@@ -151,10 +151,11 @@ export const SUJETS: Sujet[] = [
     titre: "Salaires, grève et syndicat",
     emoji: "✊",
     requiert: "salarie",
-    motsCles: "salaire salaires paie paye payer bulletin greve syndicat manif manifestation negocier prime delegue",
+    motsCles: "salaire salaires paie paye payer bulletin greve syndicat manif manifestation negocier prime delegue argent solidarite activite partielle chomage",
     touches: [
       ["G", "faire grève, ou reprendre le travail"],
       ["E à la table", "négocier quand il y a une manif"],
+      ["P à côté d'un gréviste", "le payer en gloubis de la marmite"],
     ],
     questions: [
       {
@@ -164,6 +165,10 @@ export const SUJETS: Sujet[] = [
       {
         q: "Et si on ne me paie pas ?",
         r: "Dès qu'une paie reste impayée, tu te mets en grève tout seul : tu ne gagnes plus rien et tu traînes des pieds, jusqu'à ce qu'on te paie. La touche G te met en grève quand tu veux (et t'en sort, sauf grève pour impayés).",
+      },
+      {
+        q: "Plus d'argent, je reste coincé en grève ?",
+        r: "Non. Si la banque n'a pas de quoi te payer, l'État te verse l'activité partielle : une part de ce qu'on te doit toutes les 30 secondes, jusqu'à ce que tu reprennes. Plus rapide : un camarade vient à côté de toi et appuie sur P, la marmite commune de Gloubi Idle te paie en gloubis.",
       },
       {
         q: "C'est quoi la manif ?",

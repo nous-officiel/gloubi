@@ -231,6 +231,22 @@ describe("idle (serveur)", () => {
     expect(passees).toHaveLength(1);
   });
 
+  it("laisse un autre plugin puiser dans la marmite (idle:prelever / idle:rendre)", () => {
+    const { ctx, data } = fakeCtxWith({ gloubis: 3_000, cours: 500 }, ["a"]);
+    const ecoute = (ev: string) => ctx.on.mock.calls.find((c: unknown[]) => c[0] === ev)![1] as (d: Record<string, number>) => void;
+    const stock = () => (data.get("state-v2") as { gloubis: number }).gloubis;
+    const d: Record<string, number> = { voulu: 240 }; // 2 € HT + TVA = 1 000 gloubis à 500/€
+    ecoute("idle:prelever")(d);
+    expect(d).toMatchObject({ gloubis: 1_000, ht: 200, tva: 40, cours: 500 });
+    expect(stock()).toBeCloseTo(2_000, 0);
+    const trop: Record<string, number> = { voulu: 100_000 }; // pas assez : on prend tout
+    ecoute("idle:prelever")(trop);
+    expect(trop.gloubis).toBe(2_000);
+    expect(stock()).toBeCloseTo(0, 0);
+    ecoute("idle:rendre")({ gloubis: 500 });
+    expect(stock()).toBeCloseTo(500, 0);
+  });
+
   it("garde les gloubis si la compta refuse ou est absente", () => {
     const { ctx, handlers } = fakeCtxWith({ gloubis: 600 }, ["a"]);
     handlers.sell!("a", { lot: 500 }); // personne ne répond
