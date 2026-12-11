@@ -1,15 +1,41 @@
 /**
- * Les bestioles, côté client : leur allure (modeles.ts), leur nom quand on s'approche, la bulle
- * de capture (C), le bestiaire (B), la bestiole qui t'accompagne et son pouvoir (F).
+ * Les bestioles, côté client : leur allure (modeles.ts), leurs réactions, la visée et le lancer
+ * de bulle (C), la capture qui se secoue, le bestiaire (B), la bestiole qui t'accompagne et son
+ * pouvoir (F).
  *
- * Le serveur décide de tout (où elles vont, si la capture réussit, la recharge des pouvoirs) :
- * ici, on dessine et on envoie des intentions.
+ * Viser : maintiens C. Le pointeur de la souris (ou le centre de l'écran, souris capturée)
+ * désigne un point, sur une bestiole ou devant elle ; l'arc de la bulle s'y dessine, et la
+ * chance de capture s'affiche si elle tombe sur une bestiole. Relâche C pour lancer, clic droit
+ * ou Échap pour renoncer. La bulle met un moment à arriver : une bestiole qui court, il faut
+ * viser devant elle.
+ *
+ * Le serveur décide de tout (où elles vont, où la bulle tombe, si la capture réussit, la recharge
+ * des pouvoirs) : ici, on dessine et on envoie des intentions.
  */
-import { Color3, type InstancedMesh, Matrix, MeshBuilder, Quaternion, StandardMaterial, Vector3, type Mesh } from "@babylonjs/core";
+import { Color3, type InstancedMesh, Matrix, type Mesh, MeshBuilder, Quaternion, Ray, StandardMaterial, Vector3 } from "@babylonjs/core";
 import type { ClientContext } from "@gloubi/client/context";
+import type {} from "../camera/types.js";
+import type {} from "../peeps/types.js";
 import type {} from "../son/types.js";
 import { haut, redresse } from "../physics/planete.js";
-import { chanceDeCapture, DORT, ESPECES, ESSOUFFLEE, FUIT, PAR_CLE, PORTEE, depuisTexte, unOuUne, type Espece } from "./especes.js";
+import { DORT, ENBULLE, ESPECES, ESSOUFFLEE, FLANE, FUIT, PAR_CLE, depuisTexte, unOuUne, type Espece } from "./especes.js";
+import { effets } from "./effets.js";
+import {
+  chanceDeCapture,
+  dureeVol,
+  ecartAuCorps,
+  ENGLOBE,
+  ENTRE_LANCERS,
+  juger,
+  MOTS,
+  PORTEE_LANCER,
+  type Precision,
+  rayonCorps,
+  RAYON_BULLE,
+  SECOUSSE,
+  surArc,
+  vitesseDepart,
+} from "./lancer.js";
 import { anime, atelier, type Modele } from "./modeles.js";
 import "./types.js";
 
@@ -18,8 +44,35 @@ const CSS = `
 .bt-nom { position:absolute; transform:translate(-50%,-100%); padding:1px 7px; border-radius:8px; background:#0f2a1fcc; color:#d8ffb0;
   font:700 12px system-ui, sans-serif; white-space:nowrap; pointer-events:none; border:1px solid #9be36a88; }
 .bt-nom.eclat { background:#3a2a00dd; color:#ffe36b; border-color:#ffe36b; }
+.bt-nom.attente { background:#2a1a4add; color:#f1e6ff; border-color:#c7a8ff; font-size:13px; }
+.bt-emote { position:absolute; transform:translate(-50%,-100%); font:900 22px system-ui, sans-serif; pointer-events:none; color:#ffd23f;
+  text-shadow:0 2px 0 #3a2600, 0 0 8px #000a; animation:bt-pop .9s ease-out forwards; }
+@keyframes bt-pop { 0% { transform:translate(-50%,-60%) scale(.2); opacity:0 } 15% { transform:translate(-50%,-110%) scale(1.25); opacity:1 }
+  30% { transform:translate(-50%,-100%) scale(1) } 80% { opacity:1 } 100% { transform:translate(-50%,-130%) scale(1); opacity:0 } }
+.bt-mot { position:absolute; pointer-events:none; white-space:nowrap; font:800 18px system-ui, sans-serif; color:#fff;
+  text-shadow:0 2px 0 #0008, 0 0 10px #0006; letter-spacing:.02em; }
+.bt-mot.parfait { color:#ffe36b; font-size:24px; text-shadow:0 2px 0 #6b4a00, 0 0 14px #ffb000aa; }
+.bt-mot.touche { color:#d8ffb0; } .bt-mot.frole { color:#d0d6dc; font-size:16px; } .bt-mot.rate { color:#aab2ba; font-size:15px; }
+.bt-mot.prise { color:#9be36a; font-size:26px; text-shadow:0 2px 0 #1d4a12, 0 0 16px #9be36aaa; }
+.bt-mot.fuite { color:#ff9c7a; font-size:20px; }
 .bt-indice { position:absolute; left:50%; bottom:24%; transform:translateX(-50%); padding:6px 14px; border-radius:6px; background:#0f2a1fe6;
   color:#d8ffb0; font:600 14px system-ui, sans-serif; border:1px solid #9be36a; pointer-events:none; white-space:nowrap; }
+.bt-indice kbd { padding:0 5px; border-radius:3px; background:#eaffd9; color:#0f2a1f; font:700 12px ui-monospace, monospace; }
+.bt-viseur { position:absolute; width:0; height:0; pointer-events:none; --c:#ffffff; }
+.bt-viseur .rond { position:absolute; left:-15px; top:-15px; width:26px; height:26px; border-radius:50%; border:2px solid var(--c);
+  box-shadow:0 0 0 1px #0006, inset 0 0 0 1px #0004; transition:transform .12s, border-color .12s; }
+.bt-viseur.sur .rond { transform:scale(.72); }
+.bt-viseur .pt { position:absolute; left:-2px; top:-2px; width:4px; height:4px; border-radius:50%; background:var(--c); box-shadow:0 0 0 1px #0007; }
+.bt-viseur .tr { position:absolute; background:var(--c); box-shadow:0 0 0 1px #0005; }
+.bt-viseur .t1 { left:-1px; top:-24px; width:2px; height:7px; } .bt-viseur .t2 { left:-1px; top:17px; width:2px; height:7px; }
+.bt-viseur .t3 { left:-24px; top:-1px; width:7px; height:2px; } .bt-viseur .t4 { left:17px; top:-1px; width:7px; height:2px; }
+.bt-viseur .recharge { position:absolute; left:-19px; top:-19px; width:38px; height:38px; border-radius:50%;
+  background:conic-gradient(#ffffffaa calc(var(--k,1) * 360deg), transparent 0); -webkit-mask:radial-gradient(circle, transparent 16px, #000 17px);
+  mask:radial-gradient(circle, transparent 16px, #000 17px); }
+.bt-viseur .info { position:absolute; left:24px; top:10px; padding:4px 9px; border-radius:8px; background:#0f2a1fe0; color:#fff; white-space:nowrap;
+  font:700 13px system-ui, sans-serif; border:1px solid var(--c); }
+.bt-viseur .info small { display:block; font:600 11px system-ui, sans-serif; color:#cfe6c0; }
+.bt-viseur .info b { color:var(--c); }
 .bt-toasts { position:absolute; left:50%; top:14%; transform:translateX(-50%); display:flex; flex-direction:column; align-items:center; gap:6px; pointer-events:none; }
 .bt-toast { padding:7px 16px; border-radius:18px; background:#0f2a1fe6; color:#fff; font:600 14px system-ui, sans-serif; border:2px solid #9be36a;
   box-shadow:0 4px 18px #0007; transition:opacity .5s, transform .5s; }
@@ -61,24 +114,51 @@ const isTyping = () => {
   const a = document.activeElement;
   return a instanceof HTMLInputElement || a instanceof HTMLTextAreaElement || a instanceof HTMLSelectElement || !!(a as HTMLElement | null)?.isContentEditable;
 };
-const ETAT = ["", "💨", "😮‍💨", "💤"];
+const ETAT = ["", "💨", "😮‍💨", "💤", "🫧"];
 const RARETE = { commune: "commune", "peu commune": "peu commune", rare: "★ rare" } as const;
 const pct = (x: number) => `${Math.round(x * 100)} %`;
+const accord = (e: Espece, mot: string) => (e.genre === "f" ? `${mot}e` : mot);
+/** L'état d'une bestiole, en mots (pour le viseur). */
+function etatEnMots(e: Espece, etat: number): string {
+  if (etat === DORT) return accord(e, "endormi");
+  if (etat === ESSOUFFLEE) return accord(e, "essoufflé");
+  if (etat === FUIT) return "en fuite";
+  if (etat === ENBULLE) return "dans une bulle";
+  return e.genre === "f" ? "tranquille, elle ne t'a pas vu" : "tranquille, il ne t'a pas vu";
+}
+const lisse = (k: number) => k * k * (3 - 2 * k);
+const ressort = (k: number) => 1 + 2.2 * Math.pow(k - 1, 3) + 1.2 * Math.pow(k - 1, 2);
+
+/** Une bestiole prise dans une bulle, vue d'ici. */
+interface Capture {
+  mesh: Mesh;
+  /** Début de l'enveloppe, puis des secousses (ms, horloge locale). */
+  debut: number;
+  secousses: number;
+  n: number;
+  /** Ronflaon : on attend la seconde bulle jusqu'à ce moment (ms) ; 0 = non. */
+  attente: number;
+  /** Dernière secousse dont on a joué le son. */
+  jouee: number;
+}
 
 interface Vue {
   m: Modele;
   e: Espece;
   nom: HTMLElement;
+  emote: HTMLElement;
   /** Dernière position dessinée, pour estimer la vitesse. */
   avant: Vector3;
   vitesse: number;
   /** Clin d'œil : invisible jusqu'à ce moment (ms). */
   cache: number;
   ronfle: number;
+  etat: number;
+  capture?: Capture;
 }
 
 export default function setup(ctx: ClientContext) {
-  const { scene } = ctx;
+  const { scene, camera, canvas } = ctx;
   const racine = el("div", "bt");
   const style = el("style");
   style.textContent = CSS;
@@ -86,11 +166,28 @@ export default function setup(ctx: ClientContext) {
   const toasts = el("div", "bt-toasts");
   const hud = el("div", "bt-hud");
   const fen = el("div", "bt-fen");
-  indice.hidden = fen.hidden = hud.hidden = true;
-  racine.append(style, indice, toasts, hud, fen);
+  const viseur = el("div", "bt-viseur");
+  const viseurInfo = el("div", "info");
+  const viseurRecharge = el("div", "recharge");
+  viseur.append(el("div", "rond"), el("div", "pt"), el("div", "tr t1"), el("div", "tr t2"), el("div", "tr t3"), el("div", "tr t4"), viseurRecharge, viseurInfo);
+  indice.hidden = fen.hidden = hud.hidden = viseur.hidden = true;
+  const calque = el("div");
+  racine.append(style, calque, indice, viseur, toasts, hud, fen);
   ctx.ui.append(racine);
 
+  const T = () => ctx.component("transform");
+  const vec = (p: { x: number; y: number; z: number }) => new Vector3(p.x, p.y, p.z);
+  const moiPos = () => {
+    const p = ctx.pose(ctx.selfId);
+    return p ? new Vector3(p.x, p.y, p.z) : undefined;
+  };
   const son = (s: string, sur?: string, volume = 1, hauteur = 1) => ctx.emit("son:jouer", { son: s, sur, volume, hauteur });
+  /** Un son qui vient d'un point : plus faible au loin. */
+  const sonEn = (p: Vector3, s: string, volume = 1, hauteur = 1) => {
+    const m = moiPos();
+    const d = m ? Vector3.Distance(m, p) : 0;
+    if (d < 70) son(s, undefined, volume * Math.max(0.15, 1 - d / 70), hauteur);
+  };
   function toast(texte: string, grand = false) {
     const t = el("div", `bt-toast${grand ? " grand" : ""}`, texte);
     toasts.append(t);
@@ -99,9 +196,36 @@ export default function setup(ctx: ClientContext) {
     setTimeout(() => t.remove(), grand ? 4100 : 3100);
   }
 
+  // Projection d'un point du monde sur l'écran (en pixels du calque).
+  const projTmp = new Vector3();
+  const projeter = (p: Vector3) => {
+    const w = ctx.engine.getRenderWidth();
+    const h = ctx.engine.getRenderHeight();
+    const s = Vector3.ProjectToRef(p, Matrix.IdentityReadOnly, scene.getTransformMatrix(), camera.viewport.toGlobal(w, h), projTmp);
+    const echelle = canvas.clientWidth / w;
+    return { x: s.x * echelle, y: s.y * echelle, devant: s.z >= 0 && s.z <= 1 };
+  };
+  const placer = (e: HTMLElement, p: Vector3) => {
+    const s = projeter(p);
+    e.hidden = !s.devant;
+    e.style.left = `${s.x}px`;
+    e.style.top = `${s.y}px`;
+  };
+
+  const fx = effets(scene, calque, projeter);
   const fab = atelier(scene);
-  const T = () => ctx.component("transform");
   const vues = new Map<string, Vue>();
+  const uTmp = { x: 0, y: 0, z: 0 };
+  const hautEn = (p: { x: number; y: number; z: number }) => {
+    haut(p.x, p.y, p.z, uTmp);
+    return new Vector3(uTmp.x, uTmp.y, uTmp.z);
+  };
+  /** Le centre du corps d'une bestiole (là où il faut viser). */
+  const centre = (v: Vue, p: { x: number; y: number; z: number }, out = new Vector3()) => {
+    haut(p.x, p.y, p.z, uTmp);
+    const k = v.e.vol > 0 ? 0 : v.e.taille * 0.45;
+    return out.set(p.x + uTmp.x * k, p.y + uTmp.y * k, p.z + uTmp.z * k);
+  };
 
   ctx.component("bestiole").onAdd((b, id) => {
     const e = PAR_CLE.get(b.espece);
@@ -109,91 +233,236 @@ export default function setup(ctx: ClientContext) {
     const m = fab.creer(e.cle);
     m.racine.setEnabled(false);
     const nom = el("div", "bt-nom");
-    nom.hidden = true;
-    racine.append(nom);
-    vues.set(id, { m, e, nom, avant: new Vector3(), vitesse: 0, cache: 0, ronfle: 0 });
+    const emote = el("div", "bt-emote");
+    nom.hidden = emote.hidden = true;
+    calque.append(nom, emote);
+    vues.set(id, { m, e, nom, emote, avant: new Vector3(), vitesse: 0, cache: 0, ronfle: 0, etat: b.etat });
   });
   ctx.component("bestiole").onRemove((_b, id) => {
     const v = vues.get(id);
     if (!v) return;
     fab.detruire(v.m);
+    v.capture?.mesh.dispose();
     v.nom.remove();
+    v.emote.remove();
     vues.delete(id);
   });
 
-  // --- Effets : anneaux qui s'étendent, bulles ------------------------------------------------------
-  const effets: Array<{ mesh: Mesh; mat: StandardMaterial; t: number; duree: number; maj: (k: number) => void }> = [];
-  function anneau(pos: Vector3, couleur: string, rayon: number, duree = 0.7) {
-    const mesh = MeshBuilder.CreateTorus("bt-anneau", { diameter: 1, thickness: 0.08, tessellation: 40 }, scene);
-    const mat = new StandardMaterial("bt-anneau", scene);
-    mat.emissiveColor = Color3.FromHexString(couleur);
-    mat.disableLighting = true;
-    mesh.material = mat;
-    mesh.isPickable = false;
-    mesh.position.copyFrom(pos);
-    const u = haut(pos.x, pos.y, pos.z, { x: 0, y: 0, z: 0 });
-    const q = redresse(u, { x: 0, y: 0, z: 0, w: 1 });
-    mesh.rotationQuaternion = new Quaternion(q.x, q.y, q.z, q.w);
-    effets.push({ mesh, mat, t: 0, duree, maj: (k) => { mesh.scaling.setAll(0.3 + k * rayon * 2); mat.alpha = 1 - k; } });
-  }
-  function bulle(pos: Vector3, couleur: string, taille: number, duree = 0.5) {
-    const mesh = MeshBuilder.CreateSphere("bt-bulle", { diameter: 1, segments: 12 }, scene);
-    const mat = new StandardMaterial("bt-bulle", scene);
-    mat.diffuseColor = Color3.FromHexString(couleur);
-    mat.emissiveColor = mat.diffuseColor.scale(0.6);
-    mat.specularColor.set(1, 1, 1);
-    mesh.material = mat;
-    mesh.isPickable = false;
-    mesh.position.copyFrom(pos);
-    effets.push({ mesh, mat, t: 0, duree, maj: (k) => { mesh.scaling.setAll(taille * (0.5 + k)); mat.alpha = 0.55 * (1 - k); } });
-  }
-  /** Une bulle lancée de `de` vers `a`. */
-  function lancer(de: Vector3, a: Vector3) {
-    const mesh = MeshBuilder.CreateSphere("bt-lancer", { diameter: 0.45, segments: 10 }, scene);
-    const mat = new StandardMaterial("bt-lancer", scene);
-    mat.diffuseColor = Color3.FromHexString("#bfe8ff");
-    mat.emissiveColor = new Color3(0.4, 0.6, 0.8);
-    mat.specularColor.set(1, 1, 1);
-    mat.alpha = 0.6;
-    mesh.material = mat;
-    mesh.isPickable = false;
-    const u = haut(de.x, de.y, de.z, { x: 0, y: 0, z: 0 });
-    const up = new Vector3(u.x, u.y, u.z);
-    effets.push({
-      mesh, mat, t: 0, duree: 0.28,
-      maj: (k) => {
-        Vector3.LerpToRef(de, a, k, mesh.position);
-        mesh.position.addInPlace(up.scale(Math.sin(k * Math.PI) * 1.2));
-      },
-    });
+  /** Une petite bulle de pensée au-dessus de la bestiole : « ! », « ? », « 💢 »… */
+  function emote(v: Vue, texte: string, couleur = "#ffd23f") {
+    v.emote.textContent = texte;
+    v.emote.style.color = couleur;
+    v.emote.hidden = false;
+    // Relancer l'animation CSS.
+    v.emote.style.animation = "none";
+    void v.emote.offsetWidth;
+    v.emote.style.animation = "";
+    clearTimeout(Number(v.emote.dataset.fin));
+    v.emote.dataset.fin = String(setTimeout(() => (v.emote.hidden = true), 900));
   }
 
-  // --- Ce que dit le serveur ------------------------------------------------------------------------
-  const vec = (p: { x: number; y: number; z: number }) => new Vector3(p.x, p.y, p.z);
-  ctx.onMessage<{ x: number; y: number; z: number; espece: string; par: string; nom: string; nouvelle: boolean }>("capture", (m) => {
-    const e = PAR_CLE.get(m.espece);
-    if (!e) return;
-    const p = vec(m);
-    bulle(p, "#bfe8ff", e.taille * 1.8, 0.6);
-    anneau(p, e.couleur, 2.5);
-    if (m.par === ctx.selfId) {
-      son(m.nouvelle ? "bonus" : "piece");
-      toast(m.nouvelle ? `Nouvelle espèce : ${e.nom} ! (B : bestiaire)` : `${e.nom} capturé${e.genre === "f" ? "e" : ""} !`, m.nouvelle);
+  // --- La bulle lancée ----------------------------------------------------------------------------
+  /** La main qui lance : un peu au-dessus du centre du joueur, côté droit de la caméra. */
+  function main(p: { x: number; y: number; z: number }, cote: boolean): Vector3 {
+    const up = hautEn(p);
+    const h = new Vector3(p.x, p.y, p.z).addInPlace(up.scale(0.55));
+    if (cote) {
+      const regard = camera.getTarget().subtract(camera.position);
+      const droite = Vector3.Cross(up, regard).normalize();
+      h.addInPlace(droite.scale(0.35));
+    }
+    return h;
+  }
+
+  /** Fait voler une bulle de `de` à `a` en `t` s (s'arrête à `arret` s si un obstacle la coupe). */
+  function voler(de: Vector3, a: Vector3, t: number, arret = t) {
+    const up = hautEn(de);
+    const v = vitesseDepart(de, a, up, t);
+    const m = fx.bulle("bt-vol", RAYON_BULLE * 2);
+    m.position.copyFrom(de);
+    const pos = { x: 0, y: 0, z: 0 };
+    let traine = 0;
+    fx.animer(
+      arret,
+      (k, dt) => {
+        surArc(de, v, up, k * arret, pos);
+        m.position.set(pos.x, pos.y, pos.z);
+        // Elle tremble en volant (une bulle de savon n'est jamais tout à fait ronde).
+        const w = Math.sin(k * arret * 38) * 0.08;
+        m.scaling.set(1 + w, 1 - w, 1 + w);
+        traine -= dt;
+        if (traine <= 0) {
+          traine = 0.035;
+          fx.jaillir(m.position, "#d9f2ff", 1, { vitesse: 0.4, duree: 0.35, taille: 0.07, gravite: -1, monte: 1 });
+        }
+      },
+      () => {
+        // Elle éclate en arrivant ; si elle prend une bestiole, le serveur le dira tout de suite.
+        fx.jaillir(m.position, "#cfeeff", 10, { vitesse: 3, duree: 0.45, taille: 0.1, gravite: 6 });
+        fx.anneau(m.position, "#dff4ff", 0.8, 0.4, 0.05);
+        sonEn(m.position, "pop", 0.45, 1.35);
+        m.dispose();
+      },
+    );
+  }
+
+  // --- Ce que dit le serveur ----------------------------------------------------------------------
+  ctx.onMessage<{ par: string; x: number; y: number; z: number; t: number }>("lancer", (m) => {
+    if (m.par === ctx.selfId) return; // déjà lancée ici, sans attendre
+    const p = ctx.pose(m.par);
+    if (!p) return;
+    voler(main(p, false), vec(m), m.t);
+    son("elan", m.par, 0.4, 1.5);
+  });
+
+  ctx.onMessage<{ x: number; y: number; z: number; par: string; precision: Precision; id?: string }>("impact", (m) => {
+    const v = m.id ? vues.get(m.id) : undefined;
+    if (v && m.precision === "frole") emote(v, "!?");
+    if (m.par !== ctx.selfId) return;
+    fx.mot(vec(m), m.precision === "frole" ? "Frôlé" : "Raté", m.precision);
+    if (m.precision === "frole" && v) toast(`À côté ! ${v.e.genre === "f" ? "Elle" : "Il"} a sursauté.`);
+  });
+
+  ctx.onMessage<{ id: string; par: string; nom: string; precision: Precision; n: number; attente?: number; aide?: boolean; chance?: number }>("enferme", (m) => {
+    const v = vues.get(m.id);
+    const now = performance.now();
+    const p = ctx.pose(m.id) ?? T().get(m.id);
+    if (!v || !p) return;
+    const c = centre(v, p);
+    if (v.capture && m.aide) {
+      // La seconde bulle du Ronflaon : elle se fond dans la première, et ça se secoue.
+      v.capture.attente = 0;
+      v.capture.n = m.n;
+      v.capture.secousses = now + ENGLOBE * 1000;
+      v.capture.jouee = -1;
     } else {
-      son("bulle", undefined, 0.5);
-      toast(`${m.nom} a capturé ${unOuUne(e)}`);
+      v.capture?.mesh.dispose();
+      v.capture = {
+        mesh: fx.bulle("bt-prise", 1),
+        debut: now,
+        secousses: now + ENGLOBE * 1000,
+        n: m.n,
+        attente: m.attente ? now + m.attente * 1000 : 0,
+        jouee: -1,
+      };
+    }
+    sonEn(c, "bulle", 0.9, 0.75);
+    fx.jaillir(c, "#e6f6ff", 14, { vitesse: 2.5, duree: 0.5, taille: 0.09, gravite: 2 });
+    const moi = m.par === ctx.selfId;
+    if (moi) fx.mot(c.add(hautEn(c).scale(v.e.taille * 0.9)), MOTS[m.precision], m.precision, 1.1);
+    if (moi && m.precision === "parfait") {
+      fx.jaillir(c, "#ffe36b", 16, { vitesse: 5, duree: 0.6, taille: 0.11 });
+      son("piece", undefined, 0.5, 1.6);
+    }
+    if (v.e.cle === "ronflaon") {
+      if (m.aide) {
+        toast(moi ? "À deux, le Ronflaon se soulève !" : `${m.nom} t'aide : à deux, le Ronflaon se soulève !`, true);
+      } else if (m.attente) {
+        const loin = Vector3.Distance(moiPos() ?? c, c);
+        if (moi) toast("Tu retiens le Ronflaon ! Il faut la bulle de quelqu'un d'autre, vite.", true);
+        else if (loin < 80) toast(`${m.nom} retient le Ronflaon dans sa bulle : lance la tienne, vite !`, true);
+      }
     }
   });
-  ctx.onMessage<{ x: number; y: number; z: number; espece: string; par: string; aides: number; seul: boolean }>("rate", (m) => {
+
+  ctx.onMessage<{ id: string; n: number }>("secousses", (m) => {
+    const v = vues.get(m.id);
+    if (!v?.capture) return;
+    v.capture.attente = 0;
+    v.capture.n = m.n;
+    v.capture.secousses = performance.now();
+    v.capture.jouee = -1;
+  });
+
+  ctx.onMessage<{ id: string; x: number; y: number; z: number; espece: string; par: string; seul: boolean }>("echappe", (m) => {
+    const e = PAR_CLE.get(m.espece);
+    const v = vues.get(m.id);
+    if (!e) return;
+    const c = v ? centre(v, ctx.pose(m.id) ?? m) : vec(m);
+    if (v?.capture) {
+      v.capture.mesh.dispose();
+      v.capture = undefined;
+    }
+    // La bulle éclate en gouttelettes.
+    fx.jaillir(c, "#cfeeff", 26, { vitesse: 5.5, duree: 0.6, taille: 0.13, gravite: 9 });
+    fx.jaillir(c, "#ffffff", 10, { vitesse: 3, duree: 0.4, taille: 0.08 });
+    fx.anneau(c, "#ffffff", e.taille * 1.6, 0.45, 0.06);
+    sonEn(c, "pop", 1, 0.8);
+    if (v) emote(v, e.cle === "ronflaon" ? "💤" : "💢", "#ff6b4a");
+    if (m.par !== ctx.selfId) return;
+    fx.mot(c.add(hautEn(c).scale(e.taille)), e.cle === "ronflaon" ? "Trop lourd…" : "Échappé !", "fuite", 1.3);
+    if (m.seul) toast(`${e.nom} est trop lourd pour toi seul·e : il faut deux bulles, de deux joueurs.`);
+    else if (e.cle === "galetou") toast("Le Galetou s'est roulé en boule. Attends qu'il se déroule, et vise bien.");
+    else toast(`${e.genre === "f" ? "Elle" : "Il"} s'échappe… Attends qu'${e.genre === "f" ? "elle" : "il"} s'essouffle, ou approche par derrière.`);
+  });
+
+  ctx.onMessage<{ x: number; y: number; z: number; id: string; espece: string; pour: Array<{ id: string; nom: string; nouvelle: boolean }> }>("capture", (m) => {
     const e = PAR_CLE.get(m.espece);
     if (!e) return;
-    bulle(vec(m), "#ffffff", e.taille * 1.4, 0.35);
-    if (m.par !== ctx.selfId) return;
-    son("pop");
-    if (m.seul) toast(`${e.nom} est trop lourd pour toi seul·e : reviens à deux !`);
-    else if (e.cle === "galetou") toast("Raté ! Le Galetou s'est roulé en boule. Attends qu'il se déroule.");
-    else toast(`Raté ! ${e.genre === "f" ? "Elle" : "Il"} s'échappe… attends qu'${e.genre === "f" ? "elle" : "il"} s'essouffle.`);
+    const v = vues.get(m.id);
+    const c = v ? centre(v, ctx.pose(m.id) ?? m) : vec(m);
+    if (v?.capture) {
+      v.capture.mesh.dispose();
+      v.capture = undefined;
+    }
+    if (v) v.m.racine.setEnabled(false);
+    // La bulle se scelle : un éclair doré, des étoiles, puis elle file vers son (ses) dresseur(s).
+    fx.jaillir(c, "#ffe36b", 22, { vitesse: 6, duree: 0.8, taille: 0.13, gravite: 4 });
+    fx.jaillir(c, e.couleur, 14, { vitesse: 4, duree: 0.7, taille: 0.12, gravite: 6 });
+    fx.anneau(c, "#ffe36b", e.taille * 2 + 1, 0.6);
+    fx.anneau(c, e.couleur, e.taille * 1.2 + 0.6, 0.45);
+    sonEn(c, "magie", 0.8, 1.2);
+    for (const qui of m.pour) envoler(e, c, qui.id);
+    const moi = m.pour.find((p) => p.id === ctx.selfId);
+    if (moi) {
+      fx.mot(c.add(hautEn(c).scale(e.taille + 0.3)), accord(e, "Capturé") + " !", "prise", 1.5);
+      setTimeout(() => son(moi.nouvelle ? "bonus" : "piece", undefined, 0.9), 250);
+      const avec = m.pour.filter((p) => p.id !== ctx.selfId).map((p) => p.nom);
+      const ensemble = avec.length ? ` avec ${avec.join(" et ")}` : "";
+      toast(moi.nouvelle ? `Nouvelle espèce : ${e.nom}${ensemble} ! (B : bestiaire)` : `${e.nom} ${accord(e, "capturé")}${ensemble} !`, moi.nouvelle);
+    } else {
+      toast(`${m.pour.map((p) => p.nom).join(" et ")} ${m.pour.length > 1 ? "ont" : "a"} capturé ${unOuUne(e)}`);
+    }
   });
+
+  /** Une bulle scellée, avec la bestiole dedans, qui file se ranger auprès de son dresseur. */
+  function envoler(e: Espece, de: Vector3, qui: string) {
+    const bulle = fx.bulle("bt-scellee", Math.max(0.9, e.taille * 1.5), true);
+    const m = fab.creer(e.cle);
+    bulle.position.copyFrom(de);
+    const pos = new Vector3();
+    const q = { x: 0, y: 0, z: 0, w: 1 };
+    fx.animer(
+      1.05,
+      (k) => {
+        // Elle se contracte sur place (un battement), puis s'envole en arc vers la tête du joueur.
+        const p = ctx.pose(qui);
+        const vers = p ? new Vector3(p.x, p.y, p.z).addInPlace(hautEn(p).scale(1.2)) : de;
+        const up = hautEn(de);
+        const vol = lisse(Math.max(0, (k - 0.35) / 0.65));
+        Vector3.LerpToRef(de, vers, vol, pos);
+        pos.addInPlace(up.scale(Math.sin(vol * Math.PI) * 2.2));
+        const battement = k < 0.35 ? 1 + Math.sin((k / 0.35) * Math.PI) * 0.18 : 1;
+        const s = battement * (1 - vol * 0.75);
+        bulle.position.copyFrom(pos);
+        bulle.scaling.setAll(s);
+        const u = hautEn(pos);
+        redresse(u, q);
+        m.racine.rotationQuaternion!.set(q.x, q.y, q.z, q.w);
+        const echelle = 0.8 * s;
+        const decale = e.vol > 0 ? 0 : e.taille * 0.45 * echelle;
+        m.racine.position.copyFrom(pos).subtractInPlace(u.scale(decale));
+        anime(m, performance.now() / 1000, DORT, 0, echelle);
+      },
+      () => {
+        fx.jaillir(bulle.position, "#ffe36b", 8, { vitesse: 2, duree: 0.4, taille: 0.08 });
+        bulle.dispose();
+        fab.detruire(m);
+        if (qui === ctx.selfId) son("bulle", undefined, 0.5, 1.3);
+      },
+    );
+  }
+
   ctx.onMessage<{ id: string }>("clin", ({ id }) => {
     const v = vues.get(id);
     if (v) v.cache = performance.now() + 180;
@@ -209,28 +478,29 @@ export default function setup(ctx: ClientContext) {
     const moi = m.id === ctx.selfId;
     switch (e.cle) {
       case "bondouille":
-        anneau(p, e.couleur, 1.5, 0.5);
+        fx.anneau(p, e.couleur, 1.5, 0.5);
         son("saut", m.id);
         break;
       case "pelotin":
-        anneau(p, e.couleur, 7, 0.9);
-        bulle(p, "#ffc4e4", 3, 0.8);
+        fx.anneau(p, e.couleur, 7, 0.9);
+        fx.jaillir(p, "#ffc4e4", 16, { vitesse: 3, duree: 0.8, taille: 0.14, gravite: -1 });
         son("magie", m.id);
         break;
       case "flaquette":
-        anneau(p, e.couleur, 8, 0.6);
-        anneau(p, "#d9f2ff", 5, 0.45);
+        fx.anneau(p, e.couleur, 8, 0.6);
+        fx.anneau(p, "#d9f2ff", 5, 0.45);
+        fx.jaillir(p, "#4fb6ff", 30, { vitesse: 7, duree: 0.7, taille: 0.14 });
         son("vidange", m.id);
         break;
       case "galetou":
         son("choc", m.id, 0.8, 0.7);
         break;
       case "clignotte":
-        bulle(p, e.couleur, 1.6, 0.35);
+        fx.jaillir(p, e.couleur, 14, { vitesse: 3, duree: 0.4, taille: 0.12, gravite: 0 });
         son("elan", m.id);
         break;
       case "lucioline":
-        anneau(p, e.couleur, 12, 1.2);
+        fx.anneau(p, e.couleur, 12, 1.2);
         son("magie", m.id, 1, 1.4);
         if (moi) {
           eclatFin = performance.now() + 15000;
@@ -238,12 +508,12 @@ export default function setup(ctx: ClientContext) {
         }
         break;
       case "zephyrin":
-        anneau(p, e.couleur, 3, 0.5);
+        fx.anneau(p, e.couleur, 3, 0.5);
         son("souffle", m.id);
         break;
       case "ronflaon":
-        anneau(p, e.couleur, 25, 1.6);
-        anneau(p, "#e5dbff", 15, 1.2);
+        fx.anneau(p, e.couleur, 25, 1.6);
+        fx.anneau(p, "#e5dbff", 15, 1.2);
         son("souffle", m.id, 1, 0.5);
         if (moi) toast("Berceuse : les bestioles autour s'endorment 15 s");
         break;
@@ -296,17 +566,285 @@ export default function setup(ctx: ClientContext) {
     }
     const aide = el("div", "bt-aide");
     aide.append(
-      document.createTextNode("Sur l'Île Sauvage, approche-toi d'une bestiole et appuie sur "),
+      document.createTextNode("Sur l'Île Sauvage, maintiens "),
       el("kbd", "", "C"),
-      document.createTextNode(" pour lancer une bulle. Une bestiole qui fuit s'échappe souvent ; essoufflée (😮‍💨) ou endormie (💤), elle est à toi. "),
+      document.createTextNode(
+        " pour viser (la souris place le point d'arrivée) et relâche pour lancer la bulle. Au cœur de la bestiole, c'est plus sûr ; si elle court, vise devant elle. Endormie (💤), essoufflée (😮‍💨) ou tranquille, elle se laisse prendre bien plus souvent qu'en fuite ; approche-la par derrière. ",
+      ),
       el("kbd", "", "F"),
-      document.createTextNode(" : le pouvoir de la bestiole qui t'accompagne. Le Ronflaon se soulève à deux."),
+      document.createTextNode(" : le pouvoir de la bestiole qui t'accompagne. Le Ronflaon se soulève à deux bulles, de deux joueurs."),
     );
     fen.append(grille, aide);
   }
 
+  // --- Visée (C maintenu) --------------------------------------------------------------------------
+  const arcSource = MeshBuilder.CreateSphere("bt-arc", { diameter: 1, segments: 6 }, scene);
+  const matArc = new StandardMaterial("bt-arc", scene);
+  matArc.emissiveColor = Color3.White();
+  matArc.diffuseColor = Color3.Black();
+  matArc.specularColor = Color3.Black();
+  matArc.disableLighting = true;
+  matArc.alpha = 0.85;
+  arcSource.material = matArc;
+  arcSource.isPickable = false;
+  arcSource.position.set(0, -20000, 0);
+  const POINTS = 26;
+  const points: InstancedMesh[] = [];
+  for (let i = 0; i < POINTS; i++) {
+    const m = arcSource.createInstance(`bt-arc-${i}`);
+    m.isPickable = false;
+    m.setEnabled(false);
+    points.push(m);
+  }
+  const marque = MeshBuilder.CreateTorus("bt-marque", { diameter: 1, thickness: 0.06, tessellation: 40 }, scene);
+  marque.material = matArc;
+  marque.isPickable = false;
+  marque.rotationQuaternion = new Quaternion();
+  marque.setEnabled(false);
+  const cercle = MeshBuilder.CreateTorus("bt-cercle", { diameter: 1, thickness: 0.05, tessellation: 48 }, scene);
+  const matCercle = new StandardMaterial("bt-cercle", scene);
+  matCercle.disableLighting = true;
+  matCercle.alpha = 0.9;
+  cercle.material = matCercle;
+  cercle.isPickable = false;
+  cercle.rotationQuaternion = new Quaternion();
+  cercle.setEnabled(false);
+
+  let vise = false;
+  let prochainLancer = 0;
+  /** Le lancer prêt à partir (mis à jour à chaque image pendant la visée). */
+  const lancerPret = { de: new Vector3(), a: new Vector3(), t: 0, arret: 0, valide: false };
+
+  function commencerVisee() {
+    if (vise) return;
+    if (vues.size === 0) {
+      toast("Les bestioles vivent sur l'Île Sauvage.");
+      return;
+    }
+    vise = true;
+    canvas.style.cursor = "none";
+    son("declic", undefined, 0.3, 1.6);
+  }
+  function finirVisee() {
+    if (!vise) return;
+    vise = false;
+    canvas.style.cursor = "";
+    viseur.hidden = true;
+    marque.setEnabled(false);
+    cercle.setEnabled(false);
+    for (const p of points) p.setEnabled(false);
+  }
+  function lancerBulle() {
+    const now = performance.now();
+    if (!lancerPret.valide) return;
+    if (now < prochainLancer) {
+      son("erreur", undefined, 0.35);
+      return;
+    }
+    prochainLancer = now + ENTRE_LANCERS * 1000;
+    const { de, a, t, arret } = lancerPret;
+    // Le serveur compte le temps de vol depuis le joueur, comme ici.
+    ctx.send("lancer", { x: a.x, y: a.y, z: a.z });
+    voler(de.clone(), a.clone(), t, arret);
+    son("elan", undefined, 0.45, 1.5);
+    son("bulle", undefined, 0.5, 1.2);
+  }
+
+  /** Ce que le joueur et ses morceaux de pantin ignorent dans les rayons. */
+  const sonGroupe = () => {
+    const ids = [ctx.selfId];
+    for (const [pid, part] of ctx.component("peepPart").entries()) if (part.owner === ctx.selfId) ids.push(pid);
+    return ids;
+  };
+  const rayon = (de: Vector3, a: Vector3, ignore: string[]) => {
+    const q: { from: Vector3Like; to: Vector3Like; ignore: string[]; hit?: Vector3Like & { nx: number; ny: number; nz: number; distance: number } } = {
+      from: { x: de.x, y: de.y, z: de.z },
+      to: { x: a.x, y: a.y, z: a.z },
+      ignore,
+    };
+    ctx.emit("physics:raycast", q as never);
+    return q.hit;
+  };
+  type Vector3Like = { x: number; y: number; z: number };
+
+  const ray = new Ray(Vector3.Zero(), Vector3.Forward(), 1);
+  const cTmp = new Vector3();
+  const arcTmp = { x: 0, y: 0, z: 0 };
+  const arcAvant = new Vector3();
+  const arcApres = new Vector3();
+  /** Met à jour la visée : le point visé, l'arc (coupé par les obstacles), le viseur et sa chance. */
+  function majVisee(now: number) {
+    const p = ctx.pose(ctx.selfId);
+    if (!p) return;
+    const capturee = document.pointerLockElement === canvas;
+    // Le rayon de visée : à travers le pointeur, ou le centre de l'écran si la souris est capturée.
+    if (capturee) {
+      ray.origin.copyFrom(camera.position);
+      camera.getTarget().subtractToRef(camera.position, ray.direction).normalize();
+    } else {
+      scene.createPickingRayToRef(scene.pointerX, scene.pointerY, null, ray, camera);
+    }
+    const ignore = sonGroupe();
+    // Ce qui est entre la caméra et le joueur (sa propre tête, par-dessus l'épaule) ne compte pas :
+    // le rayon part d'à côté de lui.
+    const depart = Math.max(0, Vector3.Dot(camera.target.subtract(ray.origin), ray.direction));
+    const origine = ray.origin.add(ray.direction.scale(depart));
+    let loin = 160;
+    let surBete: { id: string; v: Vue } | undefined;
+    const sol = rayon(origine, origine.add(ray.direction.scale(loin)), ignore);
+    loin = depart + (sol ? sol.distance : loin);
+    // Les bestioles ne sont pas dans la physique : on teste leur silhouette (une sphère). Le point
+    // visé est alors l'endroit où le rayon passe au plus près de leur cœur.
+    for (const [id, v] of vues) {
+      if (!v.m.racine.isEnabled()) continue;
+      const bp = ctx.pose(id) ?? T().get(id);
+      if (!bp) continue;
+      centre(v, bp, cTmp);
+      // Un peu plus large que la bestiole : viser « sur » elle n'a pas à être au pixel près.
+      const r = v.e.taille * 0.75 + 0.15;
+      const t = Vector3.Dot(cTmp.subtract(ray.origin), ray.direction);
+      if (t < depart || t > loin + r + 0.5) continue;
+      const proche = ray.origin.add(ray.direction.scale(t));
+      if (Vector3.DistanceSquared(proche, cTmp) > r * r) continue;
+      if (!surBete || t < loin) {
+        loin = Math.min(loin, t);
+        surBete = { id, v };
+      }
+    }
+    const a = ray.origin.add(ray.direction.scale(loin));
+    if (surBete) {
+      const bp = ctx.pose(surBete.id) ?? T().get(surBete.id)!;
+      centre(surBete.v, bp, cTmp);
+      a.copyFrom(ray.origin.add(ray.direction.scale(Vector3.Dot(cTmp.subtract(ray.origin), ray.direction))));
+    }
+    const de = main(p, true);
+    const corps = new Vector3(p.x, p.y, p.z);
+    const up = hautEn(p);
+    // Trop loin : la bulle tombe à la portée maximale, sur le sol en dessous.
+    let tropLoin = false;
+    if (Vector3.Distance(de, a) > PORTEE_LANCER) {
+      tropLoin = true;
+      a.copyFrom(de.add(a.subtract(de).normalize().scale(PORTEE_LANCER)));
+      const bas = rayon(a.add(up.scale(4)), a.subtract(up.scale(40)), ignore);
+      if (bas) a.set(bas.x, bas.y, bas.z);
+      surBete = undefined;
+    }
+    const t = dureeVol(Vector3.Distance(corps, a));
+    const v0 = vitesseDepart(de, a, up, t);
+    // L'arc, segment par segment : un arbre, un mur ou une colline peuvent l'arrêter avant.
+    let arret = t;
+    let normale: Vector3 | undefined;
+    const PAS = 14;
+    arcAvant.copyFrom(de);
+    for (let i = 1; i <= PAS; i++) {
+      const ti = (t * i) / PAS;
+      surArc(de, v0, up, ti, arcTmp);
+      arcApres.set(arcTmp.x, arcTmp.y, arcTmp.z);
+      // Le dernier bout est le but lui-même : on ne s'arrête pas au sol qu'on vise.
+      const h = i < PAS ? rayon(arcAvant, arcApres, ignore) : undefined;
+      if (h && Vector3.Distance(arcApres, a) > 0.4) {
+        const seg = Vector3.Distance(arcAvant, arcApres);
+        arret = (t * (i - 1)) / PAS + (t / PAS) * Math.min(1, h.distance / Math.max(seg, 1e-3));
+        a.set(h.x, h.y, h.z);
+        normale = new Vector3(h.nx, h.ny, h.nz);
+        surBete = undefined;
+        break;
+      }
+      arcAvant.copyFrom(arcApres);
+    }
+    if (!normale && sol && !surBete && !tropLoin) normale = new Vector3(sol.nx, sol.ny, sol.nz);
+    lancerPret.de.copyFrom(de);
+    lancerPret.a.copyFrom(a);
+    lancerPret.t = t;
+    lancerPret.arret = arret;
+    lancerPret.valide = true;
+
+    // Ce que la bulle toucherait si la bestiole ne bougeait plus : la plus proche du point d'arrivée.
+    let cible: { id: string; v: Vue; etat: number; precision: Precision; chance: number; ecart: number } | undefined;
+    for (const [id, v] of vues) {
+      if (!v.m.racine.isEnabled()) continue;
+      const bp = ctx.pose(id) ?? T().get(id);
+      const b = ctx.component("bestiole").get(id);
+      if (!bp || !b) continue;
+      if (Vector3.Distance(a, new Vector3(bp.x, bp.y, bp.z)) > 8) continue;
+      const ec = ecartAuCorps(a, bp, hautEn(bp), v.e);
+      const j = juger(ec, v.e);
+      if (j.precision === "frole" || j.precision === "rate") continue;
+      if (!cible || ec < cible.ecart) {
+        // Le Ronflaon qui attend une seconde bulle : avec la tienne, c'est sûr.
+        const aide = v.e.cle === "ronflaon" && b.etat === ENBULLE && !!v.capture?.attente;
+        const chance = aide ? 1 : chanceDeCapture(v.e, b.etat, j.precision, j.qualite);
+        cible = { id, v, etat: b.etat, precision: j.precision, chance, ecart: ec };
+      }
+    }
+
+    // L'arc : des points qui défilent vers le but.
+    const pas = arret / POINTS;
+    const defile = (now / 1000) % 1;
+    for (let i = 0; i < POINTS; i++) {
+      const ti = (i + defile) * pas;
+      const m = points[i]!;
+      m.setEnabled(ti <= arret);
+      surArc(de, v0, up, ti, arcTmp);
+      m.position.set(arcTmp.x, arcTmp.y, arcTmp.z);
+      m.scaling.setAll(0.06 + 0.05 * (i / POINTS));
+    }
+    // La marque d'arrivée, à plat sur ce qu'elle touche (ou face au haut local, sur une bestiole).
+    const n = normale ?? up;
+    const q = redresse({ x: n.x, y: n.y, z: n.z }, { x: 0, y: 0, z: 0, w: 1 });
+    marque.setEnabled(true);
+    marque.position.copyFrom(a).addInPlace(n.scale(0.04));
+    marque.rotationQuaternion!.set(q.x, q.y, q.z, q.w);
+    marque.scaling.setAll((RAYON_BULLE * 2 + 0.15) * (1 + Math.sin(now / 120) * 0.08));
+    // Le cercle autour de la bestiole visée.
+    const couleur = tropLoin ? "#ff9c4a" : !cible ? "#ffffff" : cible.chance >= 0.75 ? "#8dff6a" : cible.chance >= 0.4 ? "#ffe36b" : "#ff9c4a";
+    matArc.emissiveColor = Color3.FromHexString(couleur);
+    if (cible) {
+      const bp = ctx.pose(cible.id) ?? cible.v.m.racine.position;
+      const u = hautEn(bp);
+      const qc = redresse({ x: u.x, y: u.y, z: u.z }, { x: 0, y: 0, z: 0, w: 1 });
+      cercle.setEnabled(true);
+      cercle.position.set(bp.x, bp.y, bp.z).addInPlace(u.scale(cible.v.e.vol > 0 ? -cible.v.e.taille * 0.4 : 0.05));
+      cercle.rotationQuaternion!.set(qc.x, qc.y, qc.z, qc.w);
+      cercle.scaling.setAll((rayonCorps(cible.v.e) + RAYON_BULLE) * 2 * (1 + Math.sin(now / 90) * 0.04));
+      matCercle.emissiveColor = Color3.FromHexString(couleur);
+    } else cercle.setEnabled(false);
+
+    // Le viseur HTML : au pointeur (ou au centre), avec la chance.
+    viseur.hidden = false;
+    if (capturee) {
+      viseur.style.left = "50%";
+      viseur.style.top = "50%";
+    } else {
+      viseur.style.left = `${scene.pointerX}px`;
+      viseur.style.top = `${scene.pointerY}px`;
+    }
+    viseur.style.setProperty("--c", couleur);
+    viseur.classList.toggle("sur", !!cible);
+    const reste = Math.max(0, prochainLancer - now) / (ENTRE_LANCERS * 1000);
+    viseurRecharge.hidden = reste <= 0;
+    viseurRecharge.style.setProperty("--k", String(1 - reste));
+    let html = "";
+    if (tropLoin) html = `Trop loin <small>${PORTEE_LANCER} m au plus : la bulle tombera avant</small>`;
+    else if (cible) {
+      const e = cible.v.e;
+      const ou = cible.precision === "parfait" ? "en plein cœur ★" : "au bord : vise le cœur";
+      if (e.cle === "ronflaon") {
+        const aide = cible.chance >= 1;
+        html = aide
+          ? `${e.nom} · <b>seconde bulle : à coup sûr</b><small>il est déjà dans la bulle de quelqu'un</small>`
+          : `${e.nom} · <b>${pct(cible.chance)}</b><small>seul, c'est presque impossible : il faut deux bulles de deux joueurs</small>`;
+      } else if (cible.etat === ENBULLE) html = `${e.nom} <small>déjà dans une bulle</small>`;
+      else html = `${e.nom} · <b>${pct(cible.chance)}</b><small>${etatEnMots(e, cible.etat)} · ${ou}</small>`;
+    }
+    if (viseurInfo.dataset.h !== html) {
+      viseurInfo.dataset.h = html;
+      viseurInfo.innerHTML = html;
+      viseurInfo.hidden = html === "";
+    }
+  }
+
   // --- Clavier -------------------------------------------------------------------------------------
-  let cible: { id: string; v: Vue; d: number } | undefined;
   const avant = new Vector3();
   addEventListener("keydown", (ev) => {
     try {
@@ -317,17 +855,12 @@ export default function setup(ctx: ClientContext) {
           rendu = "";
           dessinerBestiaire();
         }
-      } else if (ev.code === "Escape" && !fen.hidden) {
-        fen.hidden = true;
+      } else if (ev.code === "Escape") {
+        if (vise) finirVisee();
+        else if (!fen.hidden) fen.hidden = true;
       } else if (ev.code === "KeyC") {
-        const moi = ctx.pose(ctx.selfId);
-        if (!cible || !moi) {
-          if (vues.size && moi) toast("Aucune bestiole à portée de bulle");
-          return;
-        }
-        ctx.send("capture", { cible: cible.id });
-        lancer(new Vector3(moi.x, moi.y, moi.z), cible.v.m.racine.position.clone());
-        son("bulle", undefined, 0.7);
+        if (!fen.hidden) return;
+        commencerVisee();
       } else if (ev.code === "KeyF") {
         const d = moiDresseur();
         if (!d?.actif) return;
@@ -343,16 +876,34 @@ export default function setup(ctx: ClientContext) {
       console.error("[bestioles]", err);
     }
   });
+  addEventListener("keyup", (ev) => {
+    try {
+      if (ev.code !== "KeyC" || !vise) return;
+      lancerBulle();
+      finirVisee();
+    } catch (err) {
+      console.error("[bestioles]", err);
+    }
+  });
+  // Clic droit : on renonce. Perdre la fenêtre aussi (sinon C resterait « enfoncé »).
+  canvas.addEventListener("pointerdown", (ev) => {
+    if (vise && ev.button === 2) finirVisee();
+  });
+  canvas.addEventListener("contextmenu", (ev) => {
+    if (vise) ev.preventDefault();
+  });
+  addEventListener("blur", () => finirVisee());
+  // En visant : la caméra passe légèrement à l'épaule, la souris tourne moins vite.
+  ctx.on("camera:reglage", (r) => {
+    if (!vise) return;
+    r.epaule = Math.max(r.epaule, 0.45);
+    r.sensibilite *= 0.75;
+  });
 
   // --- Les compagnons et les carapaces ------------------------------------------------------------
   const compagnons = new Map<string, { m: Modele; e: Espece; pos: Vector3; bulle: InstancedMesh }>();
-  const matBulle = new StandardMaterial("bt-compagnon-bulle", scene);
-  matBulle.diffuseColor = Color3.FromHexString("#cfeeff");
-  matBulle.emissiveColor = new Color3(0.15, 0.22, 0.3);
-  matBulle.specularColor.set(1, 1, 1);
-  matBulle.alpha = 0.22;
   const sourceBulle = MeshBuilder.CreateSphere("bt-compagnon-bulle", { diameter: 1, segments: 14 }, scene);
-  sourceBulle.material = matBulle;
+  sourceBulle.material = fx.savon;
   sourceBulle.position.set(0, -20000, 0);
   sourceBulle.isPickable = false;
   const matCarapace = new StandardMaterial("bt-carapace", scene);
@@ -365,28 +916,23 @@ export default function setup(ctx: ClientContext) {
   const w3 = new Vector3();
   const proj = new Vector3();
   const qTmp = new Quaternion();
-  const uTmp = { x: 0, y: 0, z: 0 };
+  const qBranle = new Quaternion();
   const qp = { x: 0, y: 0, z: 0, w: 1 };
+  const axeX = new Vector3(1, 0, 0);
+  const axeZ = new Vector3(0, 0, 1);
   let temps = 0;
   ctx.onFrame((dtMs) => {
     const dt = Math.min(0.1, dtMs / 1000);
     temps += dt;
     const now = performance.now();
     const moi = ctx.pose(ctx.selfId);
-    const w = ctx.engine.getRenderWidth();
-    const h = ctx.engine.getRenderHeight();
-    const vue = ctx.camera.viewport.toGlobal(w, h);
-    const echelle = ctx.canvas.clientWidth / w;
     const eclat = now < eclatFin;
-    const placer = (e: HTMLElement, p: Vector3) => {
-      const s = Vector3.Project(p, Matrix.IdentityReadOnly, scene.getTransformMatrix(), vue);
-      e.hidden = s.z < 0 || s.z > 1;
-      e.style.left = `${s.x * echelle}px`;
-      e.style.top = `${s.y * echelle}px`;
-    };
+    // Les bulles de savon chatoient (une teinte qui tourne lentement sur les bords).
+    const teinte = Color3.FromHSV((temps * 40) % 360, 0.35, 1);
+    fx.savon.emissiveFresnelParameters!.leftColor = teinte;
 
     // Les bestioles sauvages.
-    let meilleure: typeof cible;
+    let proche: { v: Vue; d: number } | undefined;
     for (const [id, v] of vues) {
       const b = ctx.component("bestiole").get(id);
       const p = ctx.pose(id) ?? T().get(id);
@@ -394,8 +940,19 @@ export default function setup(ctx: ClientContext) {
       const d = moi ? Math.hypot(moi.x - p.x, moi.y - p.y, moi.z - p.z) : Infinity;
       const visible = d < 140 && now >= v.cache;
       v.m.racine.setEnabled(visible);
+      if (v.capture) v.capture.mesh.setEnabled(visible);
+      // Ses réactions : un « ! » quand elle te repère, elle souffle, elle s'endort.
+      if (b.etat !== v.etat) {
+        if (d < 45 && b.etat === FUIT && (v.etat === FLANE || v.etat === ESSOUFFLEE)) {
+          emote(v, "!");
+          sonEn(w3.set(p.x, p.y, p.z), "clic", 0.5, 1.9);
+        } else if (d < 45 && b.etat === ESSOUFFLEE) emote(v, "💦", "#9fd8ff");
+        else if (d < 45 && b.etat === DORT && v.e.cle !== "ronflaon") emote(v, "💤", "#c7b8ff");
+        v.etat = b.etat;
+      }
       if (!visible && !(eclat && d < 150)) {
         v.nom.hidden = true;
+        v.emote.hidden = true;
         continue;
       }
       w3.set(p.x, p.y, p.z);
@@ -404,40 +961,52 @@ export default function setup(ctx: ClientContext) {
       v.avant.copyFrom(w3);
       v.m.racine.position.copyFrom(w3);
       v.m.racine.rotationQuaternion!.set(p.qx ?? 0, p.qy ?? 0, p.qz ?? 0, p.qw ?? 1);
-      anime(v.m, temps, b.etat, v.vitesse);
-      // À portée de bulle ?
-      if (d < PORTEE + v.e.taille / 2 && (!meilleure || d < meilleure.d)) meilleure = { id, v, d };
-      // Le nom au-dessus, de près (ou de loin pendant l'Éclat).
-      const montrer = d < 14 || (eclat && d < 150);
+      haut(p.x, p.y, p.z, uTmp);
+      if (b.etat === ENBULLE) dansLaBulle(v, p, now);
+      else {
+        if (v.capture) {
+          v.capture.mesh.dispose();
+          v.capture = undefined;
+        }
+        anime(v.m, temps, b.etat, v.vitesse);
+      }
+      if (d < 25 && b.etat !== ENBULLE && (!proche || d < proche.d)) proche = { v, d };
+      // Le nom au-dessus, de près (ou de loin pendant l'Éclat), et le compte à rebours du Ronflaon.
+      const attente = v.capture?.attente ? Math.max(0, (v.capture.attente - now) / 1000) : 0;
+      const montrer = d < 14 || (eclat && d < 150) || (attente > 0 && d < 80);
+      const dessus = v.e.vol + v.e.taille * (b.etat === ENBULLE ? 1.55 : 1.15) + 0.25;
+      proj.set(p.x + uTmp.x * dessus, p.y + uTmp.y * dessus, p.z + uTmp.z * dessus);
       if (montrer) {
-        const texte = eclat && d >= 14 ? `✨ ${v.e.nom} · ${Math.round(d)} m` : `${v.e.nom} ${ETAT[b.etat] ?? ""}`;
+        const texte =
+          attente > 0
+            ? `🫧 ${v.e.nom} : une 2ᵉ bulle ! ${Math.ceil(attente)} s`
+            : eclat && d >= 14
+              ? `✨ ${v.e.nom} · ${Math.round(d)} m`
+              : `${v.e.nom} ${ETAT[b.etat] ?? ""}`;
         if (v.nom.textContent !== texte) v.nom.textContent = texte;
-        v.nom.classList.toggle("eclat", eclat);
-        haut(p.x, p.y, p.z, uTmp);
-        const dessus = v.e.vol + v.e.taille * 1.15 + 0.25;
-        placer(v.nom, proj.set(p.x + uTmp.x * dessus, p.y + uTmp.y * dessus, p.z + uTmp.z * dessus));
+        v.nom.classList.toggle("eclat", eclat && attente <= 0);
+        v.nom.classList.toggle("attente", attente > 0);
+        placer(v.nom, proj);
       } else v.nom.hidden = true;
+      if (!v.emote.hidden) placer(v.emote, proj.addInPlace(new Vector3(uTmp.x, uTmp.y, uTmp.z).scale(montrer ? 0.45 : 0)));
       // Le Ronflaon ronfle.
-      if (v.e.cle === "ronflaon" && d < 35 && now > v.ronfle) {
+      if (v.e.cle === "ronflaon" && d < 35 && now > v.ronfle && b.etat !== ENBULLE) {
         v.ronfle = now + 3200;
         son("souffle", id, 0.6, 0.35);
       }
     }
-    cible = meilleure;
-    indice.hidden = !cible || !fen.hidden;
-    if (cible) {
-      const b = ctx.component("bestiole").get(cible.id);
-      const etat = b?.etat ?? 0;
-      let aides = 0;
-      for (const [pid] of ctx.component("player").entries()) {
-        if (pid === ctx.selfId) continue;
-        const pp = ctx.pose(pid);
-        if (pp && Vector3.Distance(cible.v.m.racine.position, w3.set(pp.x, pp.y, pp.z)) < 6) aides++;
+    if (vise) majVisee(now);
+    indice.hidden = vise || !proche || !fen.hidden;
+    if (!indice.hidden && proche) {
+      const cle = `${proche.v.e.cle}`;
+      if (indice.dataset.cle !== cle) {
+        indice.dataset.cle = cle;
+        indice.replaceChildren(
+          document.createTextNode(`${proche.v.e.nom} · maintiens `),
+          el("kbd", "", "C"),
+          document.createTextNode(" pour viser, relâche pour lancer la bulle"),
+        );
       }
-      const chance = chanceDeCapture(cible.v.e, etat, aides);
-      const pourquoi = etat === DORT ? " (endormi·e)" : etat === ESSOUFFLEE ? " (essoufflé·e)" : etat === FUIT ? " (en fuite)" : "";
-      const texte = `C : lancer une bulle sur ${cible.v.e.nom}${pourquoi} · ${pct(chance)}`;
-      if (indice.textContent !== texte) indice.textContent = texte;
     }
 
     // Les compagnons (tous les joueurs), qui flottent dans leur bulle autour de la tête.
@@ -494,8 +1063,8 @@ export default function setup(ctx: ClientContext) {
       const lacet = Quaternion.RotationAxis(Vector3.Up(), -a);
       qTmp.multiplyToRef(lacet, c.m.racine.rotationQuaternion!);
       // Le modèle a les pieds en y = 0 (sauf les volants) : on le centre dans sa bulle.
-      const centre = e.vol > 0 ? 0 : e.taille * 0.45 * echelleC;
-      c.m.racine.position.set(c.pos.x - uTmp.x * centre, c.pos.y - uTmp.y * centre, c.pos.z - uTmp.z * centre);
+      const centreC = e.vol > 0 ? 0 : e.taille * 0.45 * echelleC;
+      c.m.racine.position.set(c.pos.x - uTmp.x * centreC, c.pos.y - uTmp.y * centreC, c.pos.z - uTmp.z * centreC);
       anime(c.m, temps, 0, 0.3, echelleC);
       c.bulle.position.copyFrom(c.pos);
       c.bulle.scaling.setAll(0.75 + Math.sin(temps * 3) * 0.02);
@@ -527,7 +1096,7 @@ export default function setup(ctx: ClientContext) {
           barre.append(el("i"));
           hud.append(barre);
         } else {
-          hud.append(el("b", "", "Aucune bestiole avec toi"), el("br"), document.createTextNode("C près d'une bestiole pour la capturer"));
+          hud.append(el("b", "", "Aucune bestiole avec toi"), el("br"), document.createTextNode("Maintiens C pour viser une bestiole"));
         }
         hud.append(el("br"), el("kbd", "", "B"), document.createTextNode(` bestiaire (${nb}/${ESPECES.length})`));
       }
@@ -536,17 +1105,64 @@ export default function setup(ctx: ClientContext) {
     }
     if (!fen.hidden) dessinerBestiaire();
 
-    // Effets.
-    for (let i = effets.length - 1; i >= 0; i--) {
-      const f = effets[i]!;
-      f.t += dt;
-      const k = Math.min(1, f.t / f.duree);
-      f.maj(k);
-      if (k >= 1) {
-        f.mesh.dispose();
-        f.mat.dispose();
-        effets.splice(i, 1);
-      }
-    }
+    fx.maj(dt);
   });
+
+  /**
+   * Une bestiole prise dans la bulle : la bulle l'enveloppe (elle grossit en rebondissant), la
+   * soulève un peu, puis se secoue N fois, de plus en plus fort ; entre deux, elle luit.
+   */
+  function dansLaBulle(v: Vue, p: { x: number; y: number; z: number }, now: number) {
+    let c = v.capture;
+    if (!c) {
+      // Arrivé en cours de route (ou message perdu) : une bulle immobile.
+      c = v.capture = { mesh: fx.bulle("bt-prise", 1), debut: now - ENGLOBE * 1000, secousses: now, n: 0, attente: 0, jouee: -1 };
+    }
+    const up = new Vector3(uTmp.x, uTmp.y, uTmp.z);
+    const k = Math.min(1, (now - c.debut) / (ENGLOBE * 1000));
+    const diametre = Math.max(1, v.e.taille * 1.55);
+    const leve = lisse(k) * (0.25 + v.e.taille * 0.1);
+    const milieu = new Vector3(p.x, p.y, p.z).addInPlace(up.scale((v.e.vol > 0 ? 0 : v.e.taille * 0.48) + leve));
+    // Les secousses.
+    let angle = 0;
+    let gonfle = 0;
+    let axe = axeX;
+    const ts = (now - c.secousses) / 1000;
+    if (c.n > 0 && ts >= 0) {
+      const i = Math.floor(ts / SECOUSSE);
+      if (i < c.n) {
+        const f = (ts - i * SECOUSSE) / SECOUSSE;
+        if (i > c.jouee) {
+          c.jouee = i;
+          sonEn(milieu, "declic", 0.8, 0.55 + i * 0.12);
+          sonEn(milieu, "bulle", 0.35, 0.6 + i * 0.1);
+        }
+        if (f < 0.5) {
+          const g = f / 0.5;
+          angle = Math.sin(g * Math.PI * 3) * (1 - g) * (0.32 + i * 0.06) * (i % 2 ? -1 : 1);
+          gonfle = Math.sin(g * Math.PI) * 0.06;
+        }
+        axe = i % 2 ? axeZ : axeX;
+      } else {
+        // Toutes les secousses passées : elle luit, le verdict tombe.
+        gonfle = Math.sin(ts * 25) * 0.025;
+      }
+    } else if (c.attente) {
+      // Le Ronflaon retenu : la bulle peine, elle se tord sous le poids.
+      gonfle = Math.sin(now / 140) * 0.05;
+      angle = Math.sin(now / 230) * 0.05;
+    }
+    const s = (0.3 + 0.7 * ressort(k)) * diametre;
+    c.mesh.position.copyFrom(milieu);
+    qTmp.copyFrom(v.m.racine.rotationQuaternion!);
+    Quaternion.RotationAxisToRef(axe, angle, qBranle);
+    qTmp.multiplyToRef(qBranle, c.mesh.rotationQuaternion!);
+    c.mesh.scaling.set(s * (1 + gonfle), s * (1 - gonfle), s * (1 + gonfle));
+    // La bestiole, dedans : rapetissée, soulevée, endormie de surprise, et qui tangue avec la bulle.
+    const echelle = 1 - lisse(k) * 0.18;
+    v.m.racine.rotationQuaternion!.copyFrom(c.mesh.rotationQuaternion!);
+    const bas = v.e.vol > 0 ? 0 : v.e.taille * 0.48 * echelle;
+    v.m.racine.position.copyFrom(milieu).subtractInPlace(up.scale(bas));
+    anime(v.m, temps, DORT, 0, echelle);
+  }
 }
