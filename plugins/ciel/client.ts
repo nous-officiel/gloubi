@@ -295,6 +295,9 @@ export default function setup(ctx: ClientContext) {
   etoiles.material = etoilesMat;
   etoiles.isPickable = false;
   etoiles.alwaysSelectAsActiveMesh = true; // ses instances sont loin de son centre
+  // Il suit la caméra à chaque image : sans ça, Babylon recalcule la boîte de ses milliers
+  // d'instances à chaque image (inutile, il est toujours dessiné).
+  etoiles.doNotSyncBoundingInfo = true;
   {
     const n = 650;
     const mats = new Float32Array(n * 16);
@@ -357,6 +360,7 @@ export default function setup(ctx: ClientContext) {
   bouffee.parent = nuages;
   bouffee.isPickable = false;
   bouffee.alwaysSelectAsActiveMesh = true;
+  bouffee.doNotSyncBoundingInfo = true; // les nuages dérivent : pas de boîte à recalculer à chaque image
   {
     const mats: number[] = [];
     const m = new Matrix();

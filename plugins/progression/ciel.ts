@@ -280,6 +280,7 @@ export function constellations(ctx: ClientContext) {
   etoile.isPickable = false;
   etoile.isVisible = false;
   etoile.alwaysSelectAsActiveMesh = true;
+  etoile.doNotSyncBoundingInfo = true; // toujours dessinée : inutile de recalculer sa boîte quand la couronne tourne
   let prestige = 0;
   const couronne = new TransformNode("progression-ciel-couronne", scene);
   couronne.position.set(ile.x, ile.y + 13, ile.z);

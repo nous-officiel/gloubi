@@ -116,6 +116,11 @@ const IMMOBILE = 30;
 
 export default function setup(ctx: ClientContext) {
   grille = grilleDeFormes(ctx.scene);
+  // Babylon cherche l'objet sous la souris à chaque mouvement (un rayon contre ~3 000 meshes,
+  // ~2 ms par mouvement chez un joueur) pour des événements que personne n'écoute. La position
+  // de la souris (scene.pointerX/Y) reste à jour ; un clic cherche toujours, et `scene.pick`
+  // aussi quand un plugin l'appelle.
+  ctx.scene.skipPointerMovePicking = true;
   const modeles3d = setupModeles(ctx, grille);
   const lumieres = setupLumieres(ctx);
   const shapes = ctx.component("shape");

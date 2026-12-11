@@ -13,7 +13,7 @@
  *   (pour des noms de fonctions lisibles : pnpm --filter @gloubi/client exec vite build --minify false)
  */
 import { existsSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
+import { connect, createServer, type Socket } from "node:net";
 import { join } from "node:path";
 import { Client as SdkClient, type Room } from "@colyseus/sdk";
 import { chromium } from "playwright";
@@ -62,7 +62,25 @@ const errors: string[] = [];
 page.on("pageerror", (e) => errors.push(e.message));
 // Qualité fixe (plugin qualite) : en auto, le rendu logiciel du headless la ferait tomber au minimum.
 await page.addInitScript(`localStorage.setItem("gloubi.qualite", ${JSON.stringify(process.env.BENCH_QUALITE ?? "haute")})`);
-await page.goto(`http://localhost:${port}/`);
+// BENCH_LATENCE=40 : ms ajoutées dans chaque sens entre le navigateur et le serveur (un relais
+// TCP qui retient les paquets), comme un vrai serveur distant. La prédiction rejoue alors
+// autant d'entrées qu'il y en a en vol : c'est là qu'elle coûte.
+const latence = Number(process.env.BENCH_LATENCE ?? 0);
+let portPage = port;
+if (latence > 0) {
+  const relais = createServer((client) => {
+    const serveur = connect(port, "127.0.0.1");
+    const retarde = (de: Socket, vers: Socket) => {
+      de.on("data", (b) => setTimeout(() => vers.writable && vers.write(b), latence));
+      de.on("close", () => setTimeout(() => vers.destroy(), latence));
+      de.on("error", () => vers.destroy());
+    };
+    retarde(client, serveur);
+    retarde(serveur, client);
+  });
+  portPage = await new Promise<number>((r) => relais.listen(0, () => r((relais.address() as { port: number }).port)));
+}
+await page.goto(`http://localhost:${portPage}/`);
 await page.waitForFunction(() => "gloubi" in globalThis, null, { timeout: 60_000 });
 await new Promise((r) => setTimeout(r, 4000)); // Havok, modèles, premières chutes
 
