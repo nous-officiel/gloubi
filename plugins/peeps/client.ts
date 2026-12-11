@@ -130,6 +130,7 @@ export default function setup(ctx: ClientContext) {
     for (const [id, info] of ctx.component("peep").entries()) {
       const head = transforms.get(id);
       if (!head || !container) continue;
+      if (!info.pantin) continue; // rangé : un autre plugin affiche ce joueur (voir types.ts)
       let p = peeps.get(id);
       if (!p) peeps.set(id, (p = create(container, id, info.color)));
       const rig = rigs.get(id);
@@ -179,7 +180,7 @@ export default function setup(ctx: ClientContext) {
 
     // Les peeps partis.
     for (const [id, p] of peeps) {
-      if (!ctx.component("peep").get(id) || !transforms.get(id)) {
+      if (!ctx.component("peep").get(id)?.pantin || !transforms.get(id)) {
         dispose(p);
         peeps.delete(id);
       }

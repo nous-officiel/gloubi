@@ -1,0 +1,6 @@
+{
+  "name": "pieton",
+  "description": "En bas, on marche : en approchant du sol sous les îles flottantes, le peep se change en piéton (gros corps rond, petite tête), debout, qui marche, court et saute normalement, animé. Remonté sur les îles, il redevient un peep qui roule sur sa tête.",
+  "dependsOn": ["peeps", "physics"],
+  "priority": 0
+}
