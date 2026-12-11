@@ -16,6 +16,25 @@ réservoirs, un bâtiment de contrôle, un grand écran de télémétrie et un *
    **Abandon** : arrête le compte à rebours, ou détruit la fusée en vol.
 5. Pendant un vol, **V** (n'importe où) : la caméra suit la fusée. Encore **V** : retour au joueur.
 
+## Les succès (`succes.ts`)
+
+19 écussons de mission, en bronze, argent et or, dont deux secrets : premier décollage, ligne de
+Kármán, première orbite, contrats honorés, 50 puis 100 tonnes en orbite, orbite au-dessus de
+1 000 km, fusée à moins de 5 000 €, orbite après trois échecs, mais aussi les ratés (explosion,
+fusée clouée au sol, sauvegarde en vol).
+
+- Ils sont **au joueur** : rangés sous son compte (`succes:<compte>`), ils ne s'effacent jamais, pas
+  même à la relance de prestige. C'est celui qui appuie sur LANCER qui les gagne (et celui qui
+  déclenche la sauvegarde, pour « Le doigt sur le bouton rouge »).
+- Quand on en gagne un : une carte « succès débloqué » avec son écusson, un son, une gerbe
+  d'étincelles sur le joueur (visible de tous) et une ligne dans le chat.
+- On les retrouve dans l'onglet **🏅 Succès** du pupitre (avec l'avancement des compteurs) et sur le
+  **mur des écussons**, sous le grand écran de l'île (chacun y voit les siens).
+- Pour en ajouter un : une ligne dans `SUCCES`, et sa condition dans `auDecollage` ou `aLaFin`.
+
+Le programme spatial compte aussi pour la carte : l'objectif « Honorer un contrat spatial »
+(un contrat de plus par prestige) est déclaré au plugin progression.
+
 ## Le simulateur (`physique.ts`, pur et testé)
 
 Terre en rotation (2D, plan équatorial), gravité en 1/r², atmosphère standard US 1976, traînée avec

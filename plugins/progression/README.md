@@ -38,6 +38,7 @@ partie pour tout le monde avec **un niveau de prestige de plus**, et tout devien
 | standard-telephonique | Patcher 15 appels (× (1 + prestige)) |
 | compta | 1 000 € au compte 512 (× (1 + prestige)) |
 | controleur-fiscal | Un contrôle fiscal sans amende |
+| fusee | Honorer un contrat spatial (× (1 + prestige)) |
 
 ## Ajouter un objectif
 

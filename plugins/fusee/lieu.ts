@@ -25,6 +25,8 @@ export const PORTEE_CONTROLE = 3.5;
  * la face avant d'un plan Babylon (normale -Z) face à la Place.
  */
 export const ECRAN = { x: ILE.x - DIR.x * 3 - cote.x * 8, y: 5, z: ILE.z - DIR.z * 3 - cote.z * 8, largeur: 8, hauteur: 4.5, rot: Math.atan2(DIR.x, DIR.z) };
+/** Le mur des écussons (les succès du joueur), sous le grand écran, dans le même plan. */
+export const MUR = { x: ECRAN.x, y: 1.5, z: ECRAN.z, largeur: 6.4, hauteur: 2.1, rot: ECRAN.rot };
 
 /** Taille des fusées dans le monde (1 m réel = ECHELLE unité). */
 export const ECHELLE = 0.4;
