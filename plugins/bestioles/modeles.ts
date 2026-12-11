@@ -6,14 +6,40 @@
  * `anime` les fait vivre selon leur état : la Bondouille rebondit, le Pelotin se dandine, la
  * Lucioline bat des ailes, le Ronflaon respire…
  *
- * Le Galetou, lui, est un vrai modèle 3D (assets/galetou.glb) animé os par os dans galetou.ts ;
- * ses formes simples ci-dessous ne servent que le temps que le fichier charge (ou s'il est illisible).
+ * Le Galetou et la Clignotte, eux, sont de vrais modèles 3D (assets/*.glb), animés os par os dans
+ * galetou.ts et renard.ts ; leurs formes simples ci-dessous ne servent que le temps que le fichier
+ * charge (ou s'il est illisible).
  */
 import { type AssetContainer, Color3, type InstancedMesh, type InstantiatedEntries, LoadAssetContainerAsync, type Mesh, MeshBuilder, Quaternion, type Scene, StandardMaterial, TransformNode, Vector3 } from "@babylonjs/core";
 import "@babylonjs/loaders/glTF";
+import urlClignotte from "./assets/clignotte.glb?url";
 import urlGaletou from "./assets/galetou.glb?url";
 import { DORT, ENBULLE, ESSOUFFLEE, FUIT } from "./especes.js";
 import * as G from "./galetou.js";
+import * as R from "./renard.js";
+import { appliquer, type Etat, type Pose, REPOS, type Squelette, squelette } from "./squelette.js";
+
+/** Les bestioles en vrai modèle 3D : leur fichier, leurs os, leur taille et leurs gestes. */
+interface Allure {
+  url: string;
+  nom: string;
+  OS: Record<string, string>;
+  /** Hauteur dans le fichier, et en jeu à taille 1 (m). */
+  HAUTEUR_MODELE: number;
+  HAUTEUR: number;
+  /** Foulée (m du modèle) au pas, et en fuite si elle diffère. */
+  FOULEE: number;
+  FOULEE_FUITE?: number;
+  /** Vitesse (m/s) à laquelle elle marche franchement. */
+  MARCHE?: number;
+  /** Rotation du modèle autour de la verticale pour qu'il regarde vers +z. */
+  LACET?: number;
+  composer(e: Etat): Pose;
+}
+const ALLURES: Record<string, Allure> = {
+  galetou: { url: urlGaletou, nom: "du Galetou", ...G },
+  clignotte: { url: urlClignotte, nom: "de la Clignotte", MARCHE: 0.7, ...R },
+};
 
 type Kind = "sphere" | "cylinder" | "cone" | "torus" | "box";
 interface Piece {
@@ -162,7 +188,7 @@ export interface Modele {
   /** Pour désynchroniser les bestioles entre elles. */
   phase: number;
   /** Quand l'espèce a un vrai modèle 3D (le Galetou) : sa copie, son squelette, ses fondus. */
-  glb?: { entries: InstantiatedEntries; sq: G.Squelette; etat: G.Etat; t: number };
+  glb?: { entries: InstantiatedEntries; sq: Squelette; etat: Etat; t: number; allure: Allure };
 }
 
 /** Un atelier : les maillages sources de chaque espèce (une fois), puis autant d'instances qu'il en faut. */
@@ -200,18 +226,21 @@ export function atelier(scene: Scene) {
     }
     return s;
   };
-  // Le Galetou : un vrai modèle, chargé une fois, copié (avec son squelette) pour chaque bestiole.
-  let galetou: AssetContainer | undefined;
+  // Les vrais modèles : chargés une fois, copiés (avec leur squelette) pour chaque bestiole.
+  const charges = new Map<string, AssetContainer>();
   const enAttente = new Set<Modele>();
   const habiller = (m: Modele) => {
-    if (!galetou) return;
-    const entries = galetou.instantiateModelsToScene((nom) => `${m.racine.name}-${nom}`, false, { doNotInstantiate: true });
+    const allure = ALLURES[m.cle];
+    const modele = charges.get(m.cle);
+    if (!allure || !modele) return;
+    const entries = modele.instantiateModelsToScene((nom) => `${m.racine.name}-${nom}`, false, { doNotInstantiate: true });
     const pied = new TransformNode(`${m.racine.name}-pied`, scene);
     pied.parent = m.corps;
-    pied.scaling.setAll(G.HAUTEUR / G.HAUTEUR_MODELE);
+    pied.scaling.setAll(allure.HAUTEUR / allure.HAUTEUR_MODELE);
+    pied.rotation.y = allure.LACET ?? 0;
     for (const r of entries.rootNodes) r.parent = pied;
     const noeuds = entries.rootNodes.flatMap((r) => [r, ...r.getDescendants(false)]).filter((x): x is TransformNode => x instanceof TransformNode);
-    const sq = G.squelette(noeuds);
+    const sq = squelette(noeuds, allure.OS, "bassin");
     if (!sq) {
       entries.dispose();
       pied.dispose();
@@ -220,24 +249,29 @@ export function atelier(scene: Scene) {
     for (const r of entries.rootNodes) {
       for (const mesh of r.getChildMeshes()) {
         mesh.isPickable = false;
-        // Bras rentrés, assis, penché : il sort de sa boîte englobante au repos.
+        // Membres rentrés, assise, couchée : elle sort de sa boîte englobante au repos.
         mesh.alwaysSelectAsActiveMesh = true;
       }
     }
     for (const p of m.pieces) p.m.dispose();
     m.pieces = [];
-    m.glb = { entries, sq, etat: { ...G.REPOS }, t: NaN };
+    m.glb = { entries, sq, etat: { ...REPOS }, t: NaN, allure };
   };
-  LoadAssetContainerAsync(urlGaletou, scene)
-    .then((c) => {
-      galetou = c;
-      for (const m of enAttente) habiller(m);
-      enAttente.clear();
-    })
-    .catch((err: unknown) => {
-      enAttente.clear();
-      console.warn("[bestioles] modèle du Galetou illisible, il garde ses formes simples :", err);
-    });
+  for (const [cle, allure] of Object.entries(ALLURES)) {
+    LoadAssetContainerAsync(allure.url, scene)
+      .then((c) => {
+        charges.set(cle, c);
+        for (const m of enAttente) {
+          if (m.cle !== cle) continue;
+          habiller(m);
+          enAttente.delete(m);
+        }
+      })
+      .catch((err: unknown) => {
+        for (const m of enAttente) if (m.cle === cle) enAttente.delete(m);
+        console.warn(`[bestioles] modèle ${allure.nom} illisible, ses formes simples restent :`, err);
+      });
+  }
 
   let n = 0;
   return {
@@ -257,8 +291,8 @@ export function atelier(scene: Scene) {
       });
       n++;
       const m: Modele = { racine, corps, pieces, cle, phase: Math.random() * 10 };
-      if (cle === "galetou") {
-        if (galetou) habiller(m);
+      if (ALLURES[cle]) {
+        if (charges.has(cle)) habiller(m);
         else enAttente.add(m);
       }
       return m;
@@ -278,7 +312,7 @@ export function atelier(scene: Scene) {
  * client à partir des poses), `taille` : l'échelle de tout le modèle.
  */
 export function anime(m: Modele, t: number, etat: number, vitesse: number, taille = 1) {
-  if (m.glb) return animeGaletou(m, m.glb, t, etat, vitesse, taille);
+  if (m.glb) return animeModele(m, m.glb, t, etat, vitesse, taille);
   const k = t + m.phase;
   const bouge = Math.min(1, vitesse / 2);
   const c = m.corps;
@@ -356,24 +390,26 @@ export function anime(m: Modele, t: number, etat: number, vitesse: number, taill
   if (essouffle && m.cle !== "ronflaon") c.position.y += Math.abs(Math.sin(k * 18)) * 0.03 * taille;
 }
 
-/** Le Galetou en vrai modèle : chaque état se fond dans le suivant (galetou.ts compose la pose). */
-function animeGaletou(m: Modele, g: NonNullable<Modele["glb"]>, t: number, etat: number, vitesse: number, taille: number) {
+/** Un vrai modèle : chaque état se fond dans le suivant (galetou.ts, renard.ts composent la pose). */
+function animeModele(m: Modele, g: NonNullable<Modele["glb"]>, t: number, etat: number, vitesse: number, taille: number) {
   const premier = Number.isNaN(g.t);
   const dt = premier ? 0 : Math.max(0, Math.min(0.1, t - g.t));
   g.t = t;
   const e = g.etat;
-  // La première image le pose d'emblée dans son état ; ensuite, des fondus.
+  const a = g.allure;
+  // La première image la pose d'emblée dans son état ; ensuite, des fondus.
   const vers = (v: number, cible: number, vitesseFondu: number) => (premier ? cible : v + (cible - v) * Math.min(1, dt * vitesseFondu));
   e.t = t + m.phase;
-  e.boule = vers(e.boule, etat === FUIT ? 1 : 0, 10);
+  e.fuite = vers(e.fuite, etat === FUIT ? 1 : 0, 10);
   e.bulle = vers(e.bulle, etat === ENBULLE ? 1 : 0, 10);
   e.dort = vers(e.dort, etat === DORT ? 1 : 0, 3);
   e.aguets = vers(e.aguets, etat === ESSOUFFLEE ? 1 : 0, 7);
-  e.marche = vers(e.marche, Math.min(1, vitesse / 0.35), 6);
-  // Sa foulée suit le sol qui défile sous lui : ses pieds ne glissent pas.
-  const metres = (taille * G.HAUTEUR) / G.HAUTEUR_MODELE;
-  e.pas = (e.pas + (vitesse / metres / G.FOULEE) * Math.PI * 2 * dt) % (Math.PI * 200);
-  G.appliquer(g.sq, G.composer(e));
+  e.marche = vers(e.marche, Math.min(1, vitesse / (a.MARCHE ?? 0.35)), 6);
+  // Sa foulée suit le sol qui défile sous elle : ses pattes ne glissent pas.
+  const metres = (taille * a.HAUTEUR) / a.HAUTEUR_MODELE;
+  const foulee = a.FOULEE + ((a.FOULEE_FUITE ?? a.FOULEE) - a.FOULEE) * e.fuite;
+  e.pas = (e.pas + (vitesse / metres / foulee) * Math.PI * 2 * dt) % (Math.PI * 200);
+  appliquer(g.sq, a.composer(e));
   m.corps.position.set(0, 0, 0);
   m.corps.rotation.set(0, 0, 0);
   m.corps.scaling.setAll(taille);

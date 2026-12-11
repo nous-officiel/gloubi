@@ -17,7 +17,9 @@
  * - z > 0 incline vers sa gauche, lève le bras gauche et baisse le droit.
  * Un os hérite des angles de ses parents : le tibia suit la cuisse, puis ajoute les siens.
  */
-import { Quaternion, type TransformNode } from "@babylonjs/core";
+import { cloche, compositeur, type Etat, type Pose as PoseOs, sat } from "./squelette.js";
+
+export { REPOS, type Etat } from "./squelette.js";
 
 /** Les os utiles du rig automatique de Meshy. Tout le galet (corps et caillou sur la tête) suit le torse. */
 export const OS = {
@@ -35,7 +37,6 @@ export const OS = {
   piedG: "Bone_010",
 } as const;
 export type Os = keyof typeof OS;
-const NOMS = Object.keys(OS) as Os[];
 /** Les membres qu'il rentre dans sa carapace. */
 const MEMBRES: readonly Os[] = ["brasG", "brasD", "cuisseD", "cuisseG"];
 
@@ -45,49 +46,15 @@ export const HAUTEUR = 0.8;
 /** Une foulée complète (deux pas), en m du modèle : les pieds ne glissent pas. */
 export const FOULEE = 1.0;
 
-/** Ce qu'il fait ; chaque poids va de 0 à 1 (le client fait les fondus). */
-export interface Etat {
-  /** Le temps (s), pour respirer, regarder, trembler. */
-  t: number;
-  /** Il marche (0 à 1) ; `pas` : où il en est de sa foulée (radians). */
-  marche: number;
-  pas: number;
-  /** Roulé en boule. */
-  boule: number;
-  /** Endormi, assis. */
-  dort: number;
-  /** Déroulé, aux aguets, il reprend son souffle. */
-  aguets: number;
-  /** Dans une bulle : roulé, sans trembler ni regarder dehors. */
-  bulle: number;
-}
-
-export const REPOS: Etat = { t: 0, marche: 0, pas: 0, boule: 0, dort: 0, aguets: 0, bulle: 0 };
-
-/** Une pose : des angles [x, y, z] par os, le bassin qui monte ou descend (m du modèle), et la taille des membres (1 = sortis). */
-export interface Pose {
-  os: Partial<Record<Os, [number, number, number]>>;
-  bassin: number;
-  membres: number;
-}
-
-const cloche = (u: number) => (u <= 0 || u >= 1 ? 0 : Math.sin(Math.PI * u));
-const sat = (u: number) => Math.max(0, Math.min(1, u));
+export type Pose = PoseOs<Os>;
 
 /** Compose la pose du moment. Pure : se teste et se règle sans moteur 3D. */
 export function composer(e: Etat): Pose {
-  const os: Pose["os"] = {};
+  const { os, ajoute } = compositeur<Os>();
   let bassin = 0;
-  const ajoute = (o: Os, x: number, y: number, z: number, w = 1) => {
-    if (w === 0) return;
-    const a = (os[o] ??= [0, 0, 0]);
-    a[0] += x * w;
-    a[1] += y * w;
-    a[2] += z * w;
-  };
   const t = e.t;
   // Roulé (dehors ou dans une bulle) : prend le pas sur tout le reste.
-  const roule = sat(Math.max(e.boule, e.bulle));
+  const roule = sat(Math.max(e.fuite, e.bulle));
   const debout = 1 - roule;
   const dort = e.dort * debout;
   const aguets = e.aguets * debout * (1 - dort);
@@ -158,70 +125,13 @@ export function composer(e: Etat): Pose {
   // Roulé en boule : bras et jambes rentrés, la figure contre le sol. Dehors, il tremble et
   // jette un œil de temps en temps ; il fait un petit bond en se roulant (et en se déroulant).
   if (roule > 0) {
-    const dehors = sat(e.boule - e.bulle);
+    const dehors = sat(e.fuite - e.bulle);
     const coup = cloche(((t / 2.6) % 1) * 4.5) * dehors;
     ajoute("torse", 1.45 - 0.45 * coup, 0.05 * Math.sin(t * 29) * dehors, 0.04 * Math.sin(t * 23) * dehors, roule);
     bassin += -0.2 * roule;
   }
   bassin += 0.3 * 4 * roule * (1 - roule) * (1 - e.bulle);
 
-  return { os, bassin, membres: 1 - 0.98 * roule };
-}
-
-interface OsAnime {
-  noeud: TransformNode;
-  repos: Quaternion;
-  /** L'orientation de l'os au repos dans le repère du modèle, et son inverse. */
-  monde: Quaternion;
-  mondeInv: Quaternion;
-}
-
-/** Les os d'une copie du modèle, prêts à être posés. */
-export interface Squelette {
-  os: Map<Os, OsAnime>;
-  bassin: { noeud: TransformNode; y: number };
-}
-
-/** Retrouve les os (par la fin de leur nom : les copies sont préfixées) et note leur repos. */
-export function squelette(noeuds: TransformNode[]): Squelette | undefined {
-  const parNom = new Map<string, TransformNode>();
-  for (const n of noeuds) {
-    const m = /Bone_\d+$/.exec(n.name);
-    if (m) parNom.set(m[0], n);
-  }
-  const os = new Map<Os, OsAnime>();
-  const repos = (n: TransformNode) => n.rotationQuaternion?.clone() ?? Quaternion.FromEulerVector(n.rotation);
-  const monde = (n: TransformNode): Quaternion => {
-    const q = repos(n);
-    const p = n.parent as TransformNode | null;
-    return p && /Bone_\d+$/.test(p.name) ? monde(p).multiply(q) : q;
-  };
-  for (const nom of NOMS) {
-    const n = parNom.get(OS[nom]);
-    if (!n) return undefined;
-    n.rotationQuaternion ??= Quaternion.FromEulerVector(n.rotation);
-    const m = monde(n);
-    os.set(nom, { noeud: n, repos: repos(n), monde: m, mondeInv: Quaternion.Inverse(m) });
-  }
-  const b = os.get("bassin")!.noeud;
-  return { os, bassin: { noeud: b, y: b.position.y } };
-}
-
-const tmp = new Quaternion();
-const delta = new Quaternion();
-
-/** Pose le squelette : rotation locale = repos × monde⁻¹ × delta × monde (autour des axes du modèle). */
-export function appliquer(s: Squelette, pose: Pose) {
-  for (const [nom, o] of s.os) {
-    const a = pose.os[nom];
-    if (!a) o.noeud.rotationQuaternion!.copyFrom(o.repos);
-    else {
-      Quaternion.RotationYawPitchRollToRef(a[1], a[0], a[2], delta);
-      o.repos.multiplyToRef(o.mondeInv, tmp);
-      tmp.multiplyInPlace(delta);
-      tmp.multiplyToRef(o.monde, o.noeud.rotationQuaternion!);
-    }
-  }
-  for (const nom of MEMBRES) s.os.get(nom)!.noeud.scaling.setAll(pose.membres);
-  s.bassin.noeud.position.y = s.bassin.y + pose.bassin;
+  const membres = 1 - 0.98 * roule;
+  return { os, bassin, echelles: Object.fromEntries(MEMBRES.map((o) => [o, membres])) };
 }
