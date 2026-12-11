@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FENETRE, NIVEAUX, Regulateur } from "./niveaux.js";
+import { FENETRE, Goulot, NIVEAUX, Regulateur } from "./niveaux.js";
 
 /** Fait passer `n` fenêtres à `ips` images par seconde, à partir de l'instant `t` (s). */
 function fenetres(r: Regulateur, ips: number, n: number, t: { s: number }) {
@@ -59,5 +59,33 @@ describe("qualite : régulateur", () => {
     fenetres(r, 20, 2 * (NIVEAUX.length - 1), t);
     expect(r.niveau).toBe(NIVEAUX.length - 1);
     expect(fenetres(r, 38, 6, t)).toBe(NIVEAUX.length - 1);
+  });
+});
+
+describe("qualite : goulot", () => {
+  it("garde la pleine résolution quand le processeur bride (cas de la trace : 35 ms à 24 i/s)", () => {
+    const g = new Goulot();
+    expect(g.mesure(35, 24)).toBe(false);
+    expect(g.resolution(NIVEAUX[3]!)).toBe(1);
+  });
+
+  it("baisse la résolution quand l'image attend la carte graphique", () => {
+    const g = new Goulot();
+    expect(g.mesure(8, 30)).toBe(true);
+    expect(g.resolution(NIVEAUX[3]!)).toBe(NIVEAUX[3]!.resolution);
+  });
+
+  it("ne change pas d'avis entre les deux seuils", () => {
+    const g = new Goulot();
+    g.mesure(8, 30);
+    expect(g.mesure(20, 30)).toBe(true); // 60 % de l'image
+    expect(g.mesure(30, 30)).toBe(false); // 90 %
+    expect(g.mesure(20, 30)).toBe(false);
+  });
+
+  it("sans mesure, pleine résolution", () => {
+    const g = new Goulot();
+    expect(g.mesure(0, 0)).toBe(false);
+    expect(g.resolution(NIVEAUX[2]!)).toBe(1);
   });
 });
