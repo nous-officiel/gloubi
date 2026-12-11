@@ -20,7 +20,6 @@ import type {} from "../combat/types.js";
 import type {} from "../peeps/types.js";
 import type {} from "../physics/types.js";
 import type {} from "../progression/types.js";
-import type {} from "../pseudo/types.js";
 import { foret, hauteur, LIEUX, MER } from "../ile-sauvage/terrain.js";
 import { haut, redresse, surPlanete, versLocal, versMonde, type Vec } from "../physics/planete.js";
 import {
@@ -137,7 +136,13 @@ export default function setup(ctx: ServerContext) {
   });
 
   // --- Joueurs et collections ----------------------------------------------------------------------
-  const cleJoueur = (nom: string) => `joueur:${nom}`;
+  // Rangées par compte (identifiant stable du cœur) : elles suivent le joueur quand il change de
+  // pseudo, et d'une machine à l'autre quand il est connecté.
+  const cleBestiaire = (compte: string) => `bestiaire:${compte}`;
+  const cleChoix = (compte: string) => `choix:${compte}`;
+  /** Anciennes sauvegardes, rangées par pseudo (avant les comptes). */
+  const cleAncienne = (nom: string) => `joueur:${nom}`;
+  const compteDe = (id: string) => ctx.compte(id) ?? "";
   function majDresseur(id: string) {
     const c = collections.get(id) ?? {};
     const d = dresseurs.get(id);
@@ -147,28 +152,38 @@ export default function setup(ctx: ServerContext) {
   }
   function sauverCollection(id: string) {
     const c = collections.get(id);
-    if (c) ctx.store.set(cleJoueur(nomDe(id)), c);
+    const compte = compteDe(id);
+    if (c && compte) ctx.store.set(cleBestiaire(compte), c);
   }
+  const sauverChoix = (id: string, espece: string) => {
+    const compte = compteDe(id);
+    if (compte) ctx.store.set(cleChoix(compte), espece);
+  };
 
-  ctx.on("player:join", ({ id, name }) => {
-    const c = relireCollection(ctx.store.get(cleJoueur(name)));
+  ctx.on("player:join", ({ id, name, compte }) => {
+    // Un compte sans bestiaire reprend, une seule fois, celui que son pseudo avait avant les comptes.
+    if (ctx.store.get(cleBestiaire(compte)) === undefined && ctx.store.get(cleAncienne(name)) !== undefined) {
+      ctx.store.set(cleBestiaire(compte), relireCollection(ctx.store.get(cleAncienne(name))));
+      ctx.store.set(cleChoix(compte), ctx.store.get<string>(`actif:${name}`) ?? "");
+      ctx.store.delete(cleAncienne(name));
+      ctx.store.delete(`actif:${name}`);
+    }
+    const c = relireCollection(ctx.store.get(cleBestiaire(compte)));
     collections.set(id, c);
-    const actif = ctx.store.get<string>(`actif:${name}`) ?? "";
+    const actif = ctx.store.get<string>(cleChoix(compte)) ?? "";
     dresseurs.add(id, { collection: versTexte(c), actif: c[actif] ? actif : "", carapace: false });
   });
-  // Changement de pseudo (plugin pseudo) : la collection suit le joueur. On refuse un pseudo qui a
-  // déjà sa collection en base : c'est celui de quelqu'un d'autre, on l'écraserait.
-  ctx.on("pseudo:demande", (d) => {
-    if (d.refus || Object.keys(relireCollection(ctx.store.get(cleJoueur(d.apres)))).length === 0) return;
-    d.refus = `« ${d.apres} » a déjà son bestiaire ici : ce pseudo est celui de quelqu'un d'autre.`;
-  });
-  ctx.on("pseudo:change", ({ id, avant, apres }) => {
-    const c = collections.get(id);
-    if (!c) return;
-    ctx.store.set(cleJoueur(apres), c);
-    ctx.store.set(`actif:${apres}`, dresseurs.get(id)?.actif ?? "");
-    ctx.store.delete(cleJoueur(avant));
-    ctx.store.delete(`actif:${avant}`);
+  // Un invité se connecte à un compte qui existait : ses captures s'ajoutent à celles du compte.
+  ctx.on("compte:fusion", ({ de, vers }) => {
+    const a = relireCollection(ctx.store.get(cleBestiaire(de)));
+    if (Object.keys(a).length > 0) {
+      const b = relireCollection(ctx.store.get(cleBestiaire(vers)));
+      for (const [espece, n] of Object.entries(a)) b[espece] = (b[espece] ?? 0) + n;
+      ctx.store.set(cleBestiaire(vers), b);
+      if (!ctx.store.get<string>(cleChoix(vers))) ctx.store.set(cleChoix(vers), ctx.store.get<string>(cleChoix(de)) ?? "");
+    }
+    ctx.store.delete(cleBestiaire(de));
+    ctx.store.delete(cleChoix(de));
   });
   ctx.on("player:leave", ({ id }) => {
     collections.delete(id);
@@ -183,7 +198,7 @@ export default function setup(ctx: ServerContext) {
     if (!d || !c) return;
     if (espece !== "" && !c[espece]) return;
     d.actif = espece;
-    ctx.store.set(`actif:${nomDe(from)}`, espece);
+    sauverChoix(from, espece);
   });
 
   // --- Le troupeau ---------------------------------------------------------------------------------
@@ -411,7 +426,7 @@ export default function setup(ctx: ServerContext) {
     if (d2 && !d2.actif) d2.actif = b.e.cle;
     majDresseur(from);
     sauverCollection(from);
-    if (d2) ctx.store.set(`actif:${nomDe(from)}`, d2.actif);
+    if (d2) sauverChoix(from, d2.actif);
     const nom = nomDe(from);
     ctx.broadcast("capture", { ...pos, espece: b.e.cle, par: from, nom, nouvelle });
     ctx.emit("bestioles:capture", { id: from, espece: b.e.cle, nouvelle });
@@ -559,8 +574,7 @@ export default function setup(ctx: ServerContext) {
   ctx.on("progression:relance", () => {
     partie = { especes: [], captures: 0 };
     ctx.store.set("partie", partie);
-    for (const k of ctx.store.keys("joueur:")) ctx.store.delete(k);
-    for (const k of ctx.store.keys("actif:")) ctx.store.delete(k);
+    for (const prefixe of ["bestiaire:", "choix:", "joueur:", "actif:"]) for (const k of ctx.store.keys(prefixe)) ctx.store.delete(k);
     for (const [id] of dresseurs.entries()) {
       collections.set(id, {});
       majDresseur(id);

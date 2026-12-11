@@ -8,6 +8,13 @@ services:
     restart: unless-stopped
     volumes:
       - data:/data
+    # Connexion des joueurs (facultatif, voir deploy/README.md « Connexion des joueurs »).
+    environment:
+      GLOUBI_URL: https://${GLOUBI_HOST}
+      GLOUBI_OIDC: ${GLOUBI_OIDC:-}
+      GLOUBI_OIDC_GOOGLE_ISSUER: ${GLOUBI_OIDC_GOOGLE_ISSUER:-https://accounts.google.com}
+      GLOUBI_OIDC_GOOGLE_CLIENT_ID: ${GLOUBI_OIDC_GOOGLE_CLIENT_ID:-}
+      GLOUBI_OIDC_GOOGLE_CLIENT_SECRET: ${GLOUBI_OIDC_GOOGLE_CLIENT_SECRET:-}
     labels:
       traefik.enable: 'true'
       traefik.http.routers.gloubi-stable.rule: 'Host(`${GLOUBI_HOST:?GLOUBI_HOST manquant dans le .env}`)'

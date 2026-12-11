@@ -233,7 +233,10 @@ const best = ctx.store.get<number>("record") ?? 0;
 if (points > best) ctx.store.set("record", points);
 ```
 
-Exemple complet : `plugins/chat/` (historique conservé).
+Exemple complet : `plugins/chat/` (historique conservé). Pour ce qui appartient à **un** joueur
+(sa collection, son record), range-le sous son compte, `ctx.store.set("record:" + compte, …)`,
+jamais sous son pseudo : voir « Ce qui appartient à un joueur » dans `docs/plugins.md`
+(exemples : `plugins/bestioles/`, `plugins/santiag-air-race/`).
 
 ## Montrer quelque chose à l'écran
 

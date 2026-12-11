@@ -1,7 +1,8 @@
 /**
  * Changer de pseudo en jeu. Le pseudo vit dans le composant `player` (le cœur le remplit à l'arrivée
  * avec le nom gardé par le navigateur) : on le modifie, et la synchronisation le montre à tous.
- * Le client.ts du joueur le garde ensuite pour ses prochaines visites (localStorage, comme le cœur).
+ * Le cœur garde ensuite le pseudo avec le compte du joueur (il le retrouve à sa prochaine visite,
+ * sur toutes ses machines s'il est connecté).
  */
 import type { ServerContext } from "@gloubi/server/context";
 import { z } from "zod";

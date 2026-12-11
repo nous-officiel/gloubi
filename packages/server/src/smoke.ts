@@ -13,7 +13,7 @@
  */
 import { createServer } from "node:net";
 import { Client, type Room } from "@colyseus/sdk";
-import { CONFIG_DISABLED_REASON } from "@gloubi/shared";
+import { CODE_COMPTE_AILLEURS, CODE_COMPTE_DOUBLON, CONFIG_DISABLED_REASON } from "@gloubi/shared";
 import { startGloubi } from "./app.js";
 
 const BOTS = Number(process.env.SMOKE_BOTS ?? 3);
@@ -98,6 +98,29 @@ await sleep(500);
 const left = (observer.state as { player?: Map<string, unknown> }).player?.size ?? -1;
 if (left !== 1) problems.push(`après le départ des autres bots, l'observateur devrait voir 1 joueur, il en voit ${left}`);
 await observer.leave();
+
+// Comptes : un compte invité ne joue que dans un onglet ; un compte connecté qui entre ailleurs
+// fait sortir l'ancien ; le compte suit le jeton d'une connexion à l'autre.
+{
+  const url = `http://localhost:${port}`;
+  const s = (await (await fetch(`${url}/auth/session`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).json()) as { jeton: string };
+  const a = await new Client(url).joinOrCreate("world", { name: "compteA", session: s.jeton });
+  a.onMessage("*", () => {});
+  const compte = gloubi.runtime.compteDe.get(a.sessionId);
+  const refus = await new Client(url).joinOrCreate("world", { session: s.jeton }).then(
+    (r) => (void r.leave(), 0),
+    (err: { code?: number }) => err.code,
+  );
+  if (refus !== CODE_COMPTE_DOUBLON) problems.push(`un 2e onglet du même invité devrait être refusé (${CODE_COMPTE_DOUBLON}), reçu ${refus}`);
+  gloubi.runtime.comptes.lier("smoke", "sujet", "smoke", compte!);
+  const sortie = new Promise<number>((r) => a.onLeave((code) => r(code)));
+  const b = await new Client(url).joinOrCreate("world", { session: s.jeton });
+  b.onMessage("*", () => {});
+  const code = await Promise.race([sortie, sleep(2000).then(() => -1)]);
+  if (code !== CODE_COMPTE_AILLEURS) problems.push(`un compte connecté qui entre ailleurs devrait faire sortir l'ancien (${CODE_COMPTE_AILLEURS}), reçu ${code}`);
+  if (gloubi.runtime.compteDe.get(b.sessionId) !== compte) problems.push("le compte devrait suivre le jeton de session");
+  await b.leave();
+}
 
 const broken = [...host.disabled].filter(([, reason]) => !reason.includes(CONFIG_DISABLED_REASON));
 for (const [name, reason] of broken) problems.push(`plugin "${name}" désactivé : ${reason}`);

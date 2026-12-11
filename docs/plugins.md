@@ -131,8 +131,9 @@ des autres plugins (« ce joueur va prendre 10 dégâts, quelqu'un veut changer 
 | Événement (serveur) | Données | Quand |
 |---|---|---|
 | `world:ready` | `{}` | une fois, le monde existe |
-| `player:join` | `{ id, name }` | un joueur arrive ; son entité a `player` et `transform` |
-| `player:leave` | `{ id, name }` | un joueur part ; son entité est détruite juste après |
+| `player:join` | `{ id, name, compte }` | un joueur arrive ; son entité a `player` et `transform` ; `compte` : son identifiant stable (voir « Ce qui appartient à un joueur ») |
+| `player:leave` | `{ id, name, compte }` | un joueur part ; son entité est détruite juste après |
+| `compte:fusion` | `{ de, vers }` | un joueur qui jouait en invité se connecte à un compte qui existait déjà : fusionne ce que tu ranges sous `de` dans `vers` (personne ne joue avec l'un ou l'autre à ce moment) |
 | `tick` | `{ dt, tick }` | 30 fois par seconde, `dt` en secondes ; `ctx.input(…)` donne l'entrée de chaque joueur pour ce pas |
 | `player:died` | `{ id, by? }` | libre : à émettre par qui gère la vie |
 | `physics:impulse` | `{ id, x, y, z }` | à émettre pour pousser une entité qui a un `body` |
@@ -210,6 +211,29 @@ Chaque plugin a son espace. Les données survivent aux redémarrages et aux red�
 `set` ne touche pas au disque : appelle-le aussi souvent que tu veux, même à chaque tick. C'est
 l'état de la valeur au moment de la sauvegarde qui part en base (un crash brutal perd au plus une heure).
 Ce qui doit persister ou non (un monde, des scores) est le choix de chaque plugin.
+
+### Ce qui appartient à un joueur : range-le sous son compte
+
+Chaque joueur a un **compte** : un identifiant stable (`c_…`), donné par le cœur, à ne pas confondre
+avec son id d'entité (qui change à chaque connexion) ni avec son pseudo (qu'il peut changer).
+Tant qu'il ne s'est pas connecté, c'est un compte invité, propre à son navigateur ; une fois connecté
+(bouton « se connecter » du HUD, fournisseur OpenID Connect), il le retrouve sur toutes ses machines.
+
+```ts
+ctx.on("player:join", ({ id, compte }) => {
+  const record = ctx.store.get<number>(`record:${compte}`) ?? 0;   // pas `record:${name}`
+});
+ctx.compte(id);   // le compte d'un joueur en jeu, n'importe quand (undefined s'il est parti)
+// Il jouait en invité ici, puis s'est connecté à son compte : on garde le meilleur des deux.
+ctx.on("compte:fusion", ({ de, vers }) => {
+  const a = ctx.store.get<number>(`record:${de}`) ?? 0;
+  if (a > (ctx.store.get<number>(`record:${vers}`) ?? 0)) ctx.store.set(`record:${vers}`, a);
+  ctx.store.delete(`record:${de}`);
+});
+```
+
+Le pseudo suit aussi le compte : le cœur le garde et le redonne à l'arrivée. Pour afficher qui a
+fait quoi, utilise le pseudo (`player.name`) ; pour retrouver ce qui est à lui, le compte.
 
 ## Client : scène, caméra, interface
 
