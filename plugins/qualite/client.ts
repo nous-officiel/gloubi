@@ -6,7 +6,7 @@
  * haute, moyenne, basse, puis revient à auto. Le choix est gardé sur la machine.
  */
 import type { ClientContext } from "@gloubi/client/context";
-import { FENETRE, NIVEAUX, Regulateur } from "./niveaux.js";
+import { FENETRE, Goulot, NIVEAUX, Regulateur } from "./niveaux.js";
 import "./types.js";
 
 const MODES = ["auto", "haute", "moyenne", "basse"] as const;
@@ -39,13 +39,18 @@ export default function setup(ctx: ClientContext) {
   const { engine } = ctx;
   let mode = lireMode();
   const regulateur = new Regulateur();
+  const goulot = new Goulot();
   let niveau = -1;
+  let resolution = 0;
 
   const appliquer = (n: number) => {
+    const v = NIVEAUX[n]!;
+    // En auto, la résolution ne baisse que si c'est la carte graphique qui fait attendre ; un
+    // niveau choisi à la main est appliqué tel quel.
+    const r = mode === "auto" ? goulot.resolution(v) : v.resolution;
+    if (r !== resolution) engine.setHardwareScalingLevel(1 / (resolution = r));
     if (n === niveau) return;
     niveau = n;
-    const v = NIVEAUX[n]!;
-    engine.setHardwareScalingLevel(1 / v.resolution);
     ctx.emit("qualite:niveau", { niveau: n, nom: v.nom, ombres: v.ombres, halo: v.halo });
   };
   const niveauDuMode = () => (mode === "auto" ? regulateur.niveau : NIVEAUX.findIndex((v) => v.nom === mode));
@@ -89,6 +94,14 @@ export default function setup(ctx: ClientContext) {
   // --- Mesure : images comptées par fenêtre de FENETRE secondes, onglet visible seulement. -------
   let images = 0;
   let debut = performance.now();
+  // Temps de calcul de chaque image côté processeur (du début de la boucle à la fin du rendu
+  // envoyé), pour savoir qui bride : voir `Goulot`.
+  let msProcesseur = 0;
+  let debutImage = 0;
+  engine.onBeginFrameObservable.add(() => (debutImage = performance.now()));
+  engine.onEndFrameObservable.add(() => {
+    if (debutImage) msProcesseur += performance.now() - debutImage;
+  });
   const ouverture = performance.now();
   appliquer(niveauDuMode());
   afficher();
@@ -98,12 +111,21 @@ export default function setup(ctx: ClientContext) {
     const ecoule = (maintenant - debut) / 1000;
     if (ecoule < FENETRE) return;
     const mesure = images / ecoule;
+    const parImage = images ? msProcesseur / images : 0;
     images = 0;
+    msProcesseur = 0;
     debut = maintenant;
     // Onglet caché ou fenêtre gelée (rAF suspendu) : la mesure ne veut rien dire.
     if (document.hidden || ecoule > FENETRE * 3) return;
     ips = mesure;
-    if (mode === "auto" && (maintenant - ouverture) / 1000 > DEMARRAGE) appliquer(regulateur.mesure(mesure, maintenant / 1000));
+    const demarre = (maintenant - ouverture) / 1000 > DEMARRAGE;
+    // Pendant le chargement (shaders, modèles), le temps de calcul ne dit rien de la machine.
+    if (demarre) goulot.mesure(parImage, mesure);
+    badge.title =
+      `Images par seconde. Clic : qualité auto, haute, moyenne ou basse.\n` +
+      `Calcul : ${parImage.toFixed(1)} ms par image, ` +
+      (goulot.carteGraphique ? "la carte graphique fait attendre." : "c'est le processeur qui limite (résolution gardée).");
+    if (mode === "auto" && demarre) appliquer(regulateur.mesure(mesure, maintenant / 1000));
     afficher();
   });
 }
