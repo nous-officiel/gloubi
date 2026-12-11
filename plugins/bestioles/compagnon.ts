@@ -9,6 +9,8 @@ export const distanceSuivi = (taille: number) => 1.3 + taille * 0.65;
 
 /** Au-delà (m), elle ne court plus : elle te rejoint d'un coup (une bulle qui éclate à côté de toi). */
 export const TROP_LOIN = 24;
+/** Au-delà (m) d'écart de hauteur, une fois son dresseur au sol (une île flottante, une falaise) : pareil. */
+export const TROP_HAUT = 6;
 
 /** Son échelle, en compagnon : un peu plus petite que sauvage, et le Ronflaon reste raisonnable. */
 export const echelleCompagnon = (taille: number) => Math.min(0.85, 1.25 / taille);
