@@ -41,7 +41,7 @@ export interface Espece {
   /** Secondes de fuite avant d'être essoufflée, puis secondes à reprendre son souffle. */
   souffle: number;
   repos: number;
-  /** Chance de capture quand elle fuit (essoufflée, endormie ou tranquille : toujours). */
+  /** Chance de capture quand elle fuit (les autres états : lancer.ts). */
   chance: number;
   /** Hauteur à laquelle elle flotte au-dessus du sol (m) ; 0 = elle marche. */
   vol: number;
@@ -208,12 +208,13 @@ export const ESPECES: readonly Espece[] = [
     mefiance: 0,
     souffle: 0,
     repos: 0,
-    // Seul : une chance sur 10 ; à deux (un autre joueur à moins de 6 m), à coup sûr.
+    // Seul : une chance sur 10 ; une bulle le retient quelques secondes, et une seconde bulle
+    // lancée par un autre joueur le soulève à coup sûr (server.ts).
     chance: 0.1,
     vol: 0,
     taille: 2.4,
     couleur: "#9b7fd9",
-    pouvoir: { nom: "Berceuse", texte: "Toutes les bestioles à moins de 25 m s'endorment 15 s : elles se capturent à coup sûr.", recharge: 40 },
+    pouvoir: { nom: "Berceuse", texte: "Toutes les bestioles à moins de 25 m s'endorment 15 s : une bulle bien placée les prend à coup sûr.", recharge: 40 },
   },
 ];
 
@@ -227,20 +228,8 @@ export const FLANE = 0;
 export const FUIT = 1;
 export const ESSOUFFLEE = 2;
 export const DORT = 3;
-
-/** Portée de capture (m), au-delà de la taille de la bestiole. */
-export const PORTEE = 2.4;
-/** Secondes entre deux lancers de bulle d'un même joueur. */
-export const ENTRE_LANCERS = 0.8;
-/** Distance (m) à laquelle un second joueur aide à soulever le Ronflaon. */
-export const AIDE = 6;
-
-/** Chance de capturer une bestiole de l'espèce `e` dans l'état `etat`, avec `aides` autres joueurs tout près. */
-export function chanceDeCapture(e: Espece, etat: number, aides: number): number {
-  if (e.cle === "ronflaon") return aides > 0 ? 1 : e.chance;
-  if (etat === FUIT) return e.chance;
-  return 1;
-}
+/** Prise dans une bulle qui se secoue : elle ne bouge plus, le verdict tombe dans un instant. */
+export const ENBULLE = 4;
 
 /** Cible de l'objectif « capturer des bestioles » selon le prestige. */
 export const cibleCaptures = (prestige: number) => 12 + 8 * prestige;

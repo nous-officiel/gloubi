@@ -336,16 +336,20 @@ export const SUJETS: Sujet[] = [
     titre: "Les bestioles à capturer",
     emoji: "🫧",
     requiert: "bestiole",
-    motsCles: "bestiole bestioles creature creatures capturer capture bulle bestiaire compagnon pouvoir animal animaux collection bondouille pelotin flaquette galetou clignotte lucioline zephyrin ronflaon",
+    motsCles: "bestiole bestioles creature creatures capturer capture bulle viser visee lancer bestiaire compagnon pouvoir animal animaux collection bondouille pelotin flaquette galetou clignotte lucioline zephyrin ronflaon",
     touches: [
-      ["C", "lancer une bulle sur la bestiole la plus proche"],
+      ["C", "maintenir pour viser une bestiole, relâcher pour lancer la bulle"],
       ["B", "ouvrir ton bestiaire (et choisir qui t'accompagne)"],
       ["F", "utiliser le pouvoir de ta bestiole"],
     ],
     questions: [
       {
         q: "Comment on capture une bestiole ?",
-        r: "Sur l'Île Sauvage, approche-toi et appuie sur C. Une bestiole qui te voit venir détale, et en fuite elle s'échappe souvent de la bulle. Mais elle s'essouffle vite : quand elle halète (😮‍💨), ou si elle dort (💤), c'est gagné à coup sûr. À plusieurs, on la rabat plus facilement.",
+        r: "Sur l'Île Sauvage, maintiens C : la souris place le point où la bulle va tomber (l'arc se dessine, et la chance s'affiche si elle tombe sur une bestiole). Relâche pour lancer, clic droit ou Échap pour renoncer. Plus la bulle arrive près du cœur de la bestiole, plus c'est sûr ; et elle met un moment à arriver : si la bestiole court, vise devant elle. Touchée, la bulle l'enferme et se secoue une à trois fois avant de se sceller… ou d'éclater.",
+      },
+      {
+        q: "Pourquoi elle s'échappe tout le temps ?",
+        r: "En fuite, une bestiole s'échappe souvent de la bulle. Elle s'essouffle vite : quand elle halète (😮‍💨), elle ne bouge plus et se laisse prendre neuf fois sur dix. Encore mieux, ne te fais pas voir : une bestiole tranquille se prend trois fois sur quatre, et elle regarde devant elle, alors approche-la par derrière. Endormie (💤), une bulle en plein cœur la prend à coup sûr. Une bulle qui la frôle la fait détaler.",
       },
       {
         q: "Où vivent les bestioles ?",
@@ -353,7 +357,7 @@ export const SUJETS: Sujet[] = [
       },
       {
         q: "Comment attraper le Ronflaon ?",
-        r: "Il dort tout le temps et ne fuit jamais, mais il est bien trop lourd pour une seule personne : seul, une bulle sur dix le prend. Venez à deux, à moins de 6 m de lui, et il est à vous.",
+        r: "Il dort tout le temps et ne fuit jamais, mais il est bien trop lourd pour une seule personne. Une bulle le retient 8 secondes : si quelqu'un d'autre lance la sienne dessus pendant ce temps, il se soulève, et vous repartez chacun avec un Ronflaon. Seul, la bulle n'a qu'une chance sur dix de tenir.",
       },
       {
         q: "À quoi servent les bestioles ?",

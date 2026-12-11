@@ -6,8 +6,14 @@
  *    un joueur est assez près (sinon elle ne coûte rien).
  *  - Les bestioles se déplacent sur la carte plate de l'île (terrain.ts) ; leur position dans le
  *    monde est posée sur la planète (`surPlanete`), droite selon le haut local.
- *  - C (client) lance une bulle sur la plus proche : le serveur vérifie la distance et tire la
- *    chance (essoufflée ou tranquille : à coup sûr). Le Ronflaon se soulève à deux.
+ *  - Visée (client.ts, règles dans lancer.ts) : C tenu, on vise un point, la bulle part en arc.
+ *    Le serveur la fait atterrir au bout de son temps de vol et regarde où est la bestiole à ce
+ *    moment-là : plus c'est près de son cœur, plus la capture est sûre. Touchée, elle est prise
+ *    dans la bulle, qui se secoue une à trois fois avant de se sceller (ou d'éclater).
+ *  - Le Ronflaon : une bulle le retient quelques secondes ; la bulle d'un second joueur le
+ *    soulève, et chacun des deux repart avec le sien.
+ *  - Une bestiole qui flâne regarde devant elle : approchée par derrière, elle te remarque
+ *    deux fois moins tôt.
  *  - Chaque joueur a sa collection (gardée en base, par nom) et une bestiole qui l'accompagne,
  *    dont le pouvoir part avec F.
  *  - Deux objectifs de carte (plugin progression) : remplir le bestiaire, et un nombre de
@@ -23,12 +29,10 @@ import type {} from "../progression/types.js";
 import { foret, hauteur, LIEUX, MER } from "../ile-sauvage/terrain.js";
 import { haut, redresse, surPlanete, versLocal, versMonde, type Vec } from "../physics/planete.js";
 import {
-  AIDE,
-  chanceDeCapture,
   cibleCaptures,
   type Collection,
   DORT,
-  ENTRE_LANCERS,
+  ENBULLE,
   type Endroit,
   ESPECES,
   type Espece,
@@ -37,10 +41,23 @@ import {
   FLANE,
   FUIT,
   PAR_CLE,
-  PORTEE,
   relireCollection,
   versTexte,
 } from "./especes.js";
+import {
+  ATTENTE_RONFLAON,
+  chanceDeCapture,
+  dureeCapture,
+  dureeVol,
+  ecartAuCorps,
+  ENTRE_LANCERS,
+  juger,
+  PORTEE_LANCER,
+  type Precision,
+  secousses,
+  SECOUSSE,
+  VERDICT,
+} from "./lancer.js";
 import { instant, type Horloge } from "../ciel/heure.js";
 import type {} from "../ciel/types.js";
 import "./types.js";
@@ -69,6 +86,25 @@ interface Bete {
   dortJusqua: number;
   /** Prochain clin d'œil (Clignotte en fuite). */
   clin: number;
+  /** Prise dans une bulle : qui l'a lancée, quand tombe le verdict, et lequel. */
+  bulle?: Bulle;
+}
+
+interface Bulle {
+  /** Les lanceurs (deux pour un Ronflaon soulevé à deux). */
+  joueurs: string[];
+  /** Verdict (ou fin de l'attente du Ronflaon) à ce moment (ms). */
+  fin: number;
+  reussi: boolean;
+  /** Ronflaon : elle attend la bulle d'un second joueur. */
+  attente: boolean;
+}
+
+/** Une bulle en vol : elle atterrit (côté serveur) à `a` (ms). */
+interface Vol {
+  par: string;
+  impact: Vec;
+  a: number;
 }
 
 interface Partie {
@@ -98,6 +134,7 @@ export default function setup(ctx: ServerContext) {
   /** Collections des joueurs connectés (par id), gardées en base par nom. */
   const collections = new Map<string, Collection>();
   const dernierLancer = new Map<string, number>();
+  const vols: Vol[] = [];
   const recharges = new Map<string, number>(); // "id:espèce" -> fin de recharge (ms), chaque bestiole a la sienne
   const carapaces = new Map<string, number>(); // id -> fin (ms)
   const prochaine = new Map<string, number>(); // espèce -> prochaine apparition possible (ms)
@@ -294,7 +331,7 @@ export default function setup(ctx: ServerContext) {
       const nuit = estNuit(instantDuCiel(now));
       const compte = new Map<string, number>();
       for (const b of [...betes.values()]) {
-        if (b.e.cle === "lucioline" && !nuit && !js.some((j) => distance(j, T().get(b.id) ?? j) < 25)) {
+        if (b.e.cle === "lucioline" && !nuit && !b.bulle && !js.some((j) => distance(j, T().get(b.id) ?? j) < 25)) {
           retirer(b.id);
           continue;
         }
@@ -307,9 +344,16 @@ export default function setup(ctx: ServerContext) {
       }
     }
 
+    // Les bulles en vol qui arrivent, puis les bulles qui rendent leur verdict.
+    for (let i = 0; i < vols.length; ) {
+      if (now >= vols[i]!.a) atterrir(vols.splice(i, 1)[0]!, now);
+      else i++;
+    }
+    for (const b of [...betes.values()]) if (b.bulle && now >= b.bulle.fin) verdict(b, now);
+
     for (const b of betes.values()) {
       const t = T().get(b.id);
-      if (!t) continue;
+      if (!t || b.bulle) continue;
       // Le joueur le plus proche.
       let proche: (Vec & { id: string }) | undefined;
       let d = Infinity;
@@ -341,9 +385,16 @@ export default function setup(ctx: ServerContext) {
             if (Math.random() < 0.3) b.minuteur = -(1 + Math.random() * 2);
           }
           if (b.minuteur < 0 && b.minuteur > -10) vitesse = 0;
-          if (d < b.e.mefiance) {
-            b.etat = FUIT;
-            b.minuteur = b.e.souffle;
+          if (d < b.e.mefiance && proche) {
+            // Elle regarde devant elle : approchée par derrière, elle te remarque bien plus tard.
+            haut(t.x, t.y, t.z, u);
+            versLocal(u, { x: proche.x - t.x, y: proche.y - t.y, z: proche.z - t.z }, local);
+            const a = Math.atan2(local.x, local.z) - b.cap;
+            const deFace = Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) < 1.9;
+            if (d < b.e.mefiance * (deFace ? 1 : 0.5)) {
+              b.etat = FUIT;
+              b.minuteur = b.e.souffle;
+            }
           }
         } else if (b.etat === FUIT) {
           vitesse = b.e.fuite;
@@ -395,51 +446,150 @@ export default function setup(ctx: ServerContext) {
   }
 
   // --- Captures ------------------------------------------------------------------------------------
-  ctx.onMessage("capture", z.object({ cible: z.string().max(64) }), (from, { cible }) => {
+  // Le client envoie le point où sa bulle va arriver (il a tracé l'arc, obstacles compris). On
+  // la fait atterrir au bout de son temps de vol, un peu plus tôt : le client voit les bestioles
+  // ~100 ms dans le passé, c'est ce qu'il a visé.
+  const point = z.object({ x: z.number().finite(), y: z.number().finite(), z: z.number().finite() });
+  ctx.onMessage("lancer", point, (from, a) => {
     const now = Date.now();
-    if (now - (dernierLancer.get(from) ?? 0) < ENTRE_LANCERS * 1000) return;
-    dernierLancer.set(from, now);
-    const b = betes.get(cible);
+    if (now - (dernierLancer.get(from) ?? 0) < ENTRE_LANCERS * 1000 - 60) return;
     const moi = T().get(from);
-    const t = T().get(cible);
-    const c = collections.get(from);
-    if (!b || !moi || !t || !c) return;
-    // Un peu de marge pour la latence : le client voit la bestiole ~100 ms dans le passé.
-    const d = distance(moi, t);
-    if (d > PORTEE + b.e.taille / 2 + 1.5) return;
-    const aides = joueurs().filter((j) => j.id !== from && distance(j, t) < AIDE).length;
-    const chance = chanceDeCapture(b.e, b.etat, aides);
-    const pos = { x: t.x, y: t.y, z: t.z };
-    if (Math.random() >= chance) {
-      // Ratée : elle détale (le Galetou se roule en boule, le Ronflaon se retourne et ronfle).
-      if (b.e.fuite > 0 || b.e.cle === "galetou") {
-        b.etat = FUIT;
-        b.minuteur = b.e.souffle;
+    if (!moi || !collections.has(from)) return;
+    const d = distance(moi, a);
+    if (d > PORTEE_LANCER + 3) return;
+    dernierLancer.set(from, now);
+    const t = dureeVol(d);
+    vols.push({ par: from, impact: { x: a.x, y: a.y, z: a.z }, a: now + Math.max(0.05, t - 0.12) * 1000 });
+    ctx.broadcast("lancer", { par: from, x: a.x, y: a.y, z: a.z, t });
+  });
+
+  /** La bulle arrive : sur qui, et de combien elle l'a manqué ? */
+  function atterrir(v: Vol, now: number) {
+    let cible: Bete | undefined;
+    let ecart = Infinity;
+    for (const b of betes.values()) {
+      // Déjà dans une bulle : seul le Ronflaon qui attend en accepte une seconde, d'un autre joueur.
+      if (b.bulle && !(b.bulle.attente && !b.bulle.joueurs.includes(v.par))) continue;
+      const t = T().get(b.id);
+      if (!t || distance(t, v.impact) > 10) continue;
+      haut(t.x, t.y, t.z, u);
+      const ec = ecartAuCorps(v.impact, t, u, b.e);
+      if (ec < ecart) {
+        ecart = ec;
+        cible = b;
       }
-      ctx.broadcast("rate", { ...pos, espece: b.e.cle, par: from, aides, seul: b.e.cle === "ronflaon" });
+    }
+    const { x, y, z } = v.impact;
+    if (!cible) {
+      ctx.broadcast("impact", { x, y, z, par: v.par, precision: "rate" });
       return;
     }
-    retirer(cible);
-    const nouvelle = !c[b.e.cle];
-    c[b.e.cle] = (c[b.e.cle] ?? 0) + 1;
-    const d2 = dresseurs.get(from);
-    if (d2 && !d2.actif) d2.actif = b.e.cle;
-    majDresseur(from);
-    sauverCollection(from);
-    if (d2) sauverChoix(from, d2.actif);
-    const nom = nomDe(from);
-    ctx.broadcast("capture", { ...pos, espece: b.e.cle, par: from, nom, nouvelle });
-    ctx.emit("bestioles:capture", { id: from, espece: b.e.cle, nouvelle });
+    const { precision, qualite } = juger(ecart, cible.e);
+    if (precision === "rate" || precision === "frole") {
+      if (precision === "frole") sursaut(cible, v.impact);
+      ctx.broadcast("impact", { x, y, z, par: v.par, precision, id: cible.id });
+      return;
+    }
+    enfermer(cible, v.par, precision, qualite, now);
+  }
 
-    partie.captures++;
-    ctx.emit("progression:avance", { id: "bestioles:captures", ajoute: 1, par: nom });
+  /** Une bulle lui frôle le nez : elle détale à l'opposé (sauf si elle dort). */
+  function sursaut(b: Bete, de: Vec) {
+    if (b.etat !== FLANE && b.etat !== ESSOUFFLEE) return;
+    if (b.e.fuite <= 0 && b.e.cle !== "galetou") return;
+    const t = T().get(b.id);
+    if (!t) return;
+    haut(t.x, t.y, t.z, u);
+    versLocal(u, { x: t.x - de.x, y: t.y - de.y, z: t.z - de.z }, local);
+    if (Math.hypot(local.x, local.z) > 1e-3) b.cap = Math.atan2(local.x, local.z);
+    b.etat = FUIT;
+    b.minuteur = b.e.souffle;
+    const comp = bestioles.get(b.id);
+    if (comp) comp.etat = FUIT;
+  }
+
+  function enfermer(b: Bete, par: string, precision: Precision, qualite: number, now: number) {
+    const nom = nomDe(par);
+    if (b.e.cle === "ronflaon") {
+      if (b.bulle) {
+        // La seconde bulle : à deux, il se soulève.
+        b.bulle.joueurs.push(par);
+        b.bulle.attente = false;
+        b.bulle.reussi = true;
+        b.bulle.fin = now + dureeCapture(3) * 1000;
+        ctx.broadcast("enferme", { id: b.id, par, nom, precision, n: 3, aide: true });
+      } else {
+        b.bulle = { joueurs: [par], fin: now + ATTENTE_RONFLAON * 1000, reussi: false, attente: true };
+        ctx.broadcast("enferme", { id: b.id, par, nom, precision, n: 0, attente: ATTENTE_RONFLAON });
+      }
+    } else {
+      const chance = chanceDeCapture(b.e, b.etat, precision, qualite);
+      const { reussi, n } = secousses(chance, Math.random());
+      b.bulle = { joueurs: [par], fin: now + dureeCapture(n) * 1000, reussi, attente: false };
+      ctx.broadcast("enferme", { id: b.id, par, nom, precision, n, chance });
+    }
+    b.etat = ENBULLE;
+    const comp = bestioles.get(b.id);
+    if (comp) comp.etat = ENBULLE;
+  }
+
+  function verdict(b: Bete, now: number) {
+    const bu = b.bulle!;
+    if (bu.attente) {
+      // Personne n'est venu aider : le Ronflaon tente sa chance seul, et la bulle se secoue.
+      const { reussi, n } = secousses(b.e.chance, Math.random());
+      bu.attente = false;
+      bu.reussi = reussi;
+      bu.fin = now + (n * SECOUSSE + VERDICT) * 1000;
+      ctx.broadcast("secousses", { id: b.id, n });
+      return;
+    }
+    const presents = bu.joueurs.filter((j) => collections.has(j));
+    if (bu.reussi && presents.length) {
+      capturer(b, presents, now);
+      return;
+    }
+    // La bulle éclate : elle détale (le Galetou se roule en boule, le Ronflaon se rendort).
+    b.bulle = undefined;
+    if (b.e.cle === "ronflaon") b.etat = DORT;
+    else {
+      b.etat = FUIT;
+      b.minuteur = b.e.souffle * 1.3;
+    }
+    const comp = bestioles.get(b.id);
+    if (comp) comp.etat = b.etat;
+    const t = T().get(b.id);
+    ctx.broadcast("echappe", { id: b.id, x: t?.x ?? 0, y: t?.y ?? 0, z: t?.z ?? 0, espece: b.e.cle, par: bu.joueurs[0] ?? "", seul: b.e.cle === "ronflaon" });
+  }
+
+  function capturer(b: Bete, joueursQui: string[], now: number) {
+    const t = T().get(b.id);
+    const pos = { x: t?.x ?? 0, y: t?.y ?? 0, z: t?.z ?? 0 };
+    retirer(b.id);
+    const pour: Array<{ id: string; nom: string; nouvelle: boolean }> = [];
+    for (const id of joueursQui) {
+      const c = collections.get(id)!;
+      const nouvelle = !c[b.e.cle];
+      c[b.e.cle] = (c[b.e.cle] ?? 0) + 1;
+      const d = dresseurs.get(id);
+      if (d && !d.actif) d.actif = b.e.cle;
+      majDresseur(id);
+      sauverCollection(id);
+      const nom = nomDe(id);
+      if (d) sauverChoix(id, d.actif);
+      pour.push({ id, nom, nouvelle });
+      ctx.emit("bestioles:capture", { id, espece: b.e.cle, nouvelle });
+      partie.captures++;
+      ctx.emit("progression:avance", { id: "bestioles:captures", ajoute: 1, par: nom });
+    }
+    ctx.broadcast("capture", { ...pos, id: b.id, espece: b.e.cle, pour });
     if (!partie.especes.includes(b.e.cle)) {
       partie.especes.push(b.e.cle);
-      ctx.emit("progression:avance", { id: "bestioles:especes", valeur: partie.especes.length, par: nom });
+      ctx.emit("progression:avance", { id: "bestioles:especes", valeur: partie.especes.length, par: pour.map((p) => p.nom).join(" et ") });
     }
     ctx.store.set("partie", partie);
     prochaine.set(b.e.cle, Math.max(prochaine.get(b.e.cle) ?? 0, now + RETOUR_S * 1000));
-  });
+  }
 
   // --- Pouvoirs ------------------------------------------------------------------------------------
   const dir = z.object({ dx: z.number().finite(), dy: z.number().finite(), dz: z.number().finite() });
@@ -487,7 +637,7 @@ export default function setup(ctx: ServerContext) {
       case "ronflaon":
         for (const b of betes.values()) {
           const t = T().get(b.id);
-          if (!t || distance(t, moi) > 25 || b.e.cle === "ronflaon") continue;
+          if (!t || distance(t, moi) > 25 || b.e.cle === "ronflaon" || b.bulle) continue;
           b.dortJusqua = now + BERCEUSE_S * 1000;
           b.etat = DORT;
           const comp = bestioles.get(b.id);
@@ -513,7 +663,7 @@ export default function setup(ctx: ServerContext) {
       if (dist > 8 || dist < 1e-3) continue;
       const b = betes.get(id);
       if (b) {
-        if (b.etat !== DORT) {
+        if (b.etat !== DORT && !b.bulle) {
           b.etat = FUIT;
           b.minuteur = b.e.souffle;
         }
@@ -582,6 +732,7 @@ export default function setup(ctx: ServerContext) {
     recharges.clear();
     // Un troupeau tout neuf.
     for (const id of [...betes.keys()]) retirer(id);
+    vols.length = 0;
     prochaine.clear();
     const nuit = estNuit(instantDuCiel());
     for (const e of ESPECES) for (let i = 0; i < e.population; i++) apparaitre(e, joueurs(), nuit);
