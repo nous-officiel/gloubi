@@ -50,7 +50,7 @@ export default function setup(ctx: ClientContext) {
   };
   const niveauDuMode = () => (mode === "auto" ? regulateur.niveau : NIVEAUX.findIndex((v) => v.nom === mode));
 
-  // --- Compteur (à droite du badge du pseudo, sinon sous le HUD du cœur). -----------------------
+  // --- Compteur (sur la ligne du pseudo, sinon sous le HUD du cœur). ------------------------------
   const style = document.createElement("style");
   style.textContent = CSS;
   const badge = document.createElement("div");
@@ -72,12 +72,14 @@ export default function setup(ctx: ClientContext) {
     const classe = ips < 30 ? "ql-lent" : ips < 50 ? "ql-moyen" : "ql-ok";
     const nom = NIVEAUX[niveau]?.nom ?? "";
     badge.innerHTML = `<b class="${classe}">${ips ? Math.round(ips) : "…"}</b> i/s · ${mode === "auto" ? `auto (${nom})` : nom}`;
-    const voisin = document.querySelector(".ps-badge");
+    // Au bout de la ligne du pseudo : après le bouton plein écran s'il est là, sinon après le pseudo.
+    const plein = document.getElementById("plein-ecran");
+    const voisin = plein && plein.offsetParent ? plein : document.querySelector(".ps-badge:not([hidden])");
     const hud = document.getElementById("gloubi-hud");
     if (voisin instanceof HTMLElement && voisin.offsetParent) {
       const r = voisin.getBoundingClientRect();
       badge.style.left = `${Math.round(r.right + 6)}px`;
-      badge.style.top = `${Math.round(r.top)}px`;
+      badge.style.top = `${Math.round(r.top + (r.height - badge.offsetHeight) / 2)}px`;
     } else if (hud) {
       badge.style.left = "8px";
       badge.style.top = `${Math.round(hud.getBoundingClientRect().bottom + 6)}px`;
