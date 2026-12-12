@@ -17,6 +17,9 @@ services:
       GLOUBI_OIDC_GOOGLE_ISSUER: ${GLOUBI_OIDC_GOOGLE_ISSUER:-https://accounts.google.com}
       GLOUBI_OIDC_GOOGLE_CLIENT_ID: ${GLOUBI_OIDC_GOOGLE_CLIENT_ID:-}
       GLOUBI_OIDC_GOOGLE_CLIENT_SECRET: ${GLOUBI_OIDC_GOOGLE_CLIENT_SECRET:-}
+      # Chat vocal : relais TURN (facultatif, voir plugins/voix/README.md).
+      GLOUBI_VOIX_CF_TURN_ID: ${GLOUBI_VOIX_CF_TURN_ID:-}
+      GLOUBI_VOIX_CF_TURN_TOKEN: ${GLOUBI_VOIX_CF_TURN_TOKEN:-}
     labels:
       traefik.enable: 'true'
       traefik.http.routers.gloubi-latest.rule: 'Host(`${GLOUBI_HOST:?GLOUBI_HOST manquant dans le .env}`)'
