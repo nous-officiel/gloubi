@@ -9,7 +9,9 @@
 # .env du projet (voir .env.example) : TURN_SECRET, TURN_EXTERNAL_IP.
 services:
   coturn:
-    image: coturn/coturn:latest
+    # Version figée (4.19.x) : coturn renomme parfois ses options d'une version à l'autre, et une
+    # option inconnue l'empêche de démarrer (il affiche son aide et s'arrête).
+    image: coturn/coturn:4.19
     container_name: gloubi-turn
     restart: unless-stopped
     network_mode: host
@@ -26,8 +28,9 @@ services:
       - --external-ip=${TURN_EXTERNAL_IP:?TURN_EXTERNAL_IP manquant dans le .env}
       - --fingerprint
       - --no-cli
+      # Pas de TLS (il faudrait un certificat). DTLS : coturn 4.19 ne le démarre que sur demande
+      # (--dtls) ; l'ancienne option --no-dtls n'existe plus et l'empêchait de démarrer.
       - --no-tls
-      - --no-dtls
       # Le relais ne sert qu'à joindre des joueurs sur internet, pas les machines du réseau local.
       - --no-tcp-relay
       - --no-multicast-peers
