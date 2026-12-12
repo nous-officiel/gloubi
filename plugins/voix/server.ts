@@ -10,6 +10,7 @@
  * Mise en relation : des serveurs STUN publics et gratuits par défaut. Certains réseaux (4G,
  * entreprise, université) exigent un relais TURN : voir README.md (variables GLOUBI_VOIX_*).
  */
+import { createHmac } from "node:crypto";
 import type { ServerContext } from "@gloubi/server/context";
 import { z } from "zod";
 import { calculerLiens, clePaire, MORCEAU, MORCEAUX_MAX, PORTEE_ETAT, type Voisin } from "./regles.js";
@@ -42,8 +43,29 @@ export function configFixe(env: Record<string, string | undefined> = process.env
   const stun = env.GLOUBI_VOIX_STUN === undefined ? STUN_DEFAUT : liste(env.GLOUBI_VOIX_STUN);
   if (stun.length) iceServers.push({ urls: stun });
   const turn = liste(env.GLOUBI_VOIX_TURN_URLS);
-  if (turn.length) iceServers.push({ urls: turn, username: env.GLOUBI_VOIX_TURN_USER ?? "", credential: env.GLOUBI_VOIX_TURN_PASS ?? "" });
+  // Avec un secret partagé, les identifiants sont fabriqués pour chaque joueur (voir identifiantsSecret).
+  if (turn.length && !env.GLOUBI_VOIX_TURN_SECRET) iceServers.push({ urls: turn, username: env.GLOUBI_VOIX_TURN_USER ?? "", credential: env.GLOUBI_VOIX_TURN_PASS ?? "" });
   return { iceServers, relaisSeul: env.GLOUBI_VOIX_RELAIS_SEUL === "1" };
+}
+
+/** Durée de vie des identifiants temporaires (s) : plus longue que la plus longue partie. */
+const DUREE_IDENTIFIANTS = 86400;
+
+/**
+ * Identifiants temporaires pour ton propre relais (coturn lancé avec `use-auth-secret`) : le nom
+ * porte sa date de fin, le mot de passe est sa signature par le secret que seuls gloubi et coturn
+ * connaissent. Le secret ne quitte pas le serveur, et un identifiant qui fuit ne vaut que 24 h.
+ */
+export function identifiantsSecret(
+  qui: string,
+  env: Record<string, string | undefined> = process.env,
+  maintenant = Date.now(),
+): ServeurIce | undefined {
+  const urls = liste(env.GLOUBI_VOIX_TURN_URLS);
+  const secret = env.GLOUBI_VOIX_TURN_SECRET;
+  if (!urls.length || !secret) return undefined;
+  const username = `${Math.floor(maintenant / 1000) + DUREE_IDENTIFIANTS}:${qui.replace(/[^\w-]/g, "")}`;
+  return { urls, username, credential: createHmac("sha1", secret).update(username).digest("base64") };
 }
 
 /**
@@ -60,7 +82,7 @@ export async function identifiantsCloudflare(
   const r = await appel(`https://rtc.live.cloudflare.com/v1/turn/keys/${encodeURIComponent(id)}/credentials/generate-ice-servers`, {
     method: "POST",
     headers: { Authorization: `Bearer ${jeton}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ ttl: 86400 }),
+    body: JSON.stringify({ ttl: DUREE_IDENTIFIANTS }),
     signal: AbortSignal.timeout(5000),
   });
   if (!r.ok) throw new Error(`Cloudflare TURN : ${r.status}`);
@@ -84,11 +106,13 @@ export default function setup(ctx: ServerContext) {
   const jetons = new Map<string, { n: number; t: number }>();
 
   const envoyerConfig = (id: string) => {
-    ctx.sendTo(id, "config", fixe);
+    const maison = identifiantsSecret(ctx.compte(id) ?? id);
+    const base: Config = maison ? { ...fixe, iceServers: [...fixe.iceServers, maison] } : fixe;
+    ctx.sendTo(id, "config", base);
     // Cloudflare : des identifiants de courte durée par joueur, demandés à leur API (jamais la clé elle-même).
     identifiantsCloudflare()
       .then((cf) => {
-        if (cf && etats.has(id)) ctx.sendTo(id, "config", { ...fixe, iceServers: cf } satisfies Config);
+        if (cf && etats.has(id)) ctx.sendTo(id, "config", { ...base, iceServers: [...cf, ...(maison ? [maison] : [])] } satisfies Config);
       })
       .catch((e: unknown) => ctx.log("relais Cloudflare indisponible :", e instanceof Error ? e.message : String(e)));
   };

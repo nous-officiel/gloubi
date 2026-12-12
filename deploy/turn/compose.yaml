@@ -1,0 +1,42 @@
+# Relais TURN pour le chat vocal de gloubi (facultatif) : coturn, projet Arcane à part.
+# À quoi il sert, et l'alternative sans serveur (Cloudflare) : plugins/voix/README.md.
+#
+# TURN n'est pas du HTTP : il ne passe PAS par Traefik. Le conteneur utilise directement le réseau
+# de la machine (network_mode: host), et il faut ouvrir vers elle (pare-feu, redirection de la box) :
+#   - 3478 en UDP et en TCP (l'entrée du relais) ;
+#   - 49160 à 49200 en UDP (les voix relayées : un port par joueur relayé).
+#
+# .env du projet (voir .env.example) : TURN_SECRET, TURN_EXTERNAL_IP.
+services:
+  coturn:
+    image: coturn/coturn:latest
+    container_name: gloubi-turn
+    restart: unless-stopped
+    network_mode: host
+    command:
+      - -n # pas de fichier de configuration : tout est ici
+      # Identifiants temporaires : gloubi les fabrique pour chaque joueur avec ce secret (jamais envoyé aux joueurs).
+      - --use-auth-secret
+      - --static-auth-secret=${TURN_SECRET:?TURN_SECRET manquant dans le .env}
+      - --realm=gloubi
+      - --listening-port=3478
+      - --min-port=49160
+      - --max-port=49200
+      # L'adresse IP publique à annoncer aux joueurs (celle de la box si la machine est derrière).
+      - --external-ip=${TURN_EXTERNAL_IP:?TURN_EXTERNAL_IP manquant dans le .env}
+      - --fingerprint
+      - --no-cli
+      - --no-tls
+      - --no-dtls
+      # Le relais ne sert qu'à joindre des joueurs sur internet, pas les machines du réseau local.
+      - --no-tcp-relay
+      - --no-multicast-peers
+      - --denied-peer-ip=10.0.0.0-10.255.255.255
+      - --denied-peer-ip=172.16.0.0-172.31.255.255
+      - --denied-peer-ip=192.168.0.0-192.168.255.255
+      - --denied-peer-ip=169.254.0.0-169.254.255.255
+      # Garde-fous : débit par session (une voix fait 4 Ko/s) et nombre de relais par joueur.
+      - --max-bps=64000
+      - --user-quota=60
+      - --log-file=stdout
+      - --simple-log

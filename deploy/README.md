@@ -107,6 +107,28 @@ GLOUBI_OIDC=local GLOUBI_OIDC_LOCAL_ISSUER=http://127.0.0.1:9090 GLOUBI_OIDC_LOC
 ## Chat vocal (relais TURN, facultatif)
 
 Le chat vocal de proximité marche sans rien configurer : la voix va directement d'un navigateur à
-l'autre. Si des joueurs ne s'entendent pas (réseau mobile, d'entreprise…), ajoute un relais TURN :
-une clé Cloudflare Realtime dans le `.env` du projet (`GLOUBI_VOIX_CF_TURN_ID`,
-`GLOUBI_VOIX_CF_TURN_TOKEN`). Détails, coût et autres réglages : [`plugins/voix/README.md`](../plugins/voix/README.md).
+l'autre. Si des joueurs ne s'entendent pas (réseau mobile, d'entreprise… : « liaison impossible »
+dans les réglages de la voix), ajoute un relais TURN. Deux façons, au choix (ou les deux) :
+
+**Cloudflare Realtime** (rien à héberger, 1 000 Go gratuits par mois) : crée une clé TURN dans leur
+tableau de bord, puis dans le `.env` de gloubi : `GLOUBI_VOIX_CF_TURN_ID` et `GLOUBI_VOIX_CF_TURN_TOKEN`.
+
+**Ton propre relais** (coturn, [`turn/compose.yaml`](turn/compose.yaml)) :
+
+1. Ouvre vers la machine (pare-feu ; redirection de ports si elle est derrière une box) : 3478 en
+   UDP et TCP, et 49160 à 49200 en UDP. TURN ne passe pas par Traefik.
+2. *Projects → New* `gloubi-turn`, colle `turn/compose.yaml`, et dans son `.env` (voir
+   `turn/.env.example`) : `TURN_SECRET` (un long secret au hasard : `openssl rand -hex 32`) et
+   `TURN_EXTERNAL_IP` (l'adresse IP publique de la machine). Déploie.
+3. Dans le `.env` de gloubi (latest, stable) : `GLOUBI_VOIX_TURN_SECRET` (le même secret) et
+   `GLOUBI_VOIX_TURN_URLS=turn:HÔTE:3478?transport=udp,turn:HÔTE:3478?transport=tcp` (HÔTE : un nom
+   de domaine qui pointe sur la machine, ou son adresse IP publique). Recolle le compose de gloubi
+   s'il date d'avant le chat vocal, puis *Redeploy*.
+4. Vérifie : `GLOUBI_VOIX_RELAIS_SEUL=1` dans le `.env` de gloubi force tout à passer par le relais.
+   Si deux joueurs s'entendent ainsi, le relais marche ; retire ensuite la variable (ou garde-la
+   pour que les joueurs ne voient pas l'adresse IP les uns des autres). Les logs de `gloubi-turn`
+   montrent chaque session.
+
+Limites du relais maison : une adresse IP publique qui change (box sans IP fixe) oblige à mettre à
+jour `TURN_EXTERNAL_IP` ; et il n'écoute pas en TLS sur le port 443, que seuls les pare-feu les plus
+stricts exigent (Cloudflare le fait). Détails et autres réglages : [`plugins/voix/README.md`](../plugins/voix/README.md).

@@ -38,7 +38,8 @@ Variables d'environnement du serveur (toutes facultatives) :
 | Variable | Rôle |
 |---|---|
 | `GLOUBI_VOIX_CF_TURN_ID`, `GLOUBI_VOIX_CF_TURN_TOKEN` | une clé TURN de Cloudflare Realtime (tableau de bord Cloudflare → Realtime → TURN). Le serveur demande pour chaque joueur des identifiants valables 24 h ; la clé ne quitte pas le serveur. 1 000 Go gratuits par mois, puis 0,05 $ par Go (une heure de voix relayée entre deux joueurs : environ 15 Mo). |
-| `GLOUBI_VOIX_TURN_URLS`, `GLOUBI_VOIX_TURN_USER`, `GLOUBI_VOIX_TURN_PASS` | ton propre relais (coturn…), adresses séparées par des virgules. Ces identifiants sont envoyés aux joueurs. |
+| `GLOUBI_VOIX_TURN_URLS`, `GLOUBI_VOIX_TURN_SECRET` | ton propre relais coturn (`deploy/turn/`, pas à pas dans `deploy/README.md`), adresses séparées par des virgules. Le secret est partagé avec coturn (`use-auth-secret`) : le serveur fabrique pour chaque joueur des identifiants valables 24 h, le secret ne quitte pas le serveur. |
+| `GLOUBI_VOIX_TURN_USER`, `GLOUBI_VOIX_TURN_PASS` | à la place du secret, pour un relais à identifiants fixes. Ils sont envoyés tels quels aux joueurs. |
 | `GLOUBI_VOIX_STUN` | remplace les serveurs STUN par défaut (vide : aucun). |
 | `GLOUBI_VOIX_RELAIS_SEUL=1` | tout passe par le relais : les joueurs ne voient plus l'adresse IP les uns des autres (sans relais configuré, plus aucune voix ne passe). |
 
