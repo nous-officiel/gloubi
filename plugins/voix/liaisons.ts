@@ -9,7 +9,7 @@
  */
 import { Vector3 } from "@babylonjs/core";
 import type { ClientContext } from "@gloubi/client/context";
-import { aigus, decouper, MORCEAUX_MAX, PORTEE, recolleur, reglerOpus, volume } from "./regles.js";
+import { aigus, type Chemin, cheminRetenu, decouper, MORCEAUX_MAX, PORTEE, recolleur, reglerOpus, volume } from "./regles.js";
 import type { Config, Lien, Signal } from "./types.js";
 
 export interface Liaison {
@@ -22,6 +22,8 @@ export interface Liaison {
   niveau: number;
   /** Distance au dernier calcul (m). */
   distance: number;
+  /** Par où passe la voix une fois la liaison faite : en direct, ou par le relais TURN. `""` : pas encore su. */
+  chemin: Chemin;
 }
 
 /** Réglage d'un joueur par celui qui écoute : gardé le temps de la visite, même s'il s'éloigne. */
@@ -37,6 +39,8 @@ interface Interne extends Liaison {
   essais: number;
   enAttente: RTCIceCandidateInit[];
   recoller: ReturnType<typeof recolleur>;
+  /** Prochaine relecture du chemin (ms, horloge de la page). */
+  prochainChemin: number;
   element?: HTMLAudioElement;
   noeuds?: { source: MediaStreamAudioSourceNode; analyseur: AnalyserNode; filtre: BiquadFilterNode; gain: GainNode; panner: PannerNode };
 }
@@ -44,6 +48,8 @@ interface Interne extends Liaison {
 type Message = { t: "desc"; type: RTCSdpType; sdp: string } | { t: "ice"; c: RTCIceCandidateInit | null };
 
 const DOUX = 0.06;
+/** Le chemin d'une liaison est relu toutes les tant de ms : il peut changer (wifi → 4G, nouvel essai). */
+const PERIODE_CHEMIN = 5000;
 
 export function creerLiaisons(
   ctx: ClientContext,
@@ -127,8 +133,8 @@ export function creerLiaisons(
       bundlePolicy: "max-bundle",
     });
     const l: Interne = {
-      id: avec, pc, appelle, etat: "connexion", niveau: 0, distance: Infinity,
-      file: Promise.resolve(), ferme: false, essais: 0, enAttente: [], recoller: recolleur(),
+      id: avec, pc, appelle, etat: "connexion", niveau: 0, distance: Infinity, chemin: "",
+      file: Promise.resolve(), ferme: false, essais: 0, enAttente: [], recoller: recolleur(), prochainChemin: 0,
     };
     liaisons.set(avec, l);
 
@@ -152,7 +158,9 @@ export function creerLiaisons(
         if (pc.connectionState === "connected") {
           l.etat = "ok";
           l.essais = 0;
+          l.prochainChemin = 0; // à relire tout de suite : le chemin vient d'être choisi (ou de changer)
         } else if (pc.connectionState === "failed") {
+          l.chemin = "";
           // Un nouvel essai (le réseau a pu changer : wifi → 4G), puis on renonce : il faut un relais TURN.
           if (l.essais++ < 2) {
             l.etat = "connexion";
@@ -171,6 +179,23 @@ export function creerLiaisons(
       });
     }
   }
+
+  /**
+   * Demande au navigateur par où passe la voix de cette liaison. La réponse arrive plus tard, hors
+   * de `ctx` : rien ne doit s'en échapper, et une liaison fermée entre-temps est laissée tranquille.
+   */
+  const lireChemin = (l: Interne) => {
+    l.pc
+      .getStats()
+      .then((stats) => {
+        if (l.ferme || l.etat !== "ok") return;
+        const rapports: Array<Record<string, unknown>> = [];
+        stats.forEach((r: unknown) => void rapports.push(r as Record<string, unknown>));
+        const chemin = cheminRetenu(rapports);
+        if (chemin) l.chemin = chemin;
+      })
+      .catch((err: unknown) => console.error("[voix] chemin :", err));
+  };
 
   function finir(id: string) {
     const l = liaisons.get(id);
@@ -269,7 +294,12 @@ export function creerLiaisons(
         o.setOrientation(avant.x, avant.y, -avant.z, dessus.x, dessus.y, -dessus.z);
       }
     }
+    const maintenant = performance.now();
     for (const l of liaisons.values()) {
+      if (l.etat === "ok" && maintenant >= l.prochainChemin) {
+        l.prochainChemin = maintenant + PERIODE_CHEMIN;
+        lireChemin(l);
+      }
       const n = l.noeuds;
       const p = ctx.pose(l.id);
       l.distance = p && moi ? Math.hypot(p.x - moi.x, p.y - moi.y, p.z - moi.z) : Infinity;

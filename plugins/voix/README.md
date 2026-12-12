@@ -24,7 +24,7 @@ jusqu'à toi), un micro barré s'il a coupé son micro, un casque barré s'il a 
   `client.ts` (interface), `regles.ts` (distances et courbes, partagées avec le serveur, testées).
 - Pour les autres plugins : le composant `voix` (`micro` 0/1/2, `sourd`, `parle`) et l'événement
   serveur `voix:parle` `{ id, oui }`.
-- Console du navigateur : `gloubiVoix.etat()` (micro, liaisons, distances, niveaux).
+- Console du navigateur : `gloubiVoix.etat()` (micro, liaisons, distances, niveaux, et `chemin` : `direct` ou `relais`).
 
 ## Réseau : STUN gratuit par défaut, relais TURN en option
 
@@ -32,6 +32,11 @@ Pour se joindre directement, deux navigateurs demandent leur adresse publique à
 (ceux de Cloudflare et de Google, gratuits, rien à configurer). Ça suffit pour la plupart des box.
 Certains réseaux (4G/5G, entreprise, université) l'empêchent : la liste des joueurs proches affiche
 alors « liaison impossible ». Il faut dans ce cas un **relais TURN**, par lequel la voix transite.
+
+Pour savoir par où passe une voix : dans les réglages, la liste des joueurs proches affiche
+« direct » ou « relais » à côté de la distance. « direct » est le cas normal, même avec un relais
+configuré : il ne sert que si le direct échoue. Pour vérifier qu'un relais marche, le plus sûr est
+`GLOUBI_VOIX_RELAIS_SEUL=1` le temps d'un essai : tout le monde doit alors afficher « relais ».
 
 Variables d'environnement du serveur (toutes facultatives) :
 
