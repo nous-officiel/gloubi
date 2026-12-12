@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { aigus, calculerLiens, clePaire, decouper, LIEN_ENTRE, LIEN_SORT, PORTEE, PRES, recolleur, reglerOpus, volume, type Voisin } from "./regles.js";
-import setup, { configFixe, identifiantsCloudflare } from "./server.js";
+import { createHmac } from "node:crypto";
+import setup, { configFixe, identifiantsCloudflare, identifiantsSecret } from "./server.js";
 
 const j = (id: string, x: number, micro = true): Voisin => ({ id, x, y: 0, z: 0, micro });
 
@@ -82,6 +83,17 @@ describe("voix : serveurs de mise en relation", () => {
     expect(c).toEqual({ iceServers: [{ urls: ["turn:t.example:3478", "turns:t.example:5349"], username: "u", credential: "p" }], relaisSeul: true });
   });
 
+  it("relais maison : des identifiants temporaires signés par le secret, jamais le secret", () => {
+    const env = { GLOUBI_VOIX_TURN_URLS: "turn:turn.example:3478", GLOUBI_VOIX_TURN_SECRET: "tres-secret" };
+    expect(identifiantsSecret("c_abc", {})).toBeUndefined();
+    expect(configFixe(env).iceServers).toHaveLength(1); // seulement STUN : le relais est donné joueur par joueur
+    const s = identifiantsSecret("c_abc", env, 1_000_000_000_000)!;
+    expect(s.urls).toEqual(["turn:turn.example:3478"]);
+    expect(s.username).toBe("1000086400:c_abc"); // fin de validité (24 h plus tard) : c'est ce que coturn vérifie
+    expect(s.credential).toBe(createHmac("sha1", "tres-secret").update("1000086400:c_abc").digest("base64"));
+    expect(JSON.stringify(s)).not.toContain("tres-secret");
+  });
+
   it("demande à Cloudflare des identifiants de courte durée, sans jamais donner la clé", async () => {
     expect(await identifiantsCloudflare({})).toBeUndefined();
     const appel = vi.fn(async (_url: string, _init?: RequestInit) => new Response(JSON.stringify({ iceServers: [{ urls: ["stun:stun.cloudflare.com:3478"] }, { urls: ["turn:turn.cloudflare.com:3478?transport=udp", "turn:turn.cloudflare.com:53?transport=udp"], username: "u", credential: "c" }] }), { status: 201 }));
@@ -111,6 +123,7 @@ function faux() {
     }),
     component: (nom: string) => (nom === "transform" ? { get: (id: string) => positions.get(id) } : { has: (id: string) => positions.has(id) }),
     sendTo: (a: string, type: string, p: unknown) => void envois.push({ a, type, p }),
+    compte: (id: string) => `c_${id}`,
     onMessage: (type: string, schema: { parse(v: unknown): unknown }, fn: (from: string, p: unknown) => void) => {
       handlers[type] = (from, p) => fn(from, schema.parse(p));
     },
