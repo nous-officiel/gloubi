@@ -103,3 +103,10 @@ Les tables `comptes`, `identites` et `sessions` sont dans le même fichier SQLit
 pnpm oidc:local      # un faux fournisseur sur 127.0.0.1:9090, qui demande juste « qui es-tu ? »
 GLOUBI_OIDC=local GLOUBI_OIDC_LOCAL_ISSUER=http://127.0.0.1:9090 GLOUBI_OIDC_LOCAL_CLIENT_ID=gloubi-dev pnpm dev
 ```
+
+## Chat vocal (relais TURN, facultatif)
+
+Le chat vocal de proximité marche sans rien configurer : la voix va directement d'un navigateur à
+l'autre. Si des joueurs ne s'entendent pas (réseau mobile, d'entreprise…), ajoute un relais TURN :
+une clé Cloudflare Realtime dans le `.env` du projet (`GLOUBI_VOIX_CF_TURN_ID`,
+`GLOUBI_VOIX_CF_TURN_TOKEN`). Détails, coût et autres réglages : [`plugins/voix/README.md`](../plugins/voix/README.md).

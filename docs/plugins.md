@@ -49,6 +49,7 @@ vers tous les clients). Un joueur est une entité dont l'id est son id de sessio
 | `sortie` | plugin `boss` | `salle`, `rayon` : une sortie de secours |
 | `etiquette` | plugin `boss` | `texte`, `taille`, `couleur` : un texte qui flotte, tourné vers la caméra (enseigne, panneau) |
 | `progression` | plugin `progression` | `prestige`, `difficulte` (×1, +0,5 par prestige), `faits`, `total` : une seule entité, le résumé des objectifs de la carte |
+| `voix` | plugin `voix` | `micro` (0 pas de micro, 1 ouvert, 2 coupé), `sourd` (a coupé les voix), `parle` : le chat vocal de proximité (voir `plugins/voix/README.md`) |
 | `motion` | plugin `physics` | vitesses (`vx vy vz`, `wx wy wz`) et vol (`fly fvx fvy fvz`) des corps des joueurs : ce qu'il faut au client pour les prédire |
 
 Une entité avec `transform` + `shape` est affichée. Avec `transform` + `body`, elle est simulée.
@@ -163,6 +164,7 @@ des autres plugins (« ce joueur va prendre 10 dégâts, quelqu'un veut changer 
 | `progression:relance` | `{ prestige, par }` | le bouton de l'Île Céleste a relancé la partie : efface ton état de partie |
 | `pseudo:demande` | `{ id, avant, apres, refus? }` | un joueur veut changer de pseudo (touche N) ; mets `refus` (une phrase) pour l'en empêcher |
 | `pseudo:change` | `{ id, avant, apres }` | un joueur a changé de pseudo : déplace ce que tu ranges sous l'ancien |
+| `voix:parle` | `{ id, oui }` | un joueur commence ou cesse de parler au micro |
 | `chat:annonce` | `{ texte }` | à émettre : une ligne d'annonce dans le chat, sans auteur |
 
 Déclare les tiens dans `types.ts`, préfixés par ton nom de plugin :

@@ -1,0 +1,6 @@
+{
+  "name": "voix",
+  "description": "Chat vocal de proximité : on entend les joueurs proches, plus fort de près, du côté où ils sont (touche M : micro, T : parler).",
+  "dependsOn": [],
+  "priority": 0
+}
