@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { aigus, calculerLiens, clePaire, decouper, LIEN_ENTRE, LIEN_SORT, PORTEE, PRES, recolleur, reglerOpus, volume, type Voisin } from "./regles.js";
+import { aigus, calculerLiens, cheminRetenu, clePaire, decouper, LIEN_ENTRE, LIEN_SORT, PORTEE, PRES, recolleur, reglerOpus, volume, type Voisin } from "./regles.js";
 import { createHmac } from "node:crypto";
 import setup, { configFixe, identifiantsCloudflare, identifiantsSecret } from "./server.js";
 
@@ -72,6 +72,40 @@ describe("voix : messages de mise en relation", () => {
     expect(regle).toContain("a=ssrc:1 cname:x");
     expect(reglerOpus("a=rtpmap:109 opus/48000/2\r\n")).toContain("a=fmtp:109 usedtx=1");
     expect(reglerOpus("pas de sdp")).toBe("pas de sdp");
+  });
+});
+
+describe("voix : par où passe la voix (direct ou relais)", () => {
+  const cand = (id: string, sorte: "local" | "remote", candidateType: string) => ({ id, type: `${sorte}-candidate`, candidateType });
+  const base = [cand("L-host", "local", "host"), cand("L-relay", "local", "relay"), cand("R-srflx", "remote", "srflx"), cand("R-relay", "remote", "relay")];
+
+  it("direct quand la paire retenue ne passe par aucun relais (Chrome : désignée par le transport)", () => {
+    const stats = [...base, { type: "transport", selectedCandidatePairId: "P1" },
+      { id: "P1", type: "candidate-pair", localCandidateId: "L-host", remoteCandidateId: "R-srflx", nominated: true, state: "succeeded" },
+      // une autre paire a réussi par le relais, mais ce n'est pas celle qui sert
+      { id: "P2", type: "candidate-pair", localCandidateId: "L-relay", remoteCandidateId: "R-relay", nominated: false, state: "succeeded" }];
+    expect(cheminRetenu(stats)).toBe("direct");
+  });
+
+  it("relais dès qu'un des deux bouts passe par le relais, le nôtre ou celui de l'autre", () => {
+    const paire = (l: string, r: string) => [...base, { type: "transport", selectedCandidatePairId: "P" }, { id: "P", type: "candidate-pair", localCandidateId: l, remoteCandidateId: r }];
+    expect(cheminRetenu(paire("L-relay", "R-srflx"))).toBe("relais");
+    expect(cheminRetenu(paire("L-host", "R-relay"))).toBe("relais");
+    expect(cheminRetenu(paire("L-relay", "R-relay"))).toBe("relais");
+  });
+
+  it("sans transport qui la désigne : la paire `selected` (Firefox), sinon une paire nominée qui a réussi", () => {
+    expect(cheminRetenu([...base, { id: "A", type: "candidate-pair", localCandidateId: "L-host", remoteCandidateId: "R-srflx", nominated: true, state: "succeeded" },
+      { id: "B", type: "candidate-pair", localCandidateId: "L-relay", remoteCandidateId: "R-srflx", selected: true }])).toBe("relais");
+    expect(cheminRetenu([...base, { id: "A", type: "candidate-pair", localCandidateId: "L-host", remoteCandidateId: "R-srflx", nominated: true, state: "succeeded" }])).toBe("direct");
+  });
+
+  it("ne dit rien tant qu'aucune paire n'est retenue, ou si ses adresses sont inconnues", () => {
+    expect(cheminRetenu([])).toBe("");
+    expect(cheminRetenu(base)).toBe("");
+    // nominée mais en échec : ce n'est pas par là que passe la voix
+    expect(cheminRetenu([...base, { id: "A", type: "candidate-pair", localCandidateId: "L-relay", remoteCandidateId: "R-relay", nominated: true, state: "failed" }])).toBe("");
+    expect(cheminRetenu([{ type: "transport", selectedCandidatePairId: "P" }, { id: "P", type: "candidate-pair", localCandidateId: "x", remoteCandidateId: "y" }])).toBe("");
   });
 });
 

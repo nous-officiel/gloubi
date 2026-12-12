@@ -123,3 +123,32 @@ export function reglerOpus(sdp: string): string {
   }
   return sdp.replace(new RegExp(`(a=rtpmap:${pt} opus\\/48000[^\\r\\n]*)`, "i"), `$1\r\na=fmtp:${pt} ${options}`);
 }
+
+/** Par où passe une voix : en direct entre les deux navigateurs, ou par le relais TURN. `""` : pas encore su. */
+export type Chemin = "" | "direct" | "relais";
+
+/**
+ * Lit, dans les statistiques d'une connexion WebRTC (`pc.getStats()`), la paire d'adresses retenue :
+ * « relais » si l'un des deux bouts passe par un relais TURN, « direct » sinon. `""` tant qu'aucune
+ * paire n'est retenue. Les navigateurs ne la désignent pas tous pareil : d'abord celle que nomme le
+ * transport (Chrome, Safari), sinon celle marquée `selected` (Firefox), sinon une paire nominée qui a réussi.
+ */
+export function cheminRetenu(rapports: Iterable<Record<string, unknown>>): Chemin {
+  const types = new Map<unknown, unknown>();
+  const paires: Array<Record<string, unknown>> = [];
+  let designee: unknown;
+  for (const r of rapports) {
+    if (r.type === "local-candidate" || r.type === "remote-candidate") types.set(r.id, r.candidateType);
+    else if (r.type === "candidate-pair") paires.push(r);
+    else if (r.type === "transport" && r.selectedCandidatePairId) designee = r.selectedCandidatePairId;
+  }
+  const paire =
+    paires.find((x) => designee !== undefined && x.id === designee) ??
+    paires.find((x) => x.selected === true) ??
+    paires.find((x) => x.nominated === true && x.state === "succeeded");
+  if (!paire) return "";
+  const ici = types.get(paire.localCandidateId);
+  const labas = types.get(paire.remoteCandidateId);
+  if (ici === undefined && labas === undefined) return "";
+  return ici === "relay" || labas === "relay" ? "relais" : "direct";
+}

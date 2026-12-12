@@ -94,6 +94,7 @@ const CSS = `
 .vx-jauge b { position:absolute; top:0; bottom:0; width:2px; background:#ffd34d; }
 .vx-proche { display:flex; align-items:center; gap:8px; padding:3px 0; }
 .vx-proche .vx-nom { flex:0 1 110px; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.vx-proche .vx-note { white-space:nowrap; }
 .vx-proche .vx-pt { width:8px; height:8px; border-radius:50%; background:#5b6b8c; flex:none; }
 .vx-proche .vx-pt.vx-oui { background:#3ddc84; box-shadow:0 0 6px #3ddc84; }
 .vx-proche .vx-pt.vx-non { background:#ff9a4a; }
@@ -498,9 +499,18 @@ export default function setup(ctx: ClientContext) {
       if (ligne.nom.textContent !== nom) ligne.nom.textContent = nom; // textContent : pas d'injection HTML
       const parle = !!voix.get(id)?.parle;
       ligne.point.className = `vx-pt${l.etat === "echec" ? " vx-non" : parle ? " vx-oui" : ""}`;
-      const texte = l.etat === "echec" ? "liaison impossible" : l.etat === "connexion" ? "connexion…" : l.distance < PORTEE ? `${Math.round(l.distance)} m` : "trop loin";
+      const ou = l.distance < PORTEE ? `${Math.round(l.distance)} m` : "trop loin";
+      const texte = l.etat === "echec" ? "liaison impossible" : l.etat === "connexion" ? "connexion…" : l.chemin ? `${ou} · ${l.chemin}` : ou;
       if (ligne.etat.textContent !== texte) ligne.etat.textContent = texte;
-      ligne.racine.title = l.etat === "echec" ? "Vos deux réseaux ne se joignent pas directement (il faudrait un relais TURN sur le serveur du jeu)." : "";
+      const aide =
+        l.etat === "echec"
+          ? "Vos deux réseaux ne se joignent pas directement (il faudrait un relais TURN sur le serveur du jeu)."
+          : l.chemin === "relais"
+            ? "Sa voix passe par le relais du serveur (liaison directe impossible entre vos réseaux, ou relais imposé par le serveur)."
+            : l.chemin === "direct"
+              ? "Sa voix arrive directement de son navigateur, sans passer par un relais."
+              : "";
+      if (ligne.racine.title !== aide) ligne.racine.title = aide;
     }
     for (const [id, ligne] of lignes) {
       if (liaisons.liaisons.has(id)) continue;
@@ -632,7 +642,7 @@ export default function setup(ctx: ClientContext) {
       audio: audio.state,
       micro: { ouvert: !!micro.piste, coupe: micro.coupe, transmet: micro.transmet, niveau: Math.round(micro.niveau), mode: micro.mode },
       liaisons: [...liaisons.liaisons.values()].map((l) => ({
-        id: l.id, nom: players.get(l.id)?.name, etat: l.etat, ice: l.pc.iceConnectionState, distance: Math.round(l.distance * 10) / 10, niveau: Math.round(l.niveau * 100) / 100,
+        id: l.id, nom: players.get(l.id)?.name, etat: l.etat, chemin: l.chemin, ice: l.pc.iceConnectionState, distance: Math.round(l.distance * 10) / 10, niveau: Math.round(l.niveau * 100) / 100,
       })),
     }),
     liaisons: liaisons.liaisons,
