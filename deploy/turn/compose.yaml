@@ -7,16 +7,24 @@
 #   - 49160 à 49200 en UDP (les voix relayées : un port par joueur relayé).
 #
 # .env du projet (voir .env.example) : TURN_SECRET, TURN_EXTERNAL_IP.
+#
+# Options vérifiées une à une dans le code de coturn 4.19.2 (src/apps/relay/mainrelay.c), la version
+# que désigne le tag « 4 » en décembre 2026. Une option que coturn ne connaît pas l'empêche de
+# démarrer : il affiche toute son aide et s'arrête (c'est arrivé avec --no-dtls, disparue depuis).
+# Le tag « 4 » suit les versions 4.x à venir : si le relais ne démarre plus après une mise à jour de
+# l'image, regarde le DÉBUT de ses logs, puis fige la version (coturn/coturn:4.19).
 services:
   coturn:
-    # Version figée (4.19.x) : coturn renomme parfois ses options d'une version à l'autre, et une
-    # option inconnue l'empêche de démarrer (il affiche son aide et s'arrête).
-    image: coturn/coturn:4.19
+    image: coturn/coturn:4
     container_name: gloubi-turn
     restart: unless-stopped
     network_mode: host
+    # L'image passe chaque argument par un shell avant de lancer coturn. Deux conséquences :
+    #   - pas de « -n » ici (le shell le fait disparaître) ; inutile de toute façon, l'image n'a pas
+    #     de fichier de configuration : tout vient de cette liste ;
+    #   - TURN_SECRET ne doit contenir que des lettres et des chiffres (openssl rand -hex 32), sinon
+    #     le shell le modifie, coturn et gloubi n'ont plus le même secret et tout est refusé.
     command:
-      - -n # pas de fichier de configuration : tout est ici
       # Identifiants temporaires : gloubi les fabrique pour chaque joueur avec ce secret (jamais envoyé aux joueurs).
       - --use-auth-secret
       - --static-auth-secret=${TURN_SECRET:?TURN_SECRET manquant dans le .env}
@@ -28,8 +36,7 @@ services:
       - --external-ip=${TURN_EXTERNAL_IP:?TURN_EXTERNAL_IP manquant dans le .env}
       - --fingerprint
       - --no-cli
-      # Pas de TLS (il faudrait un certificat). DTLS : coturn 4.19 ne le démarre que sur demande
-      # (--dtls) ; l'ancienne option --no-dtls n'existe plus et l'empêchait de démarrer.
+      # Pas de TLS (il faudrait un certificat). DTLS : coturn ne le démarre que sur demande (--dtls).
       - --no-tls
       # Le relais ne sert qu'à joindre des joueurs sur internet, pas les machines du réseau local.
       - --no-tcp-relay
