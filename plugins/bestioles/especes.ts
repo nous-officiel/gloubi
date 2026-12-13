@@ -318,6 +318,65 @@ export const ESPECES: readonly Espece[] = [
     etoile3: "4,2 s de tir au lieu de 3.",
     de: "canigun",
   },
+  {
+    cle: "limacon",
+    genre: "m",
+    nom: "Limaçon",
+    description: "Une limace en casque de chantier et gilet orange. Il ne fuit jamais : il monte un mur. Sa bave tient mieux que du ciment.",
+    rarete: "peu commune",
+    population: 3,
+    habitat: "Au pied des murs : villages, ferme, port, cabanes. Suis sa traînée de bave.",
+    vit: (e) => e.lieu < 55 && e.h > 2 && e.h < 40,
+    flane: 0.35,
+    // Il ne fuit pas : il maçonne un muret entre lui et toi, puis se tasse derrière (server.ts).
+    fuite: 0,
+    mefiance: 9,
+    souffle: 0,
+    // Le temps de monter son muret : le moment de le mettre en bulle.
+    repos: 1.3,
+    // Tassé derrière son muret : encore faut-il que la bulle passe.
+    chance: 0.45,
+    vol: 0,
+    taille: 0.75,
+    couleur: "#f2a11c",
+    pouvoir: {
+      nom: "Parpaing",
+      texte: "Maintiens F pour viser, relâche : il monte un mur de parpaings (3,2 m de large, 1,9 m de haut, 300 pv, 20 s) qui arrête joueurs, tirs et bulles. Deux murs à la fois.",
+      recharge: 14,
+    },
+    famille: "garde",
+    passif: { nom: "Bien campé", texte: "Ni vague ni rafale ne te bouscule ; à moins de 4 m d'un de tes murs, tu prends 15 % de dégâts en moins." },
+    etoile3: "Un mur de 4,2 m, avec une meurtrière pour tirer à travers.",
+    evolution: "colimacon",
+  },
+  {
+    cle: "colimacon",
+    genre: "m",
+    nom: "Colimaçon",
+    description: "Le Limaçon a grandi, et son casque aussi : il vit dedans. Chef de chantier, il ne monte plus un mur, mais un bastion.",
+    rarete: "peu commune",
+    population: 0,
+    habitat: "Nulle part à l'état sauvage : c'est un Limaçon ★★★ qui évolue.",
+    vit: () => false,
+    flane: 0.3,
+    fuite: 0,
+    mefiance: 9,
+    souffle: 0,
+    repos: 1.3,
+    chance: 0.45,
+    vol: 0,
+    taille: 1.15,
+    couleur: "#f7c62a",
+    pouvoir: {
+      nom: "Bastion",
+      texte: "Maintiens F pour viser, relâche : trois pans de mur en arc autour du point visé (250 pv chacun, 20 s), celui du milieu percé d'une meurtrière. Deux bastions à la fois.",
+      recharge: 22,
+    },
+    famille: "garde",
+    passif: { nom: "Bien campé", texte: "Ni vague ni rafale ne te bouscule ; à moins de 4 m d'un de tes murs, tu prends 15 % de dégâts en moins." },
+    etoile3: "Le pan du milieu a sa meurtrière.",
+    de: "limacon",
+  },
 ];
 
 export const PAR_CLE = new Map(ESPECES.map((e) => [e.cle, e]));
@@ -348,6 +407,8 @@ export const GRONDE = 5;
 export const TIRE = 6;
 /** Sonnée par une balle (le pouvoir du Canigun) : elle titube sur place. */
 export const SONNEE = 7;
+/** Le Limaçon monte son muret : occupé, il ne voit plus rien. */
+export const MACONNE = 8;
 
 // --- Le lien : ce qu'on gagne à garder une lignée près de soi -------------------------------------
 /** Points de lien : par capture d'une bestiole de la lignée, et par pouvoir utilisé. */
@@ -390,6 +451,41 @@ export function relireLiens(brut: unknown): Liens {
   }
   return l;
 }
+
+// --- L'équipe : les trois lignées qu'on porte sur soi (la roue), les autres attendent à l'enclos ----
+/** Combien de lignées un joueur porte sur lui. */
+export const EQUIPE_MAX = 3;
+/** "limacon,canigun" (composant `dresseur`) <-> liste de lignées. */
+export const equipeVersTexte = (e: readonly string[]) => e.join(",");
+export const equipeDepuisTexte = (t: string) => (t ? t.split(",").filter((c) => PAR_CLE.has(c) && !PAR_CLE.get(c)!.de) : []);
+/** Les lignées qu'une collection possède (forme de base ou évoluée), dans l'ordre du bestiaire. */
+export const ligneesDe = (c: Collection) => SAUVAGES.filter((e) => !!formeDe(e, c)).map((e) => e.cle);
+/**
+ * Une équipe saine : des lignées qu'on possède, sans doublon, trois au plus. Sert à relire une
+ * sauvegarde comme à juger ce qu'envoie un client.
+ */
+export function assainirEquipe(brut: unknown, c: Collection): string[] {
+  const out: string[] = [];
+  if (!Array.isArray(brut)) return out;
+  for (const cle of brut) {
+    if (typeof cle !== "string" || out.includes(cle) || out.length >= EQUIPE_MAX) continue;
+    const e = PAR_CLE.get(cle);
+    if (e && !e.de && formeDe(e, c)) out.push(cle);
+  }
+  return out;
+}
+/**
+ * L'équipe d'un joueur qui n'en avait pas encore (avant la limite) : celle qui l'accompagne
+ * d'abord, puis ses liens les plus forts.
+ */
+export function equipeParDefaut(c: Collection, liens: Liens, actif: string): string[] {
+  const possedees = ligneesDe(c);
+  const tri = [...possedees].sort((a, b) => (liens[b] ?? 0) - (liens[a] ?? 0));
+  const premier = actif ? lignee(actif) : "";
+  return assainirEquipe(premier ? [premier, ...tri] : tri, c);
+}
+/** La réserve : les lignées possédées qui ne sont pas dans l'équipe (elles attendent à l'enclos). */
+export const reserveDe = (c: Collection, equipe: readonly string[]) => ligneesDe(c).filter((cle) => !equipe.includes(cle));
 
 /** Cible de l'objectif « capturer des bestioles » selon le prestige. */
 export const cibleCaptures = (prestige: number) => 12 + 8 * prestige;

@@ -16,6 +16,11 @@
  *    deux fois moins tôt.
  *  - Chaque joueur a sa collection (gardée en base, par nom) et une bestiole qui l'accompagne,
  *    dont le pouvoir part avec F.
+ *  - On ne porte que trois lignées sur soi (l'équipe, celles de la roue) ; les autres attendent à
+ *    l'enclos du Village (enclos.ts), où l'on compose son équipe. Équipe pleine, une capture part
+ *    à l'enclos, et on a quelques secondes pour l'échanger sur place.
+ *  - Le Limaçon bâtit des murs de parpaings (chantier.ts, murs.ts) : sauvage, pour se cacher ;
+ *    compagnon, là où vise son dresseur.
  *  - Deux objectifs de carte (plugin progression) : remplir le bestiaire, et un nombre de
  *    captures. À la relance (prestige), les collections repartent de zéro.
  */
@@ -29,10 +34,17 @@ import type {} from "../physics/types.js";
 import type {} from "../progression/types.js";
 import { foret, hauteur, LIEUX, MER } from "../ile-sauvage/terrain.js";
 import { haut, redresse, surPlanete, versLocal, versMonde, type Vec } from "../physics/planete.js";
+import { chantiers } from "./chantier.js";
+import { presDeLEnclos } from "./enclos.js";
+import { ABRI_K, ouvrageDe, PORTEE_MUR } from "./murs.js";
 import {
+  assainirEquipe,
   cibleCaptures,
   type Collection,
   DORT,
+  EQUIPE_MAX,
+  equipeParDefaut,
+  equipeVersTexte,
   ENBULLE,
   type Endroit,
   ESPECES,
@@ -46,6 +58,7 @@ import {
   LIEN_CAPTURE,
   LIEN_POUVOIR,
   lignee,
+  MACONNE,
   type Liens,
   liensVersTexte,
   MEUTE_M,
@@ -94,6 +107,11 @@ const TERRITOIRE = 30;
 const A_PORTEE = 13;
 /** Les cinématiques d'évolution durent tant (s) : pas de pouvoir pendant ce temps. */
 const EVOLUTION_S = 4.2;
+/** Le Limaçon sauvage : à cette distance devant lui (m) il monte son muret, puis attend avant le suivant (s). */
+const MURET_DEVANT = 1.5;
+const ENTRE_MURETS = 7;
+/** Équipe pleine : après une capture, on a ce temps (s) pour échanger la nouvelle contre une des trois. */
+const ECHANGE_S = 15;
 /** Passifs. */
 const SAUT_RESSORT = 8.6;
 const SAUT_NORMAL = 6.5;
@@ -170,7 +188,7 @@ const endroit = (x: number, z: number, nuit: boolean): Endroit => {
 
 export default function setup(ctx: ServerContext) {
   const bestioles = ctx.defineComponent("bestiole", { espece: "string", etat: "uint8", trempe: "boolean" });
-  const dresseurs = ctx.defineComponent("dresseur", { collection: "string", actif: "string", carapace: "boolean", liens: "string" });
+  const dresseurs = ctx.defineComponent("dresseur", { collection: "string", actif: "string", carapace: "boolean", liens: "string", equipe: "string" });
   const T = () => ctx.component("transform")!;
   /** L'instant du ciel (son horloge peut avoir été avancée : la lune abattue). */
   const instantDuCiel = (now = Date.now()) => {
@@ -191,6 +209,10 @@ export default function setup(ctx: ServerContext) {
   /** Les liens des joueurs connectés (points par lignée), gardés en base par compte. */
   const liens = new Map<string, Liens>();
   const tirs: Tir[] = [];
+  /** L'équipe de chaque joueur connecté : trois lignées au plus, gardées en base par compte. */
+  const equipes = new Map<string, string[]>();
+  /** Une capture partie à l'enclos faute de place : jusqu'à `fin` (ms), on peut l'échanger sur place. */
+  const echanges = new Map<string, { espece: string; fin: number }>();
   /** Dernière blessure de chaque joueur (ms) : la Douceur du Pelotin attend 8 s. */
   const blesse = new Map<string, number>();
   let douceur = 0;
@@ -236,6 +258,7 @@ export default function setup(ctx: ServerContext) {
   const cleBestiaire = (compte: string) => `bestiaire:${compte}`;
   const cleChoix = (compte: string) => `choix:${compte}`;
   const cleLiens = (compte: string) => `lien:${compte}`;
+  const cleEquipe = (compte: string) => `equipe:${compte}`;
   /** Anciennes sauvegardes, rangées par pseudo (avant les comptes). */
   const cleAncienne = (nom: string) => `joueur:${nom}`;
   const compteDe = (id: string) => ctx.compte(id) ?? "";
@@ -245,7 +268,15 @@ export default function setup(ctx: ServerContext) {
     if (!d) return;
     d.collection = versTexte(c);
     d.liens = liensVersTexte(liens.get(id) ?? {});
-    if (d.actif && !c[d.actif]) d.actif = "";
+    // L'équipe ne garde que des lignées qu'on a encore ; celle qui accompagne en fait partie.
+    const eq = assainirEquipe(equipes.get(id) ?? [], c);
+    equipes.set(id, eq);
+    d.equipe = equipeVersTexte(eq);
+    if (d.actif && (!c[d.actif] || !eq.includes(lignee(d.actif)))) d.actif = "";
+  }
+  function sauverEquipe(id: string) {
+    const compte = compteDe(id);
+    if (compte) ctx.store.set(cleEquipe(compte), equipes.get(id) ?? [], { vite: true });
   }
   /** Le niveau de lien d'un joueur avec la lignée d'une espèce (0 à 3). */
   function niveauDe(id: string, cle: string): number {
@@ -292,7 +323,12 @@ export default function setup(ctx: ServerContext) {
     if (ctx.store.get(cleLiens(compte)) === undefined) for (const [cle, n] of Object.entries(c)) l[lignee(cle)] = (l[lignee(cle)] ?? 0) + n * LIEN_CAPTURE;
     liens.set(id, l);
     const actif = ctx.store.get<string>(cleChoix(compte)) ?? "";
-    dresseurs.add(id, { collection: versTexte(c), actif: c[actif] ? actif : "", carapace: false, liens: liensVersTexte(l) });
+    // Pas encore d'équipe (un compte d'avant la limite de trois) : son compagnon, puis ses liens les plus forts.
+    const sauvee = ctx.store.get(cleEquipe(compte));
+    const eq = sauvee === undefined ? equipeParDefaut(c, l, c[actif] ? actif : "") : assainirEquipe(sauvee, c);
+    equipes.set(id, eq);
+    if (sauvee === undefined && eq.length) ctx.store.set(cleEquipe(compte), eq);
+    dresseurs.add(id, { collection: versTexte(c), actif: c[actif] && eq.includes(lignee(actif)) ? actif : "", carapace: false, liens: liensVersTexte(l), equipe: equipeVersTexte(eq) });
   });
   // Un invité se connecte à un compte qui existait : ses captures s'ajoutent à celles du compte.
   ctx.on("compte:fusion", ({ de, vers }) => {
@@ -309,6 +345,9 @@ export default function setup(ctx: ServerContext) {
       for (const [cle, n] of Object.entries(la)) lb[cle] = (lb[cle] ?? 0) + n;
       ctx.store.set(cleLiens(vers), lb);
     }
+    // L'équipe : celle du compte s'il en a une, sinon celle de l'invité.
+    if (ctx.store.get(cleEquipe(vers)) === undefined && ctx.store.get(cleEquipe(de)) !== undefined) ctx.store.set(cleEquipe(vers), ctx.store.get(cleEquipe(de)));
+    ctx.store.delete(cleEquipe(de));
     ctx.store.delete(cleBestiaire(de));
     ctx.store.delete(cleChoix(de));
     ctx.store.delete(cleLiens(de));
@@ -316,6 +355,8 @@ export default function setup(ctx: ServerContext) {
   ctx.on("player:leave", ({ id }) => {
     collections.delete(id);
     liens.delete(id);
+    equipes.delete(id);
+    echanges.delete(id);
     dernierLancer.delete(id);
     for (const e of ESPECES) recharges.delete(`${id}:${e.cle}`);
     carapaces.delete(id);
@@ -329,8 +370,55 @@ export default function setup(ctx: ServerContext) {
     const c = collections.get(from);
     if (!d || !c) return;
     if (espece !== "" && !c[espece]) return;
+    // On n'appelle que celles qu'on porte sur soi ; les autres sont à l'enclos.
+    if (espece !== "" && !(equipes.get(from) ?? []).includes(lignee(espece))) {
+      ctx.sendTo(from, "refus", { raison: "enclos" });
+      return;
+    }
     d.actif = espece;
     sauverChoix(from, espece);
+  });
+
+  // --- L'équipe : trois lignées sur soi, les autres à l'enclos du Village ----------------------------
+  /** Pose une équipe (déjà jugée saine), range celle qui accompagne si elle n'en est plus. */
+  function poserEquipe(id: string, eq: string[]) {
+    equipes.set(id, eq);
+    sauverEquipe(id);
+    majDresseur(id);
+    const d = dresseurs.get(id);
+    if (d) sauverChoix(id, d.actif);
+  }
+  // À l'enclos : on compose son équipe comme on veut.
+  ctx.onMessage("equipe", z.object({ equipe: z.array(z.string().max(32)).max(EQUIPE_MAX) }), (from, { equipe }) => {
+    const c = collections.get(from);
+    const moi = T().get(from);
+    if (!c || !moi) return;
+    if (!presDeLEnclos(moi)) {
+      ctx.sendTo(from, "refus", { raison: "loin" });
+      return;
+    }
+    poserEquipe(from, assainirEquipe(equipe, c));
+  });
+  // Juste après une capture, équipe pleine : la nouvelle prend la place d'une des trois, sur place.
+  ctx.onMessage("echanger", z.object({ sort: z.string().max(32) }), (from, { sort }) => {
+    const e = echanges.get(from);
+    const eq = equipes.get(from);
+    const c = collections.get(from);
+    if (!e || !eq || !c || Date.now() > e.fin) return;
+    const i = eq.indexOf(sort);
+    if (i < 0 || eq.includes(e.espece) || !c[e.espece]) return;
+    echanges.delete(from);
+    const neuve = [...eq];
+    neuve[i] = e.espece;
+    const d = dresseurs.get(from);
+    const accompagnait = !!d?.actif && lignee(d.actif) === sort;
+    poserEquipe(from, assainirEquipe(neuve, c));
+    // Celle qui part accompagnait : la nouvelle prend aussi sa place à tes côtés.
+    if (d && accompagnait) {
+      d.actif = e.espece;
+      sauverChoix(from, d.actif);
+    }
+    ctx.sendTo(from, "echange", { entre: e.espece, sort });
   });
 
   // --- Le troupeau ---------------------------------------------------------------------------------
@@ -396,6 +484,7 @@ export default function setup(ctx: ServerContext) {
   }
 
   function retirer(id: string) {
+    chantier.raser(id); // les murets d'un Limaçon sauvage tombent avec lui
     betes.delete(id);
     ctx.world.destroy(id);
   }
@@ -411,6 +500,17 @@ export default function setup(ctx: ServerContext) {
   }
 
   const distance = (a: Vec, b: Vec) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+
+  /** Les murs des Limaçons (chantier.ts) : on ne mure ni joueur ni bestiole. */
+  const chantier = chantiers(ctx, {
+    joueurs,
+    *betes() {
+      for (const b of betes.values()) {
+        const t = T().get(b.id);
+        if (t) yield { id: b.id, x: t.x, y: t.y, z: t.z, taille: b.e.taille };
+      }
+    },
+  });
 
   let recensement = 0;
   ctx.on("world:ready", () => {
@@ -434,8 +534,9 @@ export default function setup(ctx: ServerContext) {
       if (d) d.carapace = false;
     }
 
-    // Les salves des chiens (Rafale, Barrage).
+    // Les salves des chiens (Rafale, Barrage), les murs des Limaçons.
     tirer(now);
+    chantier.tick(now);
     // Les passifs des compagnons : sauter plus haut, courir plus vite, se soigner doucement.
     passifs(dt, now);
 
@@ -492,6 +593,8 @@ export default function setup(ctx: ServerContext) {
         b.etat = SONNEE;
       } else if (b.e.cle === "canigun") {
         vitesse = garder(b, t, proche, d, dt, now);
+      } else if (b.e.cle === "limacon") {
+        vitesse = maconner(b, t, proche, d, dt, now);
       } else {
         if (b.etat === DORT || b.etat === SONNEE) b.etat = FLANE;
         b.minuteur -= dt;
@@ -640,6 +743,93 @@ export default function setup(ctx: ServerContext) {
     return 0;
   }
 
+  /**
+   * Le Limaçon sauvage ne fuit pas : il maçonne. Un joueur approche : il se tourne vers lui et
+   * monte un muret entre eux, à petits coups de tête (occupé, il ne voit plus rien : c'est le
+   * moment de le mettre en bulle). Puis il se tasse derrière. Le muret arrête l'arc des bulles : il
+   * faut le contourner (il en montera un autre, un peu plus tard), lober de près, ou venir à deux.
+   */
+  function maconner(b: Bete, t: Vec, proche: (Vec & { id: string }) | undefined, d: number, dt: number, now: number): number {
+    if (b.etat === DORT || b.etat === SONNEE || b.etat === ESSOUFFLEE) {
+      b.etat = FLANE;
+      b.minuteur = 1;
+    }
+    b.minuteur -= dt;
+    const mefiance = b.e.mefiance * (proche && accompagne(proche.id, "ronflaon") ? 0.7 : 1);
+    if (b.etat === FLANE) {
+      let vitesse = b.e.flane;
+      if (b.minuteur <= 0) {
+        b.cap += (Math.random() - 0.5) * 1.6;
+        b.minuteur = 2.5 + Math.random() * 4;
+        if (Math.random() < 0.35) b.minuteur = -(1.5 + Math.random() * 3);
+      }
+      if (b.minuteur < 0 && b.minuteur > -10) vitesse = 0;
+      if (proche && d < mefiance) {
+        // Comme les autres, il regarde devant lui : par derrière, on l'approche de bien plus près.
+        const cap = capVers(b, t, proche);
+        const a = (cap ?? b.cap) - b.cap;
+        const deFace = Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) < 1.9;
+        if (d < mefiance * (deFace ? 1 : 0.5)) {
+          b.cible = proche.id;
+          if (cap !== undefined) b.cap = cap;
+          if (now >= b.prochainTir) {
+            b.etat = MACONNE;
+            b.minuteur = b.e.repos;
+          } else {
+            b.etat = FUIT;
+            b.minuteur = 0.6;
+          }
+          return 0;
+        }
+      }
+      return vitesse;
+    }
+    const cible = b.cible ? T().get(b.cible) : undefined;
+    if (b.etat === MACONNE) {
+      const cap = cible ? capVers(b, t, cible) : undefined;
+      if (cap !== undefined) b.cap = tournerVers(b.cap, cap, dt * 2.5);
+      if (b.minuteur > 0) return 0;
+      // Le muret, devant lui, face à celui qui approche.
+      haut(t.x, t.y, t.z, u);
+      const up = { ...u };
+      const devant = versMonde(up, Math.sin(b.cap), Math.cos(b.cap), { x: 0, y: 0, z: 0 });
+      const au = { x: t.x + devant.x * MURET_DEVANT, y: t.y + devant.y * MURET_DEVANT + up.y * 0.2, z: t.z + devant.z * MURET_DEVANT };
+      // (Vu du Limaçon, le bâtisseur regarde vers le joueur : le mur est en travers.)
+      chantier.batir(b.id, "muret", au, devant, now);
+      b.prochainTir = now + ENTRE_MURETS * 1000;
+      b.etat = FUIT;
+      b.minuteur = 2;
+      return 0;
+    }
+    if (b.etat === FUIT && b.minuteur <= 0) {
+      // Tassé derrière son muret. Le joueur est parti : il repart. Il a tourné autour : un autre muret.
+      const dc = cible ? distance(cible, t) : Infinity;
+      const suivi = proche && d < mefiance + 3 ? proche : undefined;
+      if (!suivi && dc > mefiance + 3) {
+        b.etat = FLANE;
+        b.cible = undefined;
+        b.minuteur = 1.5;
+      } else if (now >= b.prochainTir) {
+        // Son muret tient encore et le joueur est toujours derrière : il ne bouge pas.
+        const vers = suivi ?? cible;
+        const cap = vers ? capVers(b, t, vers) : undefined;
+        const ecart = cap === undefined ? 0 : Math.abs(Math.atan2(Math.sin(cap - b.cap), Math.cos(cap - b.cap)));
+        if (chantier.nombre(b.id) > 0 && ecart < 1) b.minuteur = 0.4;
+        else {
+          b.cible = suivi?.id ?? b.cible;
+          b.etat = MACONNE;
+          b.minuteur = b.e.repos;
+        }
+      } else b.minuteur = 0.4;
+    }
+    return 0;
+  }
+  /** Tourner un cap vers un autre, au plus `max` rad, par le plus court. */
+  function tournerVers(de: number, vers: number, max: number): number {
+    const d = Math.atan2(Math.sin(vers - de), Math.cos(vers - de));
+    return de + Math.max(-max, Math.min(max, d));
+  }
+
   /** Une balle du Canigun sauvage, de sa gueule vers le torse de sa cible. */
   function tirSauvage(b: Bete, t: Vec, cible: Vec) {
     haut(t.x, t.y, t.z, u);
@@ -693,7 +883,7 @@ export default function setup(ctx: ServerContext) {
     const tireur = ctx.component("player")!.has(par) ? par : undefined;
     if (victime) {
       ctx.emit("combat:degats", { id: victime, montant: s.degats, ...(tireur ? { par: tireur } : {}), cause: "tir", arme });
-      if (joueur && s.pousse > 1) ctx.emit("physics:launch", { id: joueur, x: dir.x * s.pousse, y: dir.y * s.pousse + 0.4, z: dir.z * s.pousse });
+      if (joueur && s.pousse > 1 && !accompagne(joueur, "limacon")) ctx.emit("physics:launch", { id: joueur, x: dir.x * s.pousse, y: dir.y * s.pousse + 0.4, z: dir.z * s.pousse });
       return [p.x, p.y, p.z, 2];
     }
     const corps = ctx.component("body")?.get(id);
@@ -871,19 +1061,33 @@ export default function setup(ctx: ServerContext) {
     const t = T().get(b.id);
     const pos = { x: t?.x ?? 0, y: t?.y ?? 0, z: t?.z ?? 0 };
     retirer(b.id);
-    const pour: Array<{ id: string; nom: string; nouvelle: boolean }> = [];
+    const pour: Array<{ id: string; nom: string; nouvelle: boolean; enclos?: number }> = [];
     for (const id of joueursQui) {
       const c = collections.get(id)!;
       const nouvelle = !c[b.e.cle];
       c[b.e.cle] = (c[b.e.cle] ?? 0) + 1;
       gagnerLien(id, b.e.cle, LIEN_CAPTURE);
       const d = dresseurs.get(id);
-      if (d && !d.actif) d.actif = b.e.cle;
+      // Elle rejoint l'équipe s'il reste une place ; sinon elle part à l'enclos, et on a un
+      // moment pour l'échanger, sur place, contre une des trois.
+      const eq = equipes.get(id) ?? [];
+      const base = lignee(b.e.cle);
+      let enclos = false;
+      if (!eq.includes(base)) {
+        if (eq.length < EQUIPE_MAX) {
+          equipes.set(id, [...eq, base]);
+          sauverEquipe(id);
+        } else {
+          enclos = true;
+          echanges.set(id, { espece: base, fin: now + ECHANGE_S * 1000 });
+        }
+      }
+      if (d && !d.actif && !enclos) d.actif = b.e.cle;
       majDresseur(id);
       sauverCollection(id);
       const nom = nomDe(id);
       if (d) sauverChoix(id, d.actif);
-      pour.push({ id, nom, nouvelle });
+      pour.push({ id, nom, nouvelle, ...(enclos ? { enclos: ECHANGE_S } : {}) });
       ctx.emit("bestioles:capture", { id, espece: b.e.cle, nouvelle });
       partie.captures++;
       ctx.emit("progression:avance", { id: "bestioles:captures", ajoute: 1, par: nom });
@@ -899,6 +1103,8 @@ export default function setup(ctx: ServerContext) {
 
   // --- Pouvoirs ------------------------------------------------------------------------------------
   const dir = z.object({ dx: z.number().finite(), dy: z.number().finite(), dz: z.number().finite() });
+  /** Le pouvoir : la direction visée, et pour les bâtisseurs le point où monter le mur. */
+  const pouvoir = dir.extend({ x: z.number().finite().optional(), y: z.number().finite().optional(), z: z.number().finite().optional() });
   /** La meute : un autre joueur, près de lui, dont le compagnon est d'une autre famille. */
   function enMeute(id: string): boolean {
     const a = dresseurs.get(id)?.actif;
@@ -921,7 +1127,7 @@ export default function setup(ctx: ServerContext) {
     return ids;
   }
 
-  ctx.onMessage("pouvoir", dir, (from, v) => {
+  ctx.onMessage("pouvoir", pouvoir, (from, v) => {
     const d = dresseurs.get(from);
     const moi = T().get(from);
     if (!d || !moi || !d.actif) return;
@@ -934,6 +1140,17 @@ export default function setup(ctx: ServerContext) {
     const force = forceDe(niveau);
     const meute = enMeute(from);
     const recharge = rechargeDe(e, niveau, meute);
+    // Les bâtisseurs : le mur d'abord. Refusé (quelqu'un dessous, trop loin, pas de sol) : rien
+    // n'est dépensé, et le joueur sait pourquoi.
+    if (lignee(e.cle) === "limacon") {
+      if (v.x === undefined || v.y === undefined || v.z === undefined) return;
+      const point = { x: v.x, y: v.y, z: v.z };
+      const r = distance(moi, point) > PORTEE_MUR + 2 ? { refus: "loin" as const } : chantier.batir(from, ouvrageDe(e.cle, force), point, { x: point.x - moi.x, y: point.y - moi.y, z: point.z - moi.z }, now);
+      if ("refus" in r) {
+        ctx.sendTo(from, "refus", { raison: r.refus });
+        return;
+      }
+    }
     recharges.set(cle, now + recharge * 1000);
     ctx.sendTo(from, "recharge", { espece: e.cle, s: recharge, meute });
 
@@ -1131,6 +1348,7 @@ export default function setup(ctx: ServerContext) {
       const force = 10 * (1 - dist / (portee + 2));
       const k = force / dist;
       if (ctx.component("player")!.has(id)) {
+        if (accompagne(id, "limacon")) continue; // bien campé : la vague ne le bouscule pas
         ctx.emit("physics:launch", { id, x: dx * k + up.x * 7, y: dy * k + up.y * 7, z: dz * k + up.z * 7 });
       } else {
         const corps = bodies?.get(id);
@@ -1184,18 +1402,25 @@ export default function setup(ctx: ServerContext) {
     if (base === "flaquette" && d.cause === "noyade") d.montant = 0;
     else if (base === "zephyrin" && d.cause === "chute") d.montant = 0;
     else if (base === "galetou") d.montant *= 0.9;
+    else if (base === "limacon") {
+      const t = T().get(d.id);
+      if (t && chantier.aLAbri(d.id, t)) d.montant *= ABRI_K;
+    }
   });
 
   // --- Prestige : tout repart de zéro ---------------------------------------------------------------
   ctx.on("progression:relance", () => {
     partie = { especes: [], captures: 0 };
     ctx.store.set("partie", partie);
-    for (const prefixe of ["bestiaire:", "choix:", "joueur:", "actif:", "lien:"]) for (const k of ctx.store.keys(prefixe)) ctx.store.delete(k);
+    for (const prefixe of ["bestiaire:", "choix:", "joueur:", "actif:", "lien:", "equipe:"]) for (const k of ctx.store.keys(prefixe)) ctx.store.delete(k);
     for (const [id] of dresseurs.entries()) {
       collections.set(id, {});
       liens.set(id, {});
+      equipes.set(id, []);
       majDresseur(id);
     }
+    echanges.clear();
+    chantier.raser();
     recharges.clear();
     tirs.length = 0;
     evolue.clear();

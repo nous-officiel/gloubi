@@ -29,3 +29,13 @@
     un pour le moignon de queue (`Bone_090`), que le rig avait laissé au bassin ;
   - 6,9 et 7,3 Mo → 0,22 et 0,24 Mo : textures en WebP 512/256 px, sommets quantifiés.
   Leurs gestes sont dans `../chien.ts`.
+- `limacon.glb` et `colimacon.glb` : une limace de chantier (casque, gilet orange) puis un escargot à
+  coquille casquée, générés avec Meshy AI par Simon (décembre 2026), rig automatique « SmartRig »,
+  sans animation. Retouchés avant d'être rangés ici :
+  - les casques : rigides, sur l'os de la tête (le rig les avait partagés avec le cou) ;
+  - Colimaçon : la coquille et ses pièces rigides sur un seul os (`Bone_003`), elle ne se tord plus ;
+  - textures en WebP 512/256 px, sommets quantifiés : 0,14 et 0,34 Mo.
+  Leurs gestes sont dans `../limacon.ts`.
+- `mur.glb` : un pan de parpaings barbouillé de bave, généré avec Meshy AI par Simon (décembre 2026),
+  converti de FBX en glTF, textures en WebP, sommets quantifiés (0,14 Mo). Le jeu l'étire à la taille
+  du mur et le découpe par plans de coupe (la montée rang par rang, la fente de la meurtrière).
