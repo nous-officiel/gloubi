@@ -17,10 +17,19 @@ Le cœur (`packages/`) ne contient aucune règle de jeu. Tout ce qui se voit et 
 3. `pnpm dev`, puis ouvre http://localhost:5173 dans **deux onglets** (deux joueurs).
    Fini quand : ton idée marche dans les deux onglets, ton plugin est listé « chargés » dans le
    HUD en haut à gauche, et aucune erreur nouvelle dans la console du navigateur ni dans le terminal.
-4. `pnpm check` (types, tests, bots), puis `pnpm build && pnpm smoke:client` si tu as un `client.ts`.
+4. **Mets à jour les guides de Gloubinette** (`plugins/guide/sujets.ts`) dans la même PR. C'est
+   l'aide en jeu : elle doit dire ce que le jeu fait aujourd'hui. Toute évolution qu'un joueur peut
+   voir (fonctionnalité, touche, règle, chiffre, bestiole, lieu, comportement) y est expliquée :
+   la touche dans `touches`, la réponse corrigée ou une question en plus, les mots que les joueurs
+   taperont dans `motsCles`. Ce qui disparaît du jeu disparaît du guide. Vérifie les chiffres
+   contre le code, pas de mémoire.
+   Fini quand : Gloubinette (sur la Place, touche E) répond juste à la question qu'un joueur
+   poserait sur ton changement, et `guide.test.ts` passe (il refuse un plugin qu'elle ne connaît pas).
+5. `pnpm check` (types, tests, bots), puis `pnpm build && pnpm smoke:client` si tu as un `client.ts`.
    (La première fois : `pnpm exec playwright install chromium`.)
    Fini quand : les deux passent. C'est exactement ce que la CI vérifie avant de fusionner.
-5. Une PR. Elle peut toucher plusieurs plugins. Si elle modifie le cœur, explique pourquoi dans la PR.
+6. Une PR. Elle peut toucher plusieurs plugins. Si elle modifie le cœur, explique pourquoi dans la PR.
+   Dis-y aussi ce que tu as changé dans les guides (ou pourquoi rien n'était à changer).
 
 ## Comment le jeu est construit
 
@@ -53,6 +62,7 @@ Le cœur (`packages/`) ne contient aucune règle de jeu. Tout ce qui se voit et 
 | Pour… | Va voir |
 |---|---|
 | une recette (« je veux… ») | `docs/recettes.md` |
+| l'aide en jeu (à tenir à jour à chaque évolution) | `plugins/guide/sujets.ts` |
 | un modèle 3D, une texture, un son | `pnpm asset cherche <mots>` (voir `docs/recettes.md`) |
 | l'API, les composants et événements existants | `docs/plugins.md`, puis `packages/*/src/context.ts` |
 | un exemple de chaque chose | `plugins/example-hello/` (messages, stockage), `plugins/chat/` (interface, test), `plugins/arena/` (objets), `plugins/archipel/` (le monde, mécaniques), `plugins/ile-sauvage/` (terrain, bâtiments), `plugins/combat/` (vie, armes), `plugins/ciel/` (ambiance, client seul), `plugins/physics/` (simulation), `plugins/render/` (affichage) |

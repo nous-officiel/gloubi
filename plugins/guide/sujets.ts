@@ -2,15 +2,23 @@
  * Le guide et tout ce qu'il sait. Partagé par server.ts (où il se tient, à quoi il ressemble) et
  * client.ts (la conversation, la recherche). Données et fonctions pures : testables sans serveur.
  *
- * Ton idée mérite d'être expliquée ? Ajoute un sujet à SUJETS : un titre, des mots-clés (ce que
- * les joueurs taperont pour la trouver), ses touches et ses réponses. `requiert` : un composant
- * défini par ton plugin ; s'il est éteint, le sujet disparaît du guide.
+ * LA RÈGLE : le guide dit ce que le jeu fait aujourd'hui. Toute évolution visible d'un joueur (une
+ * fonctionnalité, une touche, une règle, un chiffre, une bestiole, un lieu) met ce fichier à jour
+ * dans la même PR : la touche dans `touches`, la réponse corrigée ou une question en plus, et les
+ * mots que les joueurs taperont dans `motsCles`. Ce qui disparaît du jeu disparaît d'ici.
+ *
+ * Un nouveau plugin ? Range-le dans le `plugins` d'un sujet existant, ou ajoute un sujet à SUJETS :
+ * un titre, des mots-clés, ses touches et ses réponses. `requiert` : un composant défini par ton
+ * plugin ; s'il est éteint, le sujet disparaît du guide. guide.test.ts refuse un plugin que
+ * Gloubinette ne connaît pas (ou qui n'est pas listé SANS_GUIDE : rien à expliquer à un joueur).
  */
 
 export interface Sujet {
   cle: string;
   titre: string;
   emoji: string;
+  /** Les plugins (noms de dossiers) que ce sujet explique : guide.test.ts vérifie qu'aucun n'est oublié. */
+  plugins: string[];
   /** Composant défini par le plugin qu'il présente : sans lui (plugin éteint), le sujet est caché. */
   requiert?: string;
   /** Mots que les joueurs pourraient taper pour trouver ce sujet (en plus du titre et des questions). */
@@ -39,9 +47,10 @@ export const PORTEE = 2.6;
 export const SUJETS: Sujet[] = [
   {
     cle: "bases",
+    plugins: ["arena", "movement", "camera", "chat", "parachute", "progression", "pseudo", "plein-ecran", "qualite"],
     titre: "Les bases",
     emoji: "🎮",
-    motsCles: "touche touches clavier bouger deplacer sauter camera zoom chat parler commencer debut aide controle souris pseudo nom renommer plein ecran fullscreen agrandir",
+    motsCles: "touche touches clavier bouger deplacer sauter camera zoom chat parler commencer debut aide controle souris pseudo nom renommer plein ecran fullscreen agrandir objectif objectifs prestige compte connexion connecter google invite sauvegarde sauvegarder progression appareil rame lent saccade qualite fps images hud plugins liste",
     touches: [
       ["ZQSD / flèches", "se déplacer"],
       ["Espace", "sauter (et ouvrir le parachute en tombant)"],
@@ -53,6 +62,7 @@ export const SUJETS: Sujet[] = [
       ["G", "faire grève (ou reprendre le travail)"],
       ["N", "changer de pseudo"],
       ["L", "plein écran (Échap pour en sortir)"],
+      ["M", "ouvrir ou couper ton micro (T : tenir pour parler)"],
     ],
     questions: [
       {
@@ -61,11 +71,11 @@ export const SUJETS: Sujet[] = [
       },
       {
         q: "Et si je saute dans le vide ?",
-        r: "Tu tombes 150 m plus bas sur l'Île Sauvage. Espace pendant la chute ouvre le parachute (il s'ouvre tout seul près du sol après une grande chute). Là-bas, on se bat et on fouille les maisons. Pour remonter : le Rayon, au pied du phare.",
+        r: "Tu tombes 150 m plus bas sur l'Île Sauvage. Espace pendant la chute ouvre le parachute (il s'ouvre tout seul près du sol après une grande chute). En approchant du sol, ton peep se change en piéton : en bas, on marche. Là-bas, on se bat, on fouille les maisons et on capture des bestioles. Pour remonter : le Rayon, au pied du phare.",
       },
       {
         q: "On a des objectifs ?",
-        r: "Oui, communs à tout le monde : touche O. Vaincre le Maestro, produire des gloubis, lancer des fusées… À 100 %, un bouton apparaît sur l'Île Céleste et relance la partie en plus dur (prestige).",
+        r: "Oui, communs à tout le monde : touche O. Atteindre le sommet de la Tour du Vertige, poser le pied sur l'Île Céleste, remonter par le Rayon du phare, vaincre le Maestro, remplir la marmite et vendre un lot de gloubis, avoir de l'argent à la banque, passer un contrôle fiscal sans amende, tenir le standard, honorer un contrat spatial, remplir le bestiaire et capturer des bestioles. À 100 %, un bouton apparaît sur l'Île Céleste et relance la partie en plus dur (prestige).",
       },
       {
         q: "Comment changer de pseudo ?",
@@ -76,6 +86,18 @@ export const SUJETS: Sujet[] = [
         r: "Touche L, ou le petit bouton à côté de ton pseudo en haut à gauche, comme sur une vidéo. Échap (ou L) pour en sortir. Sur iPhone, Safari ne le permet pas pour un jeu ; sur iPad, ça marche.",
       },
       {
+        q: "Comment garder ma progression ?",
+        r: "Tu joues d'abord en invité : ta progression (bestiaire, liens, équipe, sac, succès spatiaux, pseudo) est gardée dans ce navigateur seulement. Quand le serveur le propose, la ligne « 👤 invité » en haut à gauche offre « se connecter avec… » : ta progression d'invité est rattachée à ton compte et te suit sur n'importe quel appareil. Un compte connecté ne joue qu'à un endroit à la fois : si tu ouvres le jeu ailleurs, l'ancien onglet s'arrête et propose « Reprendre ici ».",
+      },
+      {
+        q: "C'est quoi, les infos en haut à gauche ?",
+        r: "Ton pseudo (clic ou N pour le changer), le bouton du plein écran, le compteur d'images par seconde, la barre du micro, ton compte (invité ou connecté), et « 🧩 plugins » : un clic déplie la liste des idées chargées. Un plugin désactivé y est signalé en rouge.",
+      },
+      {
+        q: "Le jeu rame, que faire ?",
+        r: "Le compteur à côté de ton pseudo affiche les images par seconde. En « auto », le jeu baisse tout seul la qualité (ombres, halo, résolution) quand ta machine peine, et la remonte quand elle a de la marge. Un clic dessus choisit haute, moyenne ou basse, puis revient à auto. Le choix est gardé sur ta machine.",
+      },
+      {
         q: "Un bandeau rouge s'affiche…",
         r: "C'est un plugin qui a planté : il s'éteint et le bandeau dit lequel et pourquoi. Le reste du jeu continue. Préviens la personne qui l'a ajouté !",
       },
@@ -83,6 +105,7 @@ export const SUJETS: Sujet[] = [
   },
   {
     cle: "gloubis",
+    plugins: ["idle"],
     titre: "La marmite à gloubis",
     emoji: "🫕",
     motsCles: "gloubi gloubis marmite clicker idle touiller cliquer machine machines amelioration cours marche vendre vente vidange prestige essence",
@@ -113,6 +136,7 @@ export const SUJETS: Sujet[] = [
   },
   {
     cle: "compta",
+    plugins: ["compta", "comptable"],
     titre: "La compta",
     emoji: "📒",
     requiert: "ordinateur",
@@ -140,6 +164,7 @@ export const SUJETS: Sujet[] = [
   },
   {
     cle: "banquier",
+    plugins: ["banquier", "controleur-fiscal"],
     titre: "Le banquier et le fisc",
     emoji: "🎩",
     requiert: "ordinateur",
@@ -158,10 +183,11 @@ export const SUJETS: Sujet[] = [
   },
   {
     cle: "salaires",
+    plugins: ["salaires", "syndicat", "solidarite"],
     titre: "Salaires, grève et syndicat",
     emoji: "✊",
     requiert: "salarie",
-    motsCles: "salaire salaires paie paye payer bulletin greve syndicat manif manifestation negocier prime delegue argent solidarite activite partielle chomage",
+    motsCles: "salaire salaires paie paye payer bulletin greve syndicat manif manifestation negocier prime delegue argent solidarite activite partielle chomage greviste grevistes camarade etat allocation",
     touches: [
       ["G", "faire grève, ou reprendre le travail"],
       ["E à la table", "négocier quand il y a une manif"],
@@ -177,7 +203,7 @@ export const SUJETS: Sujet[] = [
         r: "Dès qu'une paie reste impayée, tu te mets en grève tout seul : tu ne gagnes plus rien et tu traînes des pieds, jusqu'à ce qu'on te paie. La touche G te met en grève quand tu veux (et t'en sort, sauf grève pour impayés).",
       },
       {
-        q: "Plus d'argent, je reste coincé en grève ?",
+        q: "Plus d'argent pour payer les grévistes : on reste coincés ?",
         r: "Non. Si la banque n'a pas de quoi te payer, l'État te verse l'activité partielle : une part de ce qu'on te doit toutes les 30 secondes, jusqu'à ce que tu reprennes. Plus rapide : un camarade vient à côté de toi et appuie sur P, la marmite commune de Gloubi Idle te paie en gloubis.",
       },
       {
@@ -188,10 +214,11 @@ export const SUJETS: Sujet[] = [
   },
   {
     cle: "fusee",
+    plugins: ["fusee"],
     titre: "La fusée",
     emoji: "🚀",
     requiert: "centreSpatial",
-    motsCles: "fusee fusees espace spatial satellite orbite lancer lancement decoller pupitre contrat moteur etage explose",
+    motsCles: "fusee fusees espace spatial satellite orbite lancer lancement decoller pupitre contrat moteur etage explose succes ecusson ecussons badge badges trophee palmares mission sauvegarde destruction bouton rouge",
     touches: [
       ["E au pupitre", "ouvrir le centre de contrôle"],
       ["V (pendant un vol)", "la caméra suit la fusée, encore V pour revenir"],
@@ -204,11 +231,19 @@ export const SUJETS: Sujet[] = [
       },
       {
         q: "C'est quoi les contrats ?",
-        r: "Des clients veulent mettre un satellite (une masse, une altitude) en orbite contre une prime. Contrat honoré : la prime arrive en banque. Raté : une pénalité de 10 %.",
+        r: "Des clients veulent mettre un satellite (une masse, une altitude) en orbite contre une prime. Contrat honoré : la prime arrive en banque. Raté : une pénalité de 10 %. Honorer un contrat est aussi un objectif commun (un de plus à chaque prestige).",
       },
       {
         q: "Ça coûte combien ?",
         r: "Cher ! Le lanceur est acheté au lancement et passé en compta. Attention au découvert : il fait venir le banquier. Une fusée payée reste payée si tu interromps le compte à rebours, mais la modifier avant de la lancer l'envoie à la casse.",
+      },
+      {
+        q: "C'est quoi les succès ?",
+        r: "19 écussons de mission (bronze, argent, or, dont deux secrets) à gagner en lançant des fusées : premier décollage, dépasser 100 km, atteindre l'orbite, honorer un contrat, mettre 50 puis 100 tonnes en orbite, 10 mises en orbite, 20 lancements… et quelques ratés mémorables (explosion, fusée trop lourde pour décoller). C'est celui qui appuie sur LANCER qui les gagne. Ils sont à toi, rangés sur ton compte, et ne s'effacent jamais, même au prestige.",
+      },
+      {
+        q: "Où voir mes succès ?",
+        r: "Au pupitre du Centre spatial (E), onglet 🏅 Succès : chaque écusson dit comment l'obtenir, et les compteurs avancent (contrats, orbites, lancements, primes). Tes écussons gagnés sont aussi brodés sur le mur sous le grand écran : chacun y voit les siens. Quand tu en gagnes un, une gerbe d'étincelles jaillit sur toi et c'est annoncé dans le chat.",
       },
       {
         q: "Ma fusée a explosé…",
@@ -218,10 +253,11 @@ export const SUJETS: Sujet[] = [
   },
   {
     cle: "standard",
+    plugins: ["standard-telephonique", "facturation-standard"],
     titre: "Le standard téléphonique",
     emoji: "☎️",
     requiert: "switchboardJack",
-    motsCles: "standard telephone telephonique appel appels jack cordon brancher ptt operatrice abonne ligne",
+    motsCles: "standard telephone telephonique appel appels jack cordon brancher ptt operatrice abonne ligne tableau blanc poste patience",
     touches: [
       ["Clic gauche", "sortir un cordon d'un jack qui sonne, puis le brancher"],
       ["Clic droit", "rendre le cordon"],
@@ -229,7 +265,7 @@ export const SUJETS: Sujet[] = [
     questions: [
       {
         q: "Comment on branche un appel ?",
-        r: "Le standard est sur la Place, côté sud. Approche-toi de la baie. Quand un jack de la rangée du haut sonne (sa lampe clignote en rouge), clique dessus pour sortir un cordon, puis clique le jack du poste demandé, rangée du bas. Le carnet à droite de l'écran dit qui demande quoi.",
+        r: "Le standard est sur la Place, côté sud. Approche-toi de la baie. Quand un jack de la rangée du haut sonne (sa lampe clignote en rouge), clique dessus pour sortir un cordon, puis clique le jack du poste demandé, rangée du bas. Qui demande quel poste, c'est écrit au feutre sur le tableau blanc posé à côté du standard, avec la patience de chaque abonné.",
       },
       {
         q: "Ça rapporte ?",
@@ -239,6 +275,7 @@ export const SUJETS: Sujet[] = [
   },
   {
     cle: "santiag",
+    plugins: ["santiag-air-race"],
     titre: "La Santiag Air Race",
     emoji: "🤠",
     requiert: "santiagMonte",
@@ -258,6 +295,7 @@ export const SUJETS: Sujet[] = [
   },
   {
     cle: "archipel",
+    plugins: ["archipel"],
     titre: "Les îles de l'archipel",
     emoji: "🏝️",
     motsCles: "ile iles archipel tour vertige marches couronne champignon champignons rebond celeste fosse balles flipper bumper bras plongeoir pierres exploit",
@@ -287,13 +325,14 @@ export const SUJETS: Sujet[] = [
   },
   {
     cle: "sauvage",
+    plugins: ["ile-sauvage", "combat", "peeps", "pieton", "interieurs"],
     titre: "L'Île Sauvage et le combat",
     emoji: "🗡️",
-    motsCles: "ile sauvage combat arme armes tirer pistolet viser vie pv mort mourir sac equipement garder quitter parachute phare rayon remonter fouiller cabane village butin munitions soin",
+    motsCles: "ile sauvage combat arme armes tirer pistolet viser vie pv mort mourir sac equipement garder quitter parachute phare rayon remonter fouiller cabane village butin munitions soin pieton marcher marche personnage peep change transforme rouler tete mitraillette arbalete poings noyer nager eau mer meubles",
     touches: [
       ["Espace en tombant", "ouvrir le parachute (encore : couper les sangles)"],
       ["Clic gauche", "tirer (clic droit : viser par-dessus l'épaule)"],
-      ["1, 2, 3…", "changer d'arme"],
+      ["1 à 4", "changer d'arme : poings, pistolet, mitraillette, arbalète (5 à 7 : les armes uniques du boss)"],
       ["Rester 3 s dans le Rayon", "remonter sur la Place (avec ton sac)"],
     ],
     questions: [
@@ -302,21 +341,26 @@ export const SUJETS: Sujet[] = [
         r: "Trouve le phare, sur la côte, et reste 3 secondes dans le Rayon bleu à son pied : il te ramène sur la Place avec ton sac.",
       },
       {
+        q: "Pourquoi mon personnage change en bas ?",
+        r: "Sur les îles flottantes, tu es un peep : tu roules sur ta grosse tête. En descendant, à 25 m du sol de l'Île Sauvage, tu te changes dans un « pouf » en piéton : un gros corps rond, une petite tête, debout, qui marche, court et saute. Ça ne change ni ta vitesse ni ton saut. Remonté par le Rayon du phare (ou après une mort), tu redeviens un peep. Dans la salle du boss, on reste un peep.",
+      },
+      {
         q: "Qu'est-ce qu'il y a sur l'île ?",
-        r: "Un village, une ferme, un camp dans les crêtes, un port, un phare, l'Opéra du boss et des cabanes isolées. Fouille les maisons : armes, soins et munitions se ramassent en passant dessus. Et ne va pas te baigner, on s'y noie.",
+        r: "Un village, une ferme, un camp dans les crêtes, un port, un phare, l'Opéra du boss et des cabanes isolées. Fouille les maisons (elles sont meublées) : armes, soins et munitions se ramassent en passant dessus. Des bestioles à capturer vivent partout sur l'île. Et ne reste pas sous l'eau : au bout de 4 secondes, on s'y noie.",
       },
       {
         q: "Comment on se bat ?",
-        r: "L'archipel est une zone sûre, mais pas l'Île Sauvage. Clic gauche pour tirer, clic droit pour viser, 1, 2, 3 pour changer d'arme. Une grosse chute fait mal aussi (le parachute l'évite). À 0 pv, ton sac tombe par terre et tu reviens sur la Place les mains vides. Tant que tu ne meurs pas, ton sac te suit : tu le retrouves en revenant jouer, même sur une autre machine si tu es connecté.",
+        r: "L'archipel est une zone sûre, mais pas l'Île Sauvage. Clic gauche pour tirer, clic droit pour viser, les chiffres pour changer d'arme. Tu as 100 pv et tes poings ; le pistolet, la mitraillette (elle tire en continu) et l'arbalète (lente, mais 75 dégâts et très longue portée) se trouvent dans les maisons. Une grosse chute fait mal aussi (le parachute l'évite). À 0 pv, ton sac tombe par terre et tu reviens sur la Place les mains vides. Tant que tu ne meurs pas, ton sac et tes pv te suivent : tu les retrouves en revenant jouer, même sur une autre machine si tu es connecté. La relance de prestige, elle, vide tous les sacs.",
       },
     ],
   },
   {
     cle: "boss",
+    plugins: ["boss", "maestro"],
     titre: "Le boss : le Maestro",
     emoji: "🎼",
     requiert: "pupitre",
-    motsCles: "boss maestro baguette opera chef orchestre fantome gradins miettes butin pupitre salle",
+    motsCles: "boss maestro baguette opera chef orchestre fantome gradins miettes butin pupitre salle notes pesanteur repetition pantins",
     touches: [
       ["E (tenu 12 s) au pupitre", "lancer la représentation"],
       ["Clic gauche", "tirer"],
@@ -325,6 +369,10 @@ export const SUJETS: Sujet[] = [
       {
         q: "Comment on affronte le boss ?",
         r: "Le Maestro Baguette joue à l'Opéra, sur l'Île Sauvage, au sud du centre. Entrez tous dans le hall. Quelqu'un se place au pupitre et maintient E pendant 12 s : les portes se ferment sur tous ceux qui sont dans le hall, et vous voilà dans la salle avec lui. Plus vous êtes nombreux, plus il est fort (mais vous aussi). Des munitions et des soins vous attendent dans le hall.",
+      },
+      {
+        q: "Que fait le Maestro ?",
+        r: "C'est un chef d'orchestre de 9 m qui dirige avec une baguette de pain. Il fait danser les pantins, lance des notes, change la pesanteur… et quand tu crois l'avoir battu, il se relève une fois : « c'était une répétition ».",
       },
       {
         q: "Et si je meurs pendant le boss ?",
@@ -338,10 +386,11 @@ export const SUJETS: Sujet[] = [
   },
   {
     cle: "bestioles",
+    plugins: ["bestioles"],
     titre: "Les bestioles à capturer",
     emoji: "🫧",
     requiert: "bestiole",
-    motsCles: "roue changer bestiole bestioles creature creatures capturer capture bulle viser visee lancer bestiaire compagnon pouvoir animal animaux collection bondouille pelotin flaquette galetou clignotte lucioline zephyrin ronflaon canigun caminigun chien limacon colimacon limace escargot mur parpaing muret bastion construire batir equipe trois enclos reserve echanger evolution evoluer lien etoiles famille meute passif",
+    motsCles: "roue changer bestiole bestioles creature creatures capturer capture bulle viser visee lancer bestiaire compagnon pouvoir animal animaux collection bondouille pelotin flaquette galetou clignotte lucioline zephyrin ronflaon canigun caminigun chien limacon colimacon limace escargot mur parpaing muret bastion construire batir equipe trois enclos reserve echanger evolution evoluer lien etoiles etoile monter augmenter gagner niveau points palier barre famille meute passif passifs pouvoirs trempee sonnee objectif",
     touches: [
       ["C", "maintenir pour viser une bestiole, relâcher pour lancer la bulle"],
       ["B", "ouvrir ton bestiaire (et choisir qui t'accompagne)"],
@@ -388,16 +437,90 @@ export const SUJETS: Sujet[] = [
         r: "Chacune a un pouvoir et un passif. Maintiens B : la roue des bestioles s'ouvre, vise celle que tu veux à la souris (ou tape 1 à 3) et relâche, elle sort de sa bulle et te suit partout. F déclenche son pouvoir, et chacune a sa propre recharge : change de bestiole pour enchaîner les pouvoirs. Tant qu'elle t'accompagne, son passif joue tout seul (sauter plus haut, courir plus vite, ne plus se noyer…). Quatre familles : Élan (se déplacer : Bondouille, Clignotte, Zéphyrin), Ruse (capturer : Flaquette, Lucioline, Ronflaon), Garde (protéger : Galetou, Pelotin, Limaçon) et Croc (attaquer : Canigun).",
       },
       {
-        q: "C'est quoi le lien, les étoiles, l'évolution ?",
-        r: "Chaque espèce a un lien avec toi, gardé sur ton compte : +10 à chaque capture, +1 à chaque pouvoir. À ★★, son pouvoir recharge 20 % plus vite ; à ★★★, il est renforcé. Certaines bestioles évoluent à ★★★ : ouvre le bestiaire (B) et appuie sur « Faire évoluer ». Tout le monde voit la scène. Le Canigun devient Caminigun, et sa Rafale devient un Barrage de minigun qui suit ta visée. Le Limaçon devient Colimaçon, et son mur un Bastion.",
+        q: "Quels sont les pouvoirs et les passifs ?",
+        r: "Bondouille : Bond (très haut), tu sautes plus haut. Clignotte : Clin d'œil (12 m plus loin), tu cours 10 % plus vite. Zéphyrin : Bourrasque (jeté en avant), les chutes ne font plus mal. Flaquette : Éclaboussure (tout s'envole à 8 m, les bestioles trempées sont lentes et plus faciles à prendre), tu ne te noies plus. Lucioline : Éclat (les bestioles brillent à travers tout), la nuit tu vois leur nom. Ronflaon : Berceuse (endort les bestioles à 25 m), elles te remarquent moins tôt. Pelotin : Câlin (soigne 30 pv autour de toi), tu regagnes des pv au calme. Galetou : Carapace (6 s à un cinquième des dégâts), 10 % de dégâts en moins. Limaçon : Parpaing (un mur), rien ne te bouscule. Canigun : Rafale (8 balles où tu vises), il gronde quand un joueur approche. Le détail et la recharge de chacun sont dans le bestiaire (B).",
+      },
+      {
+        q: "Comment monter les étoiles d'une bestiole ?",
+        r: "Les étoiles mesurent ton lien avec une espèce. La première capture donne ★. Ensuite, chaque capture de la même espèce vaut +10 points de lien, et chaque pouvoir utilisé avec elle (F) +1 point. À 20 points : ★★. À 50 points : ★★★. Le plus rapide est donc de recapturer la même espèce : deux captures font ★★, cinq font ★★★. La barre dorée de sa fiche, dans le bestiaire (B), montre où tu en es (survole-la pour lire les points). La forme évoluée partage le lien de sa forme de base. Le lien est gardé sur ton compte, et repart de zéro au prestige.",
+      },
+      {
+        q: "À quoi servent les étoiles ?",
+        r: "À ★★, le pouvoir de la bestiole recharge 20 % plus vite. À ★★★, il est 40 % plus fort (plus loin, plus longtemps, plus de balles : sa fiche du bestiaire dit quoi), et certaines bestioles peuvent évoluer. Les étoiles s'affichent sur la roue (B maintenu) et au bestiaire.",
+      },
+      {
+        q: "Comment faire évoluer une bestiole ?",
+        r: "Deux espèces évoluent : le Canigun et le Limaçon. Monte leur lien à ★★★ (50 points), ouvre le bestiaire (B) et appuie sur « Faire évoluer » : un de tes exemplaires se transforme, et tout le monde voit la scène. Le Canigun devient Caminigun, et sa Rafale un Barrage de minigun qui suit ta visée. Le Limaçon devient Colimaçon, et son mur un Bastion. La roue appelle alors la forme évoluée ; la forme de base reste choisissable au bestiaire s'il t'en reste une.",
       },
       {
         q: "C'est quoi la meute ?",
         r: "Deux joueurs à moins de 15 m l'un de l'autre, dont les compagnons sont de familles différentes (un Croc et une Garde, par exemple), rechargent leurs pouvoirs 20 % plus vite. Variez vos bestioles !",
       },
       {
+        q: "Les bestioles comptent pour les objectifs ?",
+        r: "Oui, deux objectifs communs (touche O) : remplir le bestiaire (au moins une bestiole de chacune des dix espèces sauvages) et capturer des bestioles (12, puis 8 de plus à chaque prestige).",
+      },
+      {
         q: "Les bestioles survivent au prestige ?",
         r: "Non : à la relance, tout repart de zéro, les bestiaires, les équipes, les liens et les évolutions aussi. Les bestioles, elles, restent sur l'île.",
+      },
+    ],
+  },
+  {
+    cle: "voix",
+    plugins: ["voix"],
+    titre: "Parler à voix haute",
+    emoji: "🎙️",
+    requiert: "voix",
+    motsCles: "voix vocal micro microphone parler entendre ecouter son audio casque muet couper sourdine volume proximite appuyer talkie discuter oral liaison relais direct",
+    touches: [
+      ["M", "ouvrir ton micro, puis le couper ou le rouvrir"],
+      ["T (tenu)", "parler, en mode « appuyer pour parler »"],
+      ["Bouton à curseurs, à côté du micro", "les réglages de la voix (ligne du pseudo, en haut à gauche)"],
+    ],
+    questions: [
+      {
+        q: "Comment parler aux autres de vive voix ?",
+        r: "Appuie sur M. La première fois, une fenêtre t'explique, puis ton navigateur demande l'autorisation d'utiliser le micro. Ensuite, M coupe et rouvre ton micro. Par défaut il s'ouvre tout seul quand tu parles ; dans les réglages (le bouton à curseurs à côté du micro, sur la ligne de ton pseudo), tu peux préférer « appuyer pour parler » : tiens T.",
+      },
+      {
+        q: "Qui m'entend ?",
+        r: "Les joueurs proches seulement : à plein volume à moins de 4 m, de plus en plus faible et sourd jusqu'à 40 m, plus rien au-delà. Tu entends chacun du côté où il se trouve (au casque, on distingue même devant et derrière). Pour parler à quelqu'un de loin, il reste le chat (Entrée).",
+      },
+      {
+        q: "C'est quoi les signes au-dessus des têtes ?",
+        r: "Des barres vertes : ce joueur parle (orange : sa voix n'arrive pas jusqu'à toi). Un micro barré : il a coupé son micro. Un casque barré : il a coupé les voix, il n'entend personne.",
+      },
+      {
+        q: "Comment régler le volume ou faire taire quelqu'un ?",
+        r: "Le bouton à curseurs à côté du micro, sur la ligne de ton pseudo : détection de voix ou appuyer pour parler, sensibilité, choix du micro, volume des voix, « ne plus entendre personne », et pour chaque joueur proche son volume et sa sourdine.",
+      },
+      {
+        q: "On ne m'entend pas…",
+        r: "Vérifie que ton micro est ouvert (M) et que le navigateur a bien l'autorisation. Dans les réglages, la liste des joueurs proches donne la distance et le chemin de chaque voix : « direct » ou « relais ». « Liaison impossible » : ton réseau (4G, entreprise, université) bloque la voix directe, il faut un relais sur le serveur ; préviens la personne qui héberge la partie.",
+      },
+      {
+        q: "Ma voix est enregistrée ?",
+        r: "Non. Elle va directement de ton navigateur à celui des joueurs proches, sans passer par le serveur du jeu, et rien n'est gardé.",
+      },
+    ],
+  },
+  {
+    cle: "ciel",
+    plugins: ["ciel", "lune"],
+    titre: "Le ciel, la nuit et la lune",
+    emoji: "🌙",
+    requiert: "horloge",
+    motsCles: "ciel jour nuit soleil lune etoiles heure temps cycle duree nuages lucioles sombre noir tirer abattre tomber lever matin",
+    touches: [["Clic gauche, la nuit", "tirer sur la lune (depuis l'Île Sauvage, avec une arme)"]],
+    questions: [
+      {
+        q: "Combien de temps dure la nuit ?",
+        r: "Une journée complète dure 20 minutes : 16 de jour, 4 de nuit, pour tout le monde en même temps, où qu'on soit. La nuit, les lucioles sortent, et la Lucioline aussi : c'est le seul moment pour la capturer.",
+      },
+      {
+        q: "On peut vraiment tirer sur la lune ?",
+        r: "Oui ! La nuit, sur l'Île Sauvage (on ne tire pas dans l'archipel), vise la lune et tire : il faut une vraie arme, pas les poings. Elle a 200 pv : dix balles de pistolet ou trois carreaux d'arbalète, et à plusieurs ça va plus vite. Abattue, elle tombe derrière l'horizon dans un grand éclair, et le soleil file se lever : il fait jour pour tout le monde. Une nouvelle lune revient à la nuit suivante.",
       },
     ],
   },
