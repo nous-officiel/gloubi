@@ -6,8 +6,8 @@
  * `anime` les fait vivre selon leur état : la Bondouille rebondit, le Pelotin se dandine, la
  * Lucioline bat des ailes, le Ronflaon respire…
  *
- * Le Galetou, la Clignotte, le Canigun et le Caminigun, eux, sont de vrais modèles 3D
- * (assets/*.glb), animés os par os dans galetou.ts, renard.ts et chien.ts ; leurs formes simples
+ * Le Galetou, la Clignotte, le Canigun, le Caminigun, le Limaçon et le Colimaçon, eux, sont de
+ * vrais modèles 3D (assets/*.glb), animés os par os dans galetou.ts, renard.ts, chien.ts et limacon.ts ; leurs formes simples
  * ci-dessous ne servent que le temps que le fichier charge (ou s'il est illisible).
  */
 import {
@@ -29,10 +29,13 @@ import "@babylonjs/loaders/glTF";
 import urlCaminigun from "./assets/caminigun.glb?url";
 import urlCanigun from "./assets/canigun.glb?url";
 import urlClignotte from "./assets/clignotte.glb?url";
+import urlColimacon from "./assets/colimacon.glb?url";
 import urlGaletou from "./assets/galetou.glb?url";
+import urlLimacon from "./assets/limacon.glb?url";
 import * as C from "./chien.js";
-import { DORT, ENBULLE, ESSOUFFLEE, FUIT, GRONDE, SONNEE, TIRE } from "./especes.js";
+import { DORT, ENBULLE, ESSOUFFLEE, FUIT, GRONDE, MACONNE, SONNEE, TIRE } from "./especes.js";
 import * as G from "./galetou.js";
+import * as L from "./limacon.js";
 import * as R from "./renard.js";
 import { appliquer, type Etat, type Pose, REPOS, type Squelette, squelette } from "./squelette.js";
 
@@ -59,6 +62,8 @@ const ALLURES: Record<string, Allure> = {
   galetou: { url: urlGaletou, nom: "du Galetou", ...G },
   clignotte: { url: urlClignotte, nom: "de la Clignotte", MARCHE: 0.7, ...R },
   canigun: { url: urlCanigun, nom: "du Canigun", OS: C.OS_CANIGUN, HAUTEUR_MODELE: C.HAUTEUR_MODELE, HAUTEUR: 1.0, FOULEE: C.FOULEE, MARCHE: 0.8, BOUT: [0, 1.7, 1.33], composer: C.composerCanigun },
+  limacon: { url: urlLimacon, nom: "du Limaçon", OS: L.OS_LIMACON, HAUTEUR_MODELE: L.HAUTEUR_MODELE, HAUTEUR: 0.75, FOULEE: L.FOULEE, MARCHE: 0.25, composer: L.composerLimacon },
+  colimacon: { url: urlColimacon, nom: "du Colimaçon", OS: L.OS_COLIMACON, HAUTEUR_MODELE: L.HAUTEUR_MODELE, HAUTEUR: 1.15, FOULEE: L.FOULEE, MARCHE: 0.25, composer: L.composerColimacon },
   caminigun: { url: urlCaminigun, nom: "du Caminigun", OS: C.OS_CAMINIGUN, HAUTEUR_MODELE: C.HAUTEUR_MODELE, HAUTEUR: 1.25, FOULEE: C.FOULEE * 0.9, MARCHE: 0.8, BOUT: [0, 1.555, 1.16], composer: C.composerCaminigun },
 };
 
@@ -188,6 +193,23 @@ export const PIECES: Record<string, Piece[]> = {
     P("cylinder", [0.1, 0.52, 0], [0.15, 0.26, 0.3], "#c8743c", { role: "patte" }),
     P("cylinder", [0.1, 0.52, 0], [-0.15, 0.26, -0.3], "#c8743c", { role: "patte" }),
     P("cylinder", [0.1, 0.52, 0], [0.15, 0.26, -0.3], "#c8743c", { role: "patte" }),
+  ],
+  limacon: [
+    P("sphere", [0.3, 0.2, 0.9], [0, 0.1, -0.05], "#8a7434"),
+    P("sphere", [0.26, 0.4, 0.26], [0, 0.32, 0.3], "#8a7434"),
+    P("cylinder", [0.3, 0.16, 0], [0, 0.3, 0.26], "#ff7a1c"),
+    P("sphere", [0.3, 0.2, 0.32], [0, 0.56, 0.3], "#f2c21c", { role: "tete" }),
+    P("sphere", [0.07, 0.07, 0.07], [-0.1, 0.62, 0.46], NOIR, { role: "tete" }),
+    P("sphere", [0.07, 0.07, 0.07], [0.1, 0.62, 0.46], NOIR, { role: "tete" }),
+  ],
+  colimacon: [
+    P("sphere", [0.44, 0.26, 1.5], [0, 0.13, -0.05], "#8a7434"),
+    P("sphere", [0.6, 0.8, 0.9], [0, 0.55, -0.15], "#f2c21c"),
+    P("sphere", [0.34, 0.5, 0.34], [0, 0.55, 0.55], "#8a7434"),
+    P("cylinder", [0.42, 0.24, 0], [0, 0.45, 0.5], "#ff7a1c"),
+    P("sphere", [0.36, 0.24, 0.38], [0, 0.9, 0.56], "#f2c21c", { role: "tete" }),
+    P("sphere", [0.08, 0.08, 0.08], [-0.12, 0.96, 0.74], NOIR, { role: "tete" }),
+    P("sphere", [0.08, 0.08, 0.08], [0.12, 0.96, 0.74], NOIR, { role: "tete" }),
   ],
   ronflaon: [
     P("sphere", [2.2, 1.7, 2.0], [0, 0.86, 0], "#9b7fd9"),
@@ -509,7 +531,7 @@ function animeModele(m: Modele, g: NonNullable<Modele["glb"]>, t: number, etat: 
   const chien = !!a.BOUT;
   e.aguets = vers(e.aguets, etat === ESSOUFFLEE || (etat === SONNEE && !chien) ? 1 : 0, 7);
   e.sonne = vers(e.sonne, etat === SONNEE && chien ? 1 : 0, 7);
-  e.garde = vers(e.garde, etat === GRONDE || etat === TIRE ? 1 : 0, 8);
+  e.garde = vers(e.garde, etat === GRONDE || etat === TIRE || etat === MACONNE ? 1 : 0, 8);
   e.marche = vers(e.marche, Math.min(1, vitesse / (a.MARCHE ?? 0.35)), 6);
   e.recul = Math.max(0, e.recul - dt * 9);
   e.lacet = vers(e.lacet, g.lacet, 12);

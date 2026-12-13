@@ -7,7 +7,7 @@
  * la main, suit un arc et arrive sur ce point au bout de `dureeVol` secondes. Le serveur regarde
  * alors où est la bestiole : plus la bulle tombe près de son cœur, plus la capture est sûre.
  */
-import { DORT, ENBULLE, type Espece, ESSOUFFLEE, FLANE, FUIT, GRONDE, SONNEE, TIRE } from "./especes.js";
+import { DORT, ENBULLE, type Espece, ESSOUFFLEE, FLANE, FUIT, GRONDE, MACONNE, SONNEE, TIRE } from "./especes.js";
 
 export interface V3 {
   x: number;
@@ -95,7 +95,7 @@ export function juger(ecart: number, e: Pick<Espece, "taille">): { precision: Pr
 export function chanceDeBase(e: Espece, etat: number): number {
   if (e.cle === "ronflaon") return e.chance; // seul ; à deux, à coup sûr (server.ts)
   if (etat === DORT) return 1;
-  if (etat === ESSOUFFLEE || etat === SONNEE) return 0.9;
+  if (etat === ESSOUFFLEE || etat === SONNEE || etat === MACONNE) return 0.9;
   if (etat === FLANE) return 0.75;
   if (etat === FUIT || etat === GRONDE || etat === TIRE) return e.chance;
   return 0; // ENBULLE : déjà prise dans une bulle

@@ -1,15 +1,16 @@
 /**
- * La roue des bestioles : maintiens B, une roue s'ouvre au centre de l'écran avec les espèces
- * de l'île, chacune toujours à la même place (la mémoire des doigts fait le reste). Une forme
- * évoluée prend la place de l'espèce dont elle vient. Un coup de souris vers une part la désigne
- * (elle reste désignée, même si la souris revient au centre), relâcher B l'appelle. Les touches
- * 1 à 9 appellent directement, la molette fait défiler. Chaque part montre la famille (sa
- * couleur), les étoiles du lien et la recharge du pouvoir.
+ * La roue des bestioles : maintiens B, une roue s'ouvre au centre de l'écran avec ton équipe, les
+ * trois lignées que tu portes sur toi (les autres attendent à l'enclos du Village), chacune à sa
+ * place (la mémoire des doigts fait le reste). Une forme évoluée prend la place de l'espèce dont
+ * elle vient. Un coup de souris vers une part la désigne (elle reste désignée, même si la souris
+ * revient au centre), relâcher B l'appelle. Les touches 1 à 3 appellent directement, la molette
+ * fait défiler. Chaque part montre la famille (sa couleur), les étoiles du lien et la recharge
+ * du pouvoir. Juste après une capture, équipe pleine, la même roue sert à dire qui cède sa place.
  *
  * Ce fichier : la géométrie (pure, testée) et le dessin (DOM). client.ts branche le clavier,
  * la souris et ce qu'on envoie au serveur.
  */
-import { type Espece, FAMILLES, SAUVAGES } from "./especes.js";
+import { type Espece, FAMILLES } from "./especes.js";
 
 /** Au-delà de cette distance au centre (px), la souris désigne une part. */
 export const ZONE_MORTE = 26;
@@ -113,7 +114,14 @@ export const CSS_ROUE = `
 .bt-roue .aide kbd { padding:0 5px; border-radius:3px; background:#eaffd9; color:#0f2a1f; font:700 11px ui-monospace, monospace; }
 .bt-roue.choisi .anneau, .bt-roue.choisi .case:not(.vise), .bt-roue.choisi .centre { opacity:0; transition:opacity .18s; }
 .bt-roue.choisi .case.vise { transform:scale(1.45); opacity:0; transition:transform .22s ease-out, opacity .22s; }
+
+.bt-roue .bandeau { position:absolute; width:560px; left:-280px; top:-262px; text-align:center; padding:6px 0; border-radius:10px; background:#ffe36b; color:#3a2600;
+  font:800 14px system-ui, sans-serif; box-shadow:0 4px 18px #0007; }
+.bt-roue .case.libre b { color:#cfe6c0; font-weight:600; }
 `;
+
+/** Une place de l'équipe : la lignée qui l'occupe et son état. undefined : la place est libre. */
+export type Place = { base: Espece; etat: EtatCase } | undefined;
 
 export interface EtatCase {
   /** Combien de bestioles de cette lignée (formes évoluées comprises). */
@@ -131,9 +139,8 @@ export interface EtatCase {
 /** « ★★☆ » : les étoiles du lien, en HTML sûr (pas de texte venu d'ailleurs). */
 export const etoiles = (n: number) => `${"★".repeat(n)}<i>${"★".repeat(Math.max(0, 3 - n))}</i>`;
 
-/** Construit la roue (cachée) et rend de quoi la mettre à jour. */
-export function creerRoue(parent: HTMLElement) {
-  const n = SAUVAGES.length;
+/** Construit la roue (cachée), à `n` places, et rend de quoi la mettre à jour. */
+export function creerRoue(parent: HTMLElement, n: number) {
   const ouv = (Math.PI * 2) / n;
   const racine = document.createElement("div");
   racine.className = "bt-roue";
@@ -148,7 +155,6 @@ export function creerRoue(parent: HTMLElement) {
     const p = document.createElementNS(SVG, "path");
     p.setAttribute("d", couronne(i * ouv, ouv - 0.035, R, r));
     p.setAttribute("class", "part");
-    p.style.setProperty("--c", FAMILLES[SAUVAGES[i]!.famille].couleur);
     svg.append(p);
     parts.push(p);
   }
@@ -158,7 +164,7 @@ export function creerRoue(parent: HTMLElement) {
   svg.append(bord);
   racine.append(fond, svg);
 
-  const cases = SAUVAGES.map((e, i) => {
+  const cases = Array.from({ length: n }, (_, i) => {
     const c = document.createElement("div");
     c.className = "case";
     const rr = (R + r) / 2;
@@ -166,7 +172,7 @@ export function creerRoue(parent: HTMLElement) {
     c.style.top = `${-Math.cos(i * ouv) * rr}px`;
     c.style.transitionDelay = `${i * 12}ms`;
     racine.append(c);
-    return { el: c, e, cle: "" };
+    return { el: c, cle: "" };
   });
 
   const centre = document.createElement("div");
@@ -176,20 +182,38 @@ export function creerRoue(parent: HTMLElement) {
   const aide = document.createElement("div");
   aide.className = "aide";
   aide.innerHTML = `Vise une part à la souris, relâche <kbd>B</kbd> pour l'appeler · <kbd>1</kbd>…<kbd>${n}</kbd> direct · molette · clic droit : annuler`;
-  racine.append(centre, manche, aide);
+  const bandeau = document.createElement("div");
+  bandeau.className = "bandeau";
+  bandeau.hidden = true;
+  racine.append(centre, manche, aide, bandeau);
   parent.append(racine);
 
-  function dessinerCase(i: number, etat: EtatCase | undefined, actif: boolean) {
+  function dessinerCase(i: number, place: Place, actif: boolean) {
     const k = cases[i]!;
-    const cle = `${etat?.n ?? 0}|${etat?.forme?.cle}|${Math.ceil(etat?.reste ?? 0)}|${actif}|${etat?.niveau}|${etat?.evoluable}`;
+    const etat = place?.etat;
+    const cle = `${place?.base.cle}|${etat?.n ?? 0}|${etat?.forme?.cle}|${Math.ceil(etat?.reste ?? 0)}|${actif}|${etat?.niveau}|${etat?.evoluable}`;
     if (k.cle === cle) return;
     k.cle = cle;
-    const e = etat?.forme ?? k.e;
-    const connue = !!etat?.n;
+    const connue = !!place && !!etat?.n;
     k.el.classList.toggle("inconnue", !connue);
+    k.el.classList.toggle("libre", !place);
     parts[i]!.classList.toggle("inconnue", !connue);
     parts[i]!.classList.toggle("actif", actif);
     k.el.replaceChildren();
+    if (!place || !etat) {
+      // Une place libre : la prochaine capture la prendra.
+      const num = document.createElement("span");
+      num.className = "num";
+      num.textContent = String(i + 1);
+      const nom = document.createElement("b");
+      nom.textContent = "place libre";
+      const sous = document.createElement("small");
+      sous.textContent = "capture, ou enclos du Village";
+      k.el.append(num, nom, sous);
+      return;
+    }
+    const e = etat.forme ?? place.base;
+    parts[i]!.style.setProperty("--c", FAMILLES[e.famille].couleur);
     const num = document.createElement("span");
     num.className = "num";
     num.textContent = String(i + 1);
@@ -264,23 +288,31 @@ export function creerRoue(parent: HTMLElement) {
         }, 230);
       } else racine.hidden = true;
     },
-    /** À chaque image, roue ouverte. `vise` : la part désignée ; `manche` : le point virtuel (px). */
-    maj(etats: ReadonlyMap<string, EtatCase>, actif: string, vise: number | undefined, m: { x: number; y: number } | undefined) {
+    /**
+     * À chaque image, roue ouverte. `places` : l'équipe, place par place ; `vise` : la part
+     * désignée ; `manche` : le point virtuel (px) ; `echange` : le nom de la bestiole qui attend
+     * qu'on lui cède une place (la roue sert alors à dire laquelle part à l'enclos).
+     */
+    maj(places: readonly Place[], actif: string, vise: number | undefined, m: { x: number; y: number } | undefined, echange = "") {
+      const avec = (p: Place) => !!p && !!actif && (actif === p.base.cle || actif === p.base.evolution);
       for (let i = 0; i < n; i++) {
-        const e = SAUVAGES[i]!;
-        const et = etats.get(e.cle);
-        dessinerCase(i, et, !!actif && (actif === e.cle || actif === e.evolution));
+        const p = places[i];
+        dessinerCase(i, p, avec(p));
         const v = vise === i;
         cases[i]!.el.classList.toggle("vise", v);
-        parts[i]!.classList.toggle("vise", v && !!etats.get(e.cle)?.n);
+        parts[i]!.classList.toggle("vise", v && !!p?.etat.n);
       }
       manche.hidden = !m;
       if (m) manche.style.transform = `translate(${m.x}px, ${m.y}px)`;
-      const base: Espece | undefined = vise !== undefined ? SAUVAGES[vise] : SAUVAGES.find((x) => x.cle === actif || x.evolution === actif);
-      const et = base ? etats.get(base.cle) : undefined;
+      const texte = echange ? `Qui laisse sa place à ${echange} ? Elle ira l'attendre à l'enclos.` : "";
+      if (bandeau.textContent !== texte) bandeau.textContent = texte;
+      bandeau.hidden = !echange;
+      const place = vise !== undefined ? places[vise] : places.find(avec);
+      const base = place?.base;
+      const et = place?.etat;
       const e = et?.forme ?? base;
       const reste = Math.ceil(et?.reste ?? 0);
-      const cle = `${e?.cle}|${et?.n ?? 0}|${reste}|${actif}|${vise}|${et?.niveau}`;
+      const cle = `${e?.cle}|${et?.n ?? 0}|${reste}|${actif}|${vise}|${et?.niveau}|${echange}`;
       if (cle === centreCle) return;
       centreCle = cle;
       centre.replaceChildren();
@@ -291,12 +323,14 @@ export function creerRoue(parent: HTMLElement) {
         d.textContent = texte;
         centre.append(d);
       };
-      if (!e) {
-        ligne("", "Aucune bestiole", "b");
-        ligne("etat", "vise une part");
-      } else if (!et?.n) {
-        ligne("", "???", "b");
-        ligne("etat", e.habitat);
+      if (!e || !et?.n) {
+        ligne("", vise !== undefined ? "Place libre" : "Aucune bestiole", "b");
+        ligne("etat", vise !== undefined ? "ta prochaine capture la prendra" : "vise une part");
+      } else if (echange) {
+        ligne("fam", `${FAMILLES[e.famille].nom} · ${"★".repeat(et.niveau)}`);
+        ligne("", e.nom, "b");
+        ligne("etat", "part à l'enclos");
+        ligne("pv", `${echange} prend sa place`);
       } else {
         ligne("fam", `${FAMILLES[e.famille].nom} · ${"★".repeat(et.niveau)}`);
         ligne("", e.nom, "b");

@@ -25,6 +25,10 @@ import {
   depuisTexte,
   DORT,
   ENBULLE,
+  EQUIPE_MAX,
+  equipeDepuisTexte,
+  forceDe,
+  MACONNE,
   type Espece,
   ESSOUFFLEE,
   estNuit,
@@ -64,8 +68,11 @@ import {
   vitesseDepart,
 } from "./lancer.js";
 import { anime, atelier, bout, canons, luire, type Modele, recul, viser as viserChien } from "./modeles.js";
-import { APPUI_LONG, creerRoue, CSS_ROUE, type EtatCase, etoiles, part, pousser, suivante } from "./roue.js";
+import { APPUI_LONG, creerRoue, CSS_ROUE, etoiles, part, type Place, pousser, suivante } from "./roue.js";
 import { distanceSuivi, echelleCompagnon, tourner, TROP_HAUT, TROP_LOIN, vitesseSuivi } from "./compagnon.js";
+import { enclosVue } from "./enclos-vue.js";
+import { HAUTEUR, mureBestiole, mureJoueur, ouvrageDe, PENTE_MIN, plan, PORTEE_MUR, type Pose, poser, type Refus } from "./murs.js";
+import { ouvrages } from "./ouvrages.js";
 import "./types.js";
 
 const CSS = `
@@ -107,7 +114,7 @@ const CSS = `
   box-shadow:0 4px 18px #0007; transition:opacity .5s, transform .5s; }
 .bt-toast.grand { font-size:20px; padding:10px 22px; border-color:#ffe36b; color:#ffe36b; }
 .bt-toast.fin { opacity:0; transform:translateY(-10px); }
-.bt-hud { position:absolute; right:14px; bottom:64px; min-width:190px; padding:8px 10px; border-radius:10px; background:#0f2a1fd9; color:#eaffd9;
+.bt-hud { position:absolute; right:14px; bottom:64px; min-width:190px; max-width:300px; padding:8px 10px; border-radius:10px; background:#0f2a1fd9; color:#eaffd9;
   font:12px system-ui, sans-serif; border:1px solid #9be36a88; pointer-events:none; }
 .bt-hud b { font-size:14px; color:#fff; } .bt-hud kbd, .bt-fen kbd { padding:0 5px; border-radius:3px; background:#eaffd9; color:#0f2a1f; font:700 11px ui-monospace, monospace; }
 .bt-hud.flash { animation:bt-flash .6s ease-out; }
@@ -165,7 +172,16 @@ const isTyping = () => {
   const a = document.activeElement;
   return a instanceof HTMLInputElement || a instanceof HTMLTextAreaElement || a instanceof HTMLSelectElement || !!(a as HTMLElement | null)?.isContentEditable;
 };
-const ETAT = ["", "💨", "😮‍💨", "💤", "🫧", "💢", "💥", "💫"];
+const ETAT = ["", "💨", "😮‍💨", "💤", "🫧", "💢", "💥", "💫", "🧱"];
+/** Pourquoi le mur ne se bâtit pas, en mots. */
+const REFUS: Record<Refus | "enclos", string> = {
+  sol: "Pas de sol ferme ici pour un mur.",
+  pente: "Trop raide : un mur ne tient pas là.",
+  quelquun: "Quelqu'un est là : on ne mure personne.",
+  bestiole: "Une bestiole est là : on ne mure personne.",
+  loin: "Trop loin pour bâtir.",
+  enclos: "Elle t'attend à l'enclos du Village : va l'y chercher pour la prendre dans ton équipe.",
+};
 const RARETE = { commune: "commune", "peu commune": "peu commune", rare: "★ rare" } as const;
 const pct = (x: number) => `${Math.round(x * 100)} %`;
 const accord = (e: Espece, mot: string) => (e.genre === "f" ? `${mot}e` : mot);
@@ -175,6 +191,8 @@ function etatEnMots(e: Espece, etat: number): string {
   if (etat === ESSOUFFLEE && e.cle === "canigun") return "il recharge : c'est le moment !";
   if (etat === ESSOUFFLEE) return accord(e, "essoufflé");
   if (etat === SONNEE) return accord(e, "sonné");
+  if (etat === MACONNE) return "il maçonne : c'est le moment !";
+  if (etat === FUIT && e.cle === "limacon") return "tassé derrière son muret";
   if (etat === GRONDE) return "en garde, il gronde";
   if (etat === TIRE) return "il tire !";
   if (etat === FUIT) return "en fuite";
@@ -210,6 +228,8 @@ interface Vue {
   ronfle: number;
   etat: number;
   capture?: Capture;
+  /** Le Limaçon : là où il a laissé sa dernière flaque de bave. */
+  bave?: Vector3;
 }
 
 export default function setup(ctx: ClientContext) {
@@ -269,6 +289,7 @@ export default function setup(ctx: ClientContext) {
 
   const fx = effets(scene, calque, projeter);
   const fab = atelier(scene);
+  const ouv = ouvrages(ctx, fx, { sonEn, placer, calque });
   const vues = new Map<string, Vue>();
   const uTmp = { x: 0, y: 0, z: 0 };
   const hautEn = (p: { x: number; y: number; z: number }) => {
@@ -451,7 +472,7 @@ export default function setup(ctx: ClientContext) {
     else toast(`${e.genre === "f" ? "Elle" : "Il"} s'échappe… Attends qu'${e.genre === "f" ? "elle" : "il"} s'essouffle, ou approche par derrière.`);
   });
 
-  ctx.onMessage<{ x: number; y: number; z: number; id: string; espece: string; pour: Array<{ id: string; nom: string; nouvelle: boolean }> }>("capture", (m) => {
+  ctx.onMessage<{ x: number; y: number; z: number; id: string; espece: string; pour: Array<{ id: string; nom: string; nouvelle: boolean; enclos?: number }> }>("capture", (m) => {
     const e = PAR_CLE.get(m.espece);
     if (!e) return;
     const v = vues.get(m.id);
@@ -474,7 +495,12 @@ export default function setup(ctx: ClientContext) {
       setTimeout(() => son(moi.nouvelle ? "bonus" : "piece", undefined, 0.9), 250);
       const avec = m.pour.filter((p) => p.id !== ctx.selfId).map((p) => p.nom);
       const ensemble = avec.length ? ` avec ${avec.join(" et ")}` : "";
-      toast(moi.nouvelle ? `Nouvelle espèce : ${e.nom}${ensemble} ! (maintiens B pour changer)` : `${e.nom} ${accord(e, "capturé")}${ensemble} !`, moi.nouvelle);
+      toast(moi.nouvelle ? `Nouvelle espèce : ${e.nom}${ensemble} !${moi.enclos ? "" : " (maintiens B pour changer)"}` : `${e.nom} ${accord(e, "capturé")}${ensemble} !`, moi.nouvelle);
+      if (moi.enclos) {
+        // Équipe pleine : elle part à l'enclos, sauf si on lui cède une place tout de suite.
+        echange = { espece: e.cle, fin: performance.now() + moi.enclos * 1000 };
+        setTimeout(() => toast(`Équipe pleine : ${e.nom} part à l'enclos du Village. Maintiens B pour lui céder une place (${moi.enclos} s).`, true), 900);
+      }
     } else {
       toast(`${m.pour.map((p) => p.nom).join(" et ")} ${m.pour.length > 1 ? "ont" : "a"} capturé ${unOuUne(e)}`);
     }
@@ -581,6 +607,11 @@ export default function setup(ctx: ClientContext) {
         fx.anneau(p, e.couleur, 3, 0.5);
         son("souffle", m.id);
         break;
+      case "limacon":
+      case "colimacon":
+        son("bt-truelle", m.id, 0.7, e.de ? 0.8 : 1);
+        if (moi) toast(e.de ? "Bastion ! Trois pans de mur, 20 s." : force > 1 ? "Parpaing ! Un mur à meurtrière, 20 s." : "Parpaing ! Un mur, 20 s.");
+        break;
       case "ronflaon":
         fx.anneau(p, e.couleur, 25 * force, 1.6);
         fx.anneau(p, "#e5dbff", 15 * force, 1.2);
@@ -683,7 +714,22 @@ export default function setup(ctx: ClientContext) {
     evolutions.set(m.id, { de: m.de, vers: m.vers, t: performance.now(), nom: m.nom });
   });
 
+  /** Une capture attend qu'on lui cède une place (équipe pleine) jusqu'à `fin` (ms). */
+  let echange: { espece: string; fin: number } | undefined;
+  ctx.onMessage<{ entre: string; sort: string }>("echange", (m) => {
+    echange = undefined;
+    const entre = PAR_CLE.get(m.entre);
+    const sort = PAR_CLE.get(m.sort);
+    if (entre && sort) toast(`${entre.nom} rejoint ton équipe ; ${sort.nom} t'attend à l'enclos.`, true);
+    son("bonus", undefined, 0.6, 1.3);
+  });
+  ctx.onMessage<{ raison: Refus | "enclos" }>("refus", (m) => {
+    toast(REFUS[m.raison] ?? "Impossible ici.");
+    son("erreur", undefined, 0.4);
+  });
+
   ctx.onMessage("relance", () => {
+    echange = undefined;
     recharges.clear();
     durees.clear();
     toast("Nouvelle partie : les bestiaires repartent de zéro !", true);
@@ -740,9 +786,11 @@ export default function setup(ctx: ClientContext) {
       pa.append(el("b", "", `${e.passif.nom} `), document.createTextNode(`(tant qu'${e.genre === "f" ? "elle" : "il"} t'accompagne) : ${e.passif.texte}`));
       c.append(pa);
       c.append(el("div", `bt-bonus${niveau >= 2 ? " ok" : ""}`, `★★ recharge −20 %`), el("div", `bt-bonus${niveau >= 3 ? " ok" : ""}`, `★★★ ${e.etoile3}`));
-      const bouton = el("button", "", actif === e.cle ? "Ranger dans sa bulle" : "Prendre avec moi");
-      bouton.onclick = () => ctx.send("choisir", { espece: actif === e.cle ? "" : e.cle });
-      c.append(bouton);
+      if (monEquipe().includes(base.cle)) {
+        const bouton = el("button", "", actif === e.cle ? "Ranger dans sa bulle" : "Prendre avec moi");
+        bouton.onclick = () => ctx.send("choisir", { espece: actif === e.cle ? "" : e.cle });
+        c.append(bouton);
+      } else c.append(el("div", "bt-bonus ok", `🏡 ${e.genre === "f" ? "Elle" : "Il"} t'attend à l'enclos du Village.`));
       if (peutEvoluer(e, niveau, n)) {
         const evo = el("button", "evoluer", `Faire évoluer en ${PAR_CLE.get(e.evolution!)?.nom} ✨`);
         evo.onclick = () => {
@@ -760,7 +808,7 @@ export default function setup(ctx: ClientContext) {
     const d = moiDresseur();
     const col = depuisTexte(d?.collection ?? "");
     const actif = d?.actif ?? "";
-    const cle = `${d?.collection}|${actif}|${d?.liens}`;
+    const cle = `${d?.collection}|${actif}|${d?.liens}|${d?.equipe}`;
     if (cle === rendu) return;
     rendu = cle;
     fen.replaceChildren();
@@ -769,6 +817,11 @@ export default function setup(ctx: ClientContext) {
     const connues = SAUVAGES.filter((e) => col[e.cle] || (e.evolution && col[e.evolution])).length;
     const total = Object.values(col).reduce((a, b) => a + b, 0);
     fen.append(fermer, el("h2", "", "Bestiaire"), el("div", "sous", `${connues} / ${SAUVAGES.length} espèces · ${total} bestiole${total > 1 ? "s" : ""} capturée${total > 1 ? "s" : ""}`));
+    const eq = monEquipe();
+    if (connues > 0) {
+      const noms = eq.map((c) => formeDe(PAR_CLE.get(c)!, col)?.nom ?? "?").join(" · ");
+      fen.append(el("div", "sous", `Ton équipe (${eq.length}/${EQUIPE_MAX}) : ${noms || "personne"}. Tu n'en portes que ${EQUIPE_MAX} sur toi ; les autres t'attendent à l'enclos du Village, où tu changes d'équipe.`));
+    }
     const grille = el("div", "bt-grille");
     const liens = depuisTexte(d?.liens ?? "");
     for (const e of SAUVAGES) {
@@ -788,7 +841,7 @@ export default function setup(ctx: ClientContext) {
       document.createTextNode(" : le pouvoir de la bestiole qui t'accompagne (chacune a sa propre recharge). Maintiens "),
       el("kbd", "", "B"),
       document.createTextNode(
-        ` pour la roue (1 à ${SAUVAGES.length}). Le lien grandit à chaque capture (+10) et à chaque pouvoir (+1) : ★★ recharge plus vite, ★★★ renforce le pouvoir, et certaines bestioles évoluent. Deux compagnons de familles différentes, à moins de ${MEUTE_M} m l'un de l'autre, forment une meute : leurs pouvoirs rechargent plus vite.`,
+        ` pour la roue de ton équipe (1 à ${EQUIPE_MAX}). Le lien grandit à chaque capture (+10) et à chaque pouvoir (+1) : ★★ recharge plus vite, ★★★ renforce le pouvoir, et certaines bestioles évoluent. Deux compagnons de familles différentes, à moins de ${MEUTE_M} m l'un de l'autre, forment une meute : leurs pouvoirs rechargent plus vite.`,
       ),
     );
     fen.append(grille, aide);
@@ -1068,6 +1121,125 @@ export default function setup(ctx: ClientContext) {
     }
   }
 
+  // --- Bâtir (F maintenu, avec un Limaçon ou un Colimaçon) ------------------------------------------
+  let viseMur = false;
+  /** Le mur prêt à être bâti (mis à jour à chaque image pendant la visée). */
+  const murPret = { point: new Vector3(), devant: new Vector3(), valide: false, raison: "" as Refus | "" };
+  function commencerMur() {
+    if (viseMur) return;
+    finirVisee();
+    viseMur = true;
+    canvas.style.cursor = "none";
+    son("declic", undefined, 0.3, 1.2);
+  }
+  function finirMur() {
+    if (!viseMur) return;
+    viseMur = false;
+    canvas.style.cursor = "";
+    viseur.hidden = true;
+    ouv.fantome(undefined, false, 0);
+  }
+  function batirMur() {
+    if (!murPret.valide) {
+      son("erreur", undefined, 0.4);
+      if (murPret.raison) toast(REFUS[murPret.raison]);
+      return;
+    }
+    const { point, devant } = murPret;
+    ctx.send("pouvoir", { dx: devant.x, dy: devant.y, dz: devant.z, x: point.x, y: point.y, z: point.z });
+    son("elan", undefined, 0.4, 0.8);
+  }
+  /**
+   * Met à jour la visée du mur : le point du sol que désigne la souris (au pied de ce qu'on vise
+   * si c'est une paroi, ramené à portée si c'est trop loin), le fantôme posé comme le serveur le
+   * posera, vert si rien ne s'y oppose.
+   */
+  function majMur(now: number) {
+    const p = ctx.pose(ctx.selfId);
+    const e = PAR_CLE.get(moiDresseur()?.actif ?? "");
+    if (!p || !e || lignee(e.cle) !== "limacon") return finirMur();
+    const capturee = document.pointerLockElement === canvas;
+    if (capturee) {
+      ray.origin.copyFrom(camera.position);
+      camera.getTarget().subtractToRef(camera.position, ray.direction).normalize();
+    } else scene.createPickingRayToRef(scene.pointerX, scene.pointerY, null, ray, camera);
+    const ignore = joueursEtPantins();
+    const depart = Math.max(0, Vector3.Dot(camera.target.subtract(ray.origin), ray.direction));
+    const origine = ray.origin.add(ray.direction.scale(depart));
+    const corps = vec(p);
+    const up = hautEn(p);
+    const versLeBas = (q: Vector3, au = 3, sous = 10) => {
+      const h = rayon(q.add(up.scale(au)), q.subtract(up.scale(sous)), ignore);
+      return h ? new Vector3(h.x, h.y, h.z) : undefined;
+    };
+    const touche = rayon(origine, origine.add(ray.direction.scale(90)), ignore);
+    let point = touche ? new Vector3(touche.x, touche.y, touche.z) : origine.add(ray.direction.scale(90));
+    // Une paroi (un mur de maison, une falaise) : on bâtit à son pied, un peu en retrait.
+    if (touche && touche.nx * up.x + touche.ny * up.y + touche.nz * up.z < PENTE_MIN) {
+      const n = new Vector3(touche.nx, touche.ny, touche.nz);
+      n.subtractInPlace(up.scale(Vector3.Dot(n, up)));
+      if (n.lengthSquared() > 1e-6) point = versLeBas(point.add(n.normalize().scale(0.6)), 0.3, 12) ?? point;
+    }
+    // Trop loin (ou le ciel) : à portée, dans la même direction, sur le sol en dessous.
+    haut(p.x, p.y, p.z, uTmp);
+    versLocal(uTmp, { x: point.x - corps.x, y: point.y - corps.y, z: point.z - corps.z }, loc);
+    const dh = Math.hypot(loc.x, loc.z);
+    const max = PORTEE_MUR - 0.5;
+    if (dh > max || !touche) {
+      const k = max / Math.max(dh, 1e-3);
+      versMonde(uTmp, loc.x * k, loc.z * k, dirM);
+      point = versLeBas(corps.add(new Vector3(dirM.x, dirM.y, dirM.z)), 8, 16) ?? point;
+    }
+    const devant = point.subtract(corps);
+    const ouvrage = ouvrageDe(e.cle, forceDe(monNiveau(e.cle)));
+    let raison: Refus | "" = "";
+    let poses: Pose[] = [];
+    const r = poser(ouvrage, point, devant, (de, a) => {
+      const h = rayon(vec(de), vec(a), ignore);
+      if (!h) return undefined;
+      // Comme le serveur : pas sur un autre mur, ni sur une caisse qui roule.
+      const id = (h as { id?: string }).id;
+      const dessous = id ? ctx.component("body")?.get(id) : undefined;
+      const ferme = !(id && (ctx.component("mur")?.get(id) || (dessous && (dessous.mass > 0 || dessous.kinematic))));
+      return { x: h.x, y: h.y, z: h.z, nx: h.nx, ny: h.ny, nz: h.nz, ferme };
+    });
+    if ("refus" in r) {
+      raison = r.refus;
+      // Refusé : on montre quand même où (en rouge), d'un seul bloc.
+      const pan = plan(ouvrage)[0]!;
+      poses = [{ centre: point.add(up.scale(HAUTEUR / 2)), haut: up, cap: Math.atan2(loc.x, loc.z), pan: { ...pan, x: 0, z: 0, lacet: 0 } }];
+    } else {
+      poses = r;
+      if (Vector3.Distance(corps, point) > PORTEE_MUR + 1.5) raison = "loin";
+      for (const [pid] of ctx.component("player").entries()) {
+        const jp = ctx.pose(pid);
+        if (jp && mureJoueur(poses, jp)) raison = "quelquun";
+      }
+      for (const [id, v] of vues) {
+        const bp = ctx.pose(id) ?? T().get(id);
+        if (bp && v.m.racine.isEnabled() && mureBestiole(poses, bp, v.e.taille)) raison = "bestiole";
+      }
+    }
+    murPret.point.copyFrom(point);
+    murPret.devant.copyFrom(devant);
+    murPret.valide = raison === "";
+    murPret.raison = raison;
+    ouv.fantome(poses, murPret.valide, now);
+    // Le viseur : au pointeur (ou au centre), avec ce qui va se bâtir ou ce qui l'empêche.
+    viseur.hidden = false;
+    viseur.style.left = capturee ? "50%" : `${scene.pointerX}px`;
+    viseur.style.top = capturee ? "50%" : `${scene.pointerY}px`;
+    viseur.style.setProperty("--c", murPret.valide ? "#8dff6a" : "#ff6b5a");
+    viseur.classList.toggle("sur", murPret.valide);
+    viseurRecharge.hidden = true;
+    const html = murPret.valide ? `${e.pouvoir.nom} · <b>relâche F</b><small>clic droit ou Échap : renoncer</small>` : `${e.pouvoir.nom} · <b>impossible ici</b><small>${REFUS[raison as Refus]}</small>`;
+    if (viseurInfo.dataset.h !== html) {
+      viseurInfo.dataset.h = html;
+      viseurInfo.innerHTML = html;
+      viseurInfo.hidden = false;
+    }
+  }
+
   // --- Clavier -------------------------------------------------------------------------------------
   const avant = new Vector3();
   addEventListener("keydown", (ev) => {
@@ -1079,19 +1251,28 @@ export default function setup(ctx: ClientContext) {
           fen.hidden = true;
           return;
         }
+        if (enclos.ouvert) return;
         appuyerB();
       } else if (ev.code === "Escape") {
         if (vise) finirVisee();
+        else if (viseMur) finirMur();
         else if (!fen.hidden) fen.hidden = true;
       } else if (ev.code === "KeyC") {
-        if (!fen.hidden || roueOuverte) return;
+        if (!fen.hidden || roueOuverte || enclos.ouvert) return;
+        finirMur();
         commencerVisee();
       } else if (ev.code === "KeyF") {
-        if (roueOuverte) return;
+        if (roueOuverte || enclos.ouvert) return;
         const d = moiDresseur();
         if (!d?.actif) return;
         if (performance.now() < (recharges.get(d.actif) ?? 0)) {
           son("erreur", undefined, 0.4);
+          return;
+        }
+        // Les bâtisseurs : F maintenu pour viser où monter le mur, relâché pour bâtir.
+        if (lignee(d.actif) === "limacon") {
+          if (performance.now() < evolutionJusqua) son("erreur", undefined, 0.4);
+          else commencerMur();
           return;
         }
         // Là où regarde la caméra (le serveur la ramène sur l'horizontale locale) ; les chiens, eux,
@@ -1113,6 +1294,11 @@ export default function setup(ctx: ClientContext) {
   addEventListener("keyup", (ev) => {
     try {
       if (ev.code === "KeyB") relacherB();
+      if (ev.code === "KeyF" && viseMur) {
+        batirMur();
+        finirMur();
+        return;
+      }
       if (ev.code !== "KeyC" || !vise) return;
       lancerBulle();
       finirVisee();
@@ -1123,19 +1309,21 @@ export default function setup(ctx: ClientContext) {
   // Clic droit : on renonce. Perdre la fenêtre aussi (sinon C resterait « enfoncé »).
   canvas.addEventListener("pointerdown", (ev) => {
     if (vise && ev.button === 2) finirVisee();
+    if (viseMur && ev.button === 2) finirMur();
   });
   canvas.addEventListener("contextmenu", (ev) => {
-    if (vise || roueOuverte) ev.preventDefault();
+    if (vise || viseMur || roueOuverte) ev.preventDefault();
   });
   addEventListener("blur", () => {
     finirVisee();
+    finirMur();
     bTenu = false;
     clearTimeout(minuteurB);
     if (roueOuverte) fermerRoue(undefined);
   });
 
   // --- La roue (B maintenu) ------------------------------------------------------------------------
-  const roue = creerRoue(racine);
+  const roue = creerRoue(racine, EQUIPE_MAX);
   let roueOuverte = false;
   let bTenu = false;
   let minuteurB = 0;
@@ -1144,10 +1332,11 @@ export default function setup(ctx: ClientContext) {
   const manche = { x: 0, y: 0 };
   const capturee = () => document.pointerLockElement === canvas;
   const maCollection = () => depuisTexte(moiDresseur()?.collection ?? "");
-  const disponibles = () => {
-    const col = maCollection();
-    return SAUVAGES.map((e) => !!formeDe(e, col));
-  };
+  /** Mon équipe : les lignées que je porte sur moi, place par place. */
+  const monEquipe = () => equipeDepuisTexte(moiDresseur()?.equipe ?? "");
+  const disponibles = () => placesRoue().map((p) => !!p?.etat.n);
+  /** Une capture attend-elle qu'on lui cède une place ? (Son espèce, tant qu'il est temps.) */
+  const enEchange = () => (echange && performance.now() < echange.fin && !monEquipe().includes(echange.espece) ? PAR_CLE.get(echange.espece) : undefined);
 
   let appuiB = 0;
   function appuyerB() {
@@ -1176,7 +1365,7 @@ export default function setup(ctx: ClientContext) {
     dessinerBestiaire();
   }
   function ouvrirRoue() {
-    if (roueOuverte || !moiDresseur()) return;
+    if (roueOuverte || !moiDresseur() || enclos.ouvert) return;
     // Rien de capturé : rien à choisir, le bestiaire explique.
     if (!disponibles().some(Boolean)) {
       bTenu = false;
@@ -1184,6 +1373,7 @@ export default function setup(ctx: ClientContext) {
       return;
     }
     finirVisee();
+    finirMur();
     roueOuverte = true;
     roueVise = undefined;
     manche.x = manche.y = 0;
@@ -1197,11 +1387,18 @@ export default function setup(ctx: ClientContext) {
     roueOuverte = false;
     bTenu = false;
     clearTimeout(minuteurB);
-    const base = i !== undefined ? SAUVAGES[i] : undefined;
+    const base = i !== undefined ? placesRoue()[i]?.base : undefined;
     const e = base ? formeDe(base, maCollection()) : undefined;
     const d = moiDresseur();
-    if (e && d && d.actif !== e.cle) {
-      roue.maj(etatsRoue(), d.actif, i, undefined);
+    const nouvelle = enEchange();
+    if (nouvelle && base && d) {
+      // Celle-ci cède sa place à la capture qui attendait.
+      roue.maj(placesRoue(), d.actif, i, undefined, nouvelle.nom);
+      roue.fermer(true);
+      ctx.send("echanger", { sort: base.cle });
+      son("declic", undefined, 0.55, 0.9);
+    } else if (e && d && d.actif !== e.cle && !nouvelle) {
+      roue.maj(placesRoue(), d.actif, i, undefined);
       roue.fermer(true);
       ctx.send("choisir", { espece: e.cle });
       son("declic", undefined, 0.55, 1.1);
@@ -1210,22 +1407,24 @@ export default function setup(ctx: ClientContext) {
       son("fermer", undefined, 0.25, 1.2);
     }
   }
-  function etatsRoue() {
+  /** L'équipe, place par place, avec ce que la roue montre de chacune. */
+  function placesRoue(): Place[] {
     const col = maCollection();
     const now = performance.now();
-    const etats = new Map<string, EtatCase>();
     const liens = mesLiens();
-    for (const e of SAUVAGES) {
+    const eq = monEquipe();
+    return Array.from({ length: EQUIPE_MAX }, (_, i): Place => {
+      const e = eq[i] ? PAR_CLE.get(eq[i]!) : undefined;
+      if (!e) return undefined;
       const forme = formeDe(e, col);
       const n = (col[e.cle] ?? 0) + (e.evolution ? (col[e.evolution] ?? 0) : 0);
       const niveau = niveauLien(liens[e.cle] ?? 0, !!forme);
       const r = rechargeDe(forme?.cle ?? e.cle, now);
-      etats.set(e.cle, { n, forme, reste: r.reste, total: r.total, niveau, evoluable: forme?.cle === e.cle && peutEvoluer(e, niveau, col[e.cle] ?? 0) });
-    }
-    return etats;
+      return { base: e, etat: { n, forme, reste: r.reste, total: r.total, niveau, evoluable: forme?.cle === e.cle && peutEvoluer(e, niveau, col[e.cle] ?? 0) } };
+    });
   }
   function majRoue() {
-    roue.maj(etatsRoue(), moiDresseur()?.actif ?? "", roueVise, capturee() ? manche : undefined);
+    roue.maj(placesRoue(), moiDresseur()?.actif ?? "", roueVise, capturee() ? manche : undefined, enEchange()?.nom ?? "");
   }
   function viser(i: number | undefined) {
     if (i === undefined || i === roueVise) return;
@@ -1245,10 +1444,10 @@ export default function setup(ctx: ClientContext) {
       try {
         if (capturee()) {
           pousser(manche, ev.movementX, ev.movementY);
-          viser(part(manche.x, manche.y, SAUVAGES.length));
+          viser(part(manche.x, manche.y, EQUIPE_MAX));
         } else {
           const r = roue.racine.getBoundingClientRect();
-          viser(part(ev.clientX - r.left, ev.clientY - r.top, SAUVAGES.length));
+          viser(part(ev.clientX - r.left, ev.clientY - r.top, EQUIPE_MAX));
         }
       } catch (err) {
         console.error("[bestioles]", err);
@@ -1284,7 +1483,7 @@ export default function setup(ctx: ClientContext) {
       if (m) {
         garder(ev);
         const i = Number(m[1]) - 1;
-        if (i < SAUVAGES.length && disponibles()[i]) fermerRoue(i);
+        if (i < EQUIPE_MAX && disponibles()[i]) fermerRoue(i);
         else son("erreur", undefined, 0.3);
       } else if (ev.code === "Escape") {
         garder(ev);
@@ -1299,7 +1498,7 @@ export default function setup(ctx: ClientContext) {
 
   // En visant : la caméra passe légèrement à l'épaule, la souris tourne moins vite.
   ctx.on("camera:reglage", (r) => {
-    if (!vise) return;
+    if (!vise && !viseMur) return;
     r.epaule = Math.max(r.epaule, 0.45);
     r.sensibilite *= 0.75;
   });
@@ -1328,6 +1527,10 @@ export default function setup(ctx: ClientContext) {
     evo?: { debut: number; vers: Espece; nouveau: Modele; nom: string; vu: number; eclat: boolean; pilier: Mesh };
     /** Le Flair des chiens : le joueur qu'il a à l'œil. */
     flair?: string;
+    /** Le Limaçon : il est au pied du mur qu'il monte ; ensuite il rejoint son dresseur d'un bond. */
+    auChantier?: boolean;
+    rentre?: boolean;
+    bave?: Vector3;
   }
   const compagnons = new Map<string, Compagnon>();
   /** La dernière bestiole vue avec chaque joueur ("" = aucune) : un changement se joue en bulles. */
@@ -1605,7 +1808,32 @@ export default function setup(ctx: ClientContext) {
     // Trop loin (il a pris la Rafale…), ou il a sauté d'une falaise, d'une île flottante : elle
     // le rejoint d'un « pop » dès qu'il a retrouvé le sol (pas pendant sa chute).
     const decroche = sortie && Math.abs(loc.y) > TROP_HAUT && !!solSous(p.x, p.y, p.z, 0.3, 1.8, ignore);
-    if ((dh > TROP_LOIN || decroche) && sortie) {
+    // Le bâtisseur file au pied du mur qui monte, et le longe d'un bout à l'autre, du côté de son dresseur.
+    const ch = sortie && lignee(e.cle) === "limacon" ? ouv.enChantier(pid, now) : undefined;
+    let capMur: number | undefined;
+    if (ch) {
+      if (!c.auChantier) {
+        c.auChantier = true;
+        fx.jaillir(c.pos.add(up.scale(0.3)), e.couleur, 8, { vitesse: 2, duree: 0.4, taille: 0.09, gravite: 4 });
+        sonEn(ch.de, "pop", 0.4, 1.2);
+      }
+      const le = ch.a.subtract(ch.de);
+      const n = Vector3.Cross(ch.haut, le).normalize();
+      const cote = Vector3.Dot(vec(p).subtractInPlace(ch.de), n) >= 0 ? 1 : -1;
+      Vector3.LerpToRef(ch.de, ch.a, lisse(ch.k), c.pos);
+      c.pos.addInPlace(n.scale(cote * 0.55)).subtractInPlace(ch.haut.scale(0.22));
+      versLocal(uTmp, { x: le.x, y: le.y, z: le.z }, loc);
+      capMur = Math.atan2(loc.x, loc.z);
+      c.vitesse = 0.4;
+      versLocal(uTmp, { x: p.x - c.pos.x, y: p.y - c.pos.y, z: p.z - c.pos.z }, loc);
+      dh = Math.hypot(loc.x, loc.z);
+    } else if (c.auChantier) {
+      c.auChantier = false;
+      c.rentre = true;
+    }
+    const rentre = !!c.rentre && !ch && dh > 5;
+    if (!ch) c.rentre = false;
+    if ((dh > TROP_LOIN || decroche || rentre) && sortie && !ch) {
       // Juste sous lui : on le rejoint derrière, du côté où elle regarde.
       const k = dh > 0.5 ? R / dh : 0;
       if (k > 0) versMonde(uTmp, -loc.x * k, -loc.z * k, dirM);
@@ -1630,7 +1858,7 @@ export default function setup(ctx: ClientContext) {
     }
     const fige = tire || !!c.evo;
     // Elle court vers lui tant qu'elle est trop loin, s'arrête à sa distance.
-    if (sortie) {
+    if (sortie && !ch) {
       const voulue = fige ? 0 : vitesseSuivi(dh - R);
       c.vitesse += (voulue - c.vitesse) * Math.min(1, dt * (voulue > c.vitesse ? 6 : 9));
       const pas = Math.min(c.vitesse * dt, Math.max(0, dh - R * 0.85));
@@ -1702,6 +1930,15 @@ export default function setup(ctx: ClientContext) {
         if (c.vitesse < 0.3) etatAnim = GRONDE;
       }
     }
+    if (ch && capMur !== undefined) {
+      c.cap = capMur;
+      etatAnim = MACONNE;
+    }
+    // Les limaces laissent leur bave derrière elles (elle sèche vite, derrière un compagnon).
+    if (sortie && lignee(e.cle) === "limacon" && (!c.bave || Vector3.DistanceSquared(c.bave, c.pos) > 0.3)) {
+      (c.bave ??= new Vector3()).copyFrom(c.pos);
+      ouv.bave(c.pos, up, 7, e.de ? 0.42 : 0.28);
+    }
     viserChien(c.m, lacet, tangage);
     // Où on la dessine.
     const bob = e.vol > 0 ? e.vol * 0.75 + Math.sin(temps * 2.2 + c.m.phase) * 0.12 : 0;
@@ -1749,6 +1986,19 @@ export default function setup(ctx: ClientContext) {
     }
   }
 
+  // --- L'enclos du Village : les bestioles qu'on ne porte pas, et le panneau pour changer d'équipe ---
+  const enclos = enclosVue(ctx, {
+    fab,
+    racine,
+    calque,
+    placer,
+    son,
+    collection: maCollection,
+    equipe: monEquipe,
+    liens: mesLiens,
+    occupe: () => vise || viseMur || roueOuverte || !fen.hidden,
+  });
+
   const matCarapace = new StandardMaterial("bt-carapace", scene);
   matCarapace.diffuseColor = Color3.FromHexString("#b8b0a0");
   matCarapace.emissiveColor = new Color3(0.35, 0.32, 0.25);
@@ -1765,6 +2015,7 @@ export default function setup(ctx: ClientContext) {
   const axeZ = new Vector3(0, 0, 1);
   let temps = 0;
   let astuceRecharge = false;
+  let astuceMuret = false;
   /** L'instant du ciel (le jour, la nuit), comme le serveur. */
   const instantDuCiel = () => {
     let h: Horloge | undefined;
@@ -1806,6 +2057,16 @@ export default function setup(ctx: ClientContext) {
             astuceRecharge = true;
             toast("Le Canigun recharge : c'est le moment de lancer ta bulle !", true);
           }
+        } else if (d < 45 && b.etat === MACONNE) {
+          // Le Limaçon t'a vu : il monte son muret. Occupé, il se laisse prendre.
+          emote(v, "🧱", "#ffb347");
+          sonEn(w3.set(p.x, p.y, p.z), "bt-truelle", 0.8);
+          if (d < 25 && !astuceMuret) {
+            astuceMuret = true;
+            toast("Le Limaçon monte un muret : lance ta bulle pendant qu'il maçonne, ou contourne le mur !", true);
+          }
+        } else if (d < 45 && b.etat === FUIT && v.e.cle === "limacon") {
+          emote(v, "🫣", "#ffe36b");
         } else if (d < 45 && b.etat === FUIT && (v.etat === FLANE || v.etat === ESSOUFFLEE)) {
           emote(v, "!");
           sonEn(w3.set(p.x, p.y, p.z), "clic", 0.5, 1.9);
@@ -1834,6 +2095,18 @@ export default function setup(ctx: ClientContext) {
         anime(v.m, temps, b.etat, v.vitesse);
       }
       if (d < 25 && b.etat !== ENBULLE && (!proche || d < proche.d)) proche = { v, d };
+      // Le Limaçon : sa traînée de bave (on le piste), et la poussière du chantier quand il maçonne.
+      if (v.e.cle === "limacon" && b.etat !== ENBULLE) {
+        if (!v.bave || Vector3.DistanceSquared(v.bave, w3) > 0.2) {
+          (v.bave ??= new Vector3()).copyFrom(w3);
+          ouv.bave(w3, hautEn(p), 45);
+        }
+        if (b.etat === MACONNE && Math.random() < dt * 14) {
+          const devant = Vector3.Forward().rotateByQuaternionToRef(v.m.racine.rotationQuaternion!, new Vector3());
+          fx.jaillir(w3.add(devant.scale(0.9)).addInPlace(hautEn(p).scale(0.15)), "#c9c5bd", 1, { vitesse: 1.2, duree: 0.4, taille: 0.08, gravite: 2 });
+          if (Math.random() < 0.25) sonEn(w3, "bt-parpaing", 0.3, 1.6 + Math.random() * 0.4);
+        }
+      }
       // Le nom au-dessus, de près (ou de loin pendant l'Éclat), et le compte à rebours du Ronflaon.
       const attente = v.capture?.attente ? Math.max(0, (v.capture.attente - now) / 1000) : 0;
       const montrer = d < 14 || (eclat && d < 150) || (attente > 0 && d < 80) || (veilleuse && d < 40);
@@ -1851,7 +2124,7 @@ export default function setup(ctx: ClientContext) {
             ? `🫧 ${v.e.nom} : une 2ᵉ bulle ! ${Math.ceil(attente)} s`
             : eclat && d >= 14
               ? `✨ ${v.e.nom} · ${Math.round(d)} m`
-              : `${v.e.nom} ${ETAT[b.etat] ?? ""}${b.trempe ? "💧" : ""}${v.e.cle === "canigun" && b.etat === ESSOUFFLEE ? " recharge !" : ""}`;
+              : `${v.e.nom} ${v.e.cle === "limacon" && b.etat === FUIT ? "🐚" : (ETAT[b.etat] ?? "")}${b.trempe ? "💧" : ""}${v.e.cle === "canigun" && b.etat === ESSOUFFLEE ? " recharge !" : ""}`;
         if (v.nom.textContent !== texte) v.nom.textContent = texte;
         v.nom.classList.toggle("eclat", eclat && attente <= 0);
         v.nom.classList.toggle("attente", attente > 0);
@@ -1865,8 +2138,10 @@ export default function setup(ctx: ClientContext) {
       }
     }
     if (vise) majVisee(now);
+    if (viseMur) majMur(now);
     if (roueOuverte) majRoue();
-    indice.hidden = vise || roueOuverte || !proche || !fen.hidden;
+    if (echange && now > echange.fin) echange = undefined;
+    indice.hidden = vise || viseMur || roueOuverte || !proche || !fen.hidden || enclos.ouvert;
     if (!indice.hidden && proche) {
       const cle = `${proche.v.e.cle}`;
       if (indice.dataset.cle !== cle) {
@@ -1972,7 +2247,8 @@ export default function setup(ctx: ClientContext) {
       // L'indice ne se montre que sur la forme de base qu'on a avec soi (pas sur l'évoluée).
       const base = e?.evolution ? e : undefined;
       const evoluable = !!base && peutEvoluer(base, niveau, col[base.cle] ?? 0);
-      const cle = `${e?.cle}|${Math.ceil(r.reste)}|${connues}|${niveau}|${meute}|${evoluable}`;
+      const nouvelle = enEchange();
+      const cle = `${e?.cle}|${Math.ceil(r.reste)}|${connues}|${niveau}|${meute}|${evoluable}|${d?.equipe}|${nouvelle ? Math.ceil((echange!.fin - now) / 1000) : ""}`;
       if (hud.dataset.cle !== cle) {
         hud.dataset.cle = cle;
         hud.replaceChildren();
@@ -1983,7 +2259,8 @@ export default function setup(ctx: ClientContext) {
           et.innerHTML = etoiles(niveau);
           hud.append(el("b", "", e.nom), document.createTextNode(" "), fam, document.createTextNode(" "), et);
           if (meute) hud.append(el("span", "bt-meute", "MEUTE"));
-          hud.append(el("br"), el("kbd", "", "F"), document.createTextNode(` ${e.pouvoir.nom}${r.reste > 0 ? ` (${Math.ceil(r.reste)} s)` : " : prêt !"}`));
+          const batisseur = lignee(e.cle) === "limacon";
+          hud.append(el("br"), el("kbd", "", "F"), document.createTextNode(` ${e.pouvoir.nom}${r.reste > 0 ? ` (${Math.ceil(r.reste)} s)` : batisseur ? " : maintiens pour viser" : " : prêt !"}`));
           const barre = el("div", "bt-barre");
           barre.append(el("i"));
           hud.append(barre);
@@ -1993,7 +2270,9 @@ export default function setup(ctx: ClientContext) {
           hud.append(el("b", "", "Aucune bestiole avec toi"), el("br"), document.createTextNode("Maintiens C pour viser une bestiole"));
         }
         hud.append(el("br"), el("kbd", "", "B"), document.createTextNode(` bestiaire (${connues}/${SAUVAGES.length})`));
-        if (connues > 1) hud.append(el("br"), document.createTextNode("maintiens "), el("kbd", "", "B"), document.createTextNode(" : changer de bestiole"));
+        const taille = monEquipe().length;
+        if (taille > 1) hud.append(el("br"), document.createTextNode("maintiens "), el("kbd", "", "B"), document.createTextNode(` : changer (équipe ${taille}/${EQUIPE_MAX})`));
+        if (nouvelle) hud.append(el("div", "evo", `${nouvelle.nom} attend une place : maintiens B (${Math.ceil((echange!.fin - now) / 1000)} s)`));
       }
       const i = hud.querySelector<HTMLElement>(".bt-barre i");
       if (i && e) {
@@ -2002,6 +2281,8 @@ export default function setup(ctx: ClientContext) {
       }
     }
     if (!fen.hidden) dessinerBestiaire();
+    ouv.maj(dt, now);
+    enclos.maj(dt, temps);
 
     fx.maj(dt);
   });

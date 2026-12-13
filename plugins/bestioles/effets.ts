@@ -96,7 +96,11 @@ export function effets(scene: Scene, calque: HTMLElement, projeter: Projeter) {
       const v = new Vector3(Math.random() * 2 - 1, Math.random() * 2 - 1, Math.random() * 2 - 1);
       if (v.lengthSquared() < 1e-4) v.set(0, 1, 0);
       v.normalize().addInPlace(up.scale(monte)).normalize().scaleInPlace(vitesse * (0.5 + Math.random() * 0.7));
-      eclats.push({ m, v, up, t: 0, duree: duree * (0.7 + Math.random() * 0.6), taille: taille * (0.6 + Math.random() * 0.8), gravite });
+      // À sa taille dès sa naissance : né après le passage de `maj` (dans une animation), il serait
+      // dessiné une image entière à la taille de sa source, une boule d'un mètre.
+      const t = taille * (0.6 + Math.random() * 0.8);
+      m.scaling.setAll(t);
+      eclats.push({ m, v, up, t: 0, duree: duree * (0.7 + Math.random() * 0.6), taille: t, gravite });
     }
   }
 

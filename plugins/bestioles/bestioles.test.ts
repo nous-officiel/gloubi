@@ -70,7 +70,7 @@ describe("bestioles", () => {
     // Chaque famille a au moins une espèce sauvage, et les pouvoirs ont des noms uniques.
     for (const f of Object.keys(FAMILLES)) expect(SAUVAGES.some((e) => e.famille === f), f).toBe(true);
     expect(new Set(ESPECES.map((e) => e.pouvoir.nom)).size).toBe(ESPECES.length);
-    expect(SAUVAGES.length).toBe(9);
+    expect(SAUVAGES.length).toBe(10);
     expect(lignee("caminigun")).toBe("canigun");
     expect(lignee("pelotin")).toBe("pelotin");
   });
