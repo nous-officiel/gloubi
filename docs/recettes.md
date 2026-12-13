@@ -238,6 +238,30 @@ Exemple complet : `plugins/chat/` (historique conservé). Pour ce qui appartient
 jamais sous son pseudo : voir « Ce qui appartient à un joueur » dans `docs/plugins.md`
 (exemples : `plugins/bestioles/`, `plugins/santiag-air-race/`).
 
+## Expliquer mon idée aux joueurs (les guides de Gloubinette)
+
+Gloubinette, sur la Place, répond aux questions des joueurs (touche E). Tout ce qu'elle sait est
+dans `plugins/guide/sujets.ts` : à chaque évolution du jeu, mets-le à jour dans la même PR.
+
+```ts
+{
+  cle: "pluie",
+  plugins: ["pluie-de-grenouilles"],          // les dossiers que ce sujet explique
+  titre: "La pluie de grenouilles",
+  emoji: "🐸",
+  requiert: "grenouille",                      // un composant du plugin : éteint, le sujet se cache
+  motsCles: "pluie grenouille grenouilles meteo parapluie", // ce que les joueurs taperont, sans accents
+  touches: [["U", "ouvrir le parapluie"]],
+  questions: [{ q: "Comment s'abriter ?", r: "Appuie sur U : le parapluie tient 10 secondes." }],
+}
+```
+
+Un petit ajout va dans un sujet existant (une touche, une question, le nom du plugin dans
+`plugins`). Écris pour un joueur, pas pour un codeur : où aller, quelle touche, ce que ça fait, les
+chiffres utiles. `guide.test.ts` refuse un plugin absent de tous les sujets (et de `SANS_GUIDE`,
+réservé à ce qui n'a rien à expliquer) ; ajoute-y une question tapée « comme on parle » pour
+vérifier que la recherche trouve ta réponse.
+
 ## Montrer quelque chose à l'écran
 
 `ctx.ui` est ton calque HTML. Exemple complet avec un champ de saisie : `plugins/chat/client.ts`.

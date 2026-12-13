@@ -51,4 +51,5 @@ export default function setup(ctx: ClientContext) {
 );
 
 console.log(`Créé : plugins/${name}/ (plugin.json, server.ts, client.ts).
-Ensuite : pnpm dev, puis pnpm check avant de proposer.`);
+Ensuite : pnpm dev, explique ton idée aux joueurs dans plugins/guide/sujets.ts (les guides de
+Gloubinette : pnpm check échoue tant qu'elle ne connaît pas ton plugin), puis pnpm check avant de proposer.`);

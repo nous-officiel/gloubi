@@ -1,3 +1,5 @@
+import { readdirSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { CABINET, PORTEE as PORTEE_CABINET } from "../comptable/regles.js";
 import { CENTRE, PORTEE_TABLE } from "../syndicat/regles.js";
@@ -15,7 +17,29 @@ const E_AILLEURS: Array<[string, number, number, number]> = [
   ["tremplin des santiags", 16, 8, 7],
 ];
 
+/**
+ * Les plugins qui n'ont rien à expliquer à un joueur (technique, exemple, le guide lui-même). Tous
+ * les autres doivent figurer dans le `plugins` d'un sujet de sujets.ts.
+ */
+const SANS_GUIDE = ["avatars", "example-hello", "guide", "physics", "render", "son"];
+
 describe("guide", () => {
+  it("Gloubinette connaît tous les plugins", () => {
+    const dossiers = readdirSync(join(import.meta.dirname, ".."), { withFileTypes: true })
+      .filter((d) => d.isDirectory())
+      .map((d) => d.name);
+    const expliques = new Set(SUJETS.flatMap((s) => s.plugins));
+    for (const nom of dossiers) {
+      expect(
+        expliques.has(nom) || SANS_GUIDE.includes(nom),
+        `Gloubinette ne connaît pas le plugin « ${nom} » : explique-le dans plugins/guide/sujets.ts (le \`plugins\` d'un sujet, ses touches, ses questions), ou ajoute-le à SANS_GUIDE s'il n'y a rien à expliquer à un joueur`,
+      ).toBe(true);
+    }
+    // Et rien de périmé : un plugin supprimé ou renommé sort du guide.
+    for (const nom of [...expliques, ...SANS_GUIDE]) expect(dossiers, `« ${nom} » n'est plus un plugin : retire-le du guide`).toContain(nom);
+  });
+
+
   it("chaque sujet a une clé unique, des mots-clés et des questions", () => {
     expect(new Set(SUJETS.map((s) => s.cle)).size).toBe(SUJETS.length);
     for (const s of SUJETS) {
@@ -41,6 +65,21 @@ describe("guide", () => {
     expect(premier("comment remonter de l'ile sauvage")).toBe("sauvage");
     expect(premier("comment battre le maestro")).toBe("boss");
     expect(premier("SANTIAG")).toBe("santiag");
+    expect(premier("comment monter les étoiles d'une bestiole")).toBe("bestioles");
+    expect(chercher("comment monter les étoiles")[0]?.q).toBe("Comment monter les étoiles d'une bestiole ?");
+    expect(chercher("faire évoluer mon canigun")[0]?.q).toBe("Comment faire évoluer une bestiole ?");
+    expect(premier("comment construire un mur")).toBe("bestioles");
+    expect(premier("comment activer mon micro")).toBe("voix");
+    expect(premier("qui m'entend quand je parle")).toBe("voix");
+    expect(premier("où voir mes succès de fusée")).toBe("fusee");
+    expect(premier("pourquoi mon personnage change en bas")).toBe("sauvage");
+    expect(premier("on peut tirer sur la lune")).toBe("ciel");
+    expect(premier("combien de temps dure la nuit")).toBe("ciel");
+    expect(premier("comment me connecter avec google")).toBe("bases");
+    expect(premier("le jeu rame")).toBe("bases");
+    expect(premier("plein écran")).toBe("bases");
+    expect(premier("changer de pseudo")).toBe("bases");
+    expect(premier("payer un gréviste en gloubis")).toBe("salaires");
     expect(chercher("comment quoi ?")).toEqual([]);
   });
 });
