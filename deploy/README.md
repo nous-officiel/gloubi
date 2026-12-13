@@ -51,21 +51,48 @@ identifiant opaque (`sub`) par personne.
 
 ### Avec Google (le choix par défaut)
 
-1. [Google Cloud Console](https://console.cloud.google.com/) → un projet (ex. « gloubi ») →
-   *Google Auth Platform* → *Branding* : nom de l'appli, email de contact. *Audience* : **External**,
-   puis *Publish app* (sinon seuls les « test users » listés peuvent se connecter).
-2. *Clients* → *Create client* → **Web application**. *Authorized redirect URIs* : une par instance,
+Avant de commencer : le projet Arcane doit avoir le `compose.yaml` actuel (celui d'avant la
+connexion des joueurs ne transmet pas les variables `GLOUBI_OIDC…` au conteneur : recolle-le), et
+l'image de stable doit dater d'après l'arrivée de la connexion (PR 59).
+
+1. [Google Cloud Console](https://console.cloud.google.com/) → crée un projet (ex. « gloubi ») →
+   menu *Google Auth Platform* ([accès direct](https://console.cloud.google.com/auth/overview)) →
+   *Get started* : nom de l'appli (« gloubi »), email d'assistance, *Audience* : **External**,
+   email de contact, puis *Create*.
+2. *Audience* → *Publish app* (statut « In production »). Le jeu ne demande que `openid` : Google
+   n'exige alors ni vérification de l'appli ni écran d'avertissement.
+3. *Clients* → *Create client* → type **Web application**. Laisse *Authorized JavaScript origins*
+   vide. *Authorized redirect URIs* : une par instance, à la lettre près (https, pas de `/` final),
    `https://gloubi-latest.ton-domaine/auth/retour` et `https://gloubi.ton-domaine/auth/retour`.
-3. Dans le `.env` de chaque projet Arcane :
+   *Create* : copie tout de suite le *Client ID* et le *Client secret* (Google ne montre le secret
+   en entier qu'à ce moment-là ; perdu, il faut en créer un autre dans la fiche du client).
+4. Dans le `.env` de chaque projet Arcane (le même client sert aux deux instances) :
    ```
    GLOUBI_OIDC=google
    GLOUBI_OIDC_GOOGLE_CLIENT_ID=….apps.googleusercontent.com
    GLOUBI_OIDC_GOOGLE_CLIENT_SECRET=GOCSPX-…
    ```
-   *Redeploy*. Le journal du conteneur dit `connexion OIDC : Google (https://accounts.google.com/)`.
+   Puis *Redeploy* (un simple redémarrage ne relit pas le `.env`).
 
-`GLOUBI_URL` (l'adresse publique, qui sert à construire `…/auth/retour`) est déjà fixée par les
-`compose.yaml` à partir de `GLOUBI_HOST`.
+`GLOUBI_URL` (l'adresse publique, qui sert à construire `…/auth/retour`) et l'issuer de Google
+(`https://accounts.google.com`) sont déjà fixés par les `compose.yaml`.
+
+Vérifier que ça marche :
+
+- le journal du conteneur dit `[gloubi] connexion OIDC : Google (https://accounts.google.com/)` ;
+- dans le jeu, la ligne du compte du HUD (en haut à gauche) propose « se connecter avec Google » ;
+- après le passage chez Google, on revient dans le jeu connecté, et la même connexion depuis un
+  autre navigateur retrouve la même progression.
+
+Si ça coince :
+
+| Ce qu'on voit | Cause |
+|---|---|
+| pas de bouton, rien dans le journal | `GLOUBI_OIDC` n'arrive pas au conteneur : `compose.yaml` trop ancien, ou pas de *Redeploy* |
+| journal : `ISSUER et CLIENT_ID sont obligatoires` | `GLOUBI_OIDC_GOOGLE_CLIENT_ID` vide ou mal nommé |
+| chez Google : `Error 400: redirect_uri_mismatch` | l'URI du client ne vaut pas exactement `https://<GLOUBI_HOST>/auth/retour` ; une modification chez Google peut mettre de 5 minutes à quelques heures à s'appliquer |
+| chez Google : `Error 403: access_denied`, appli « en cours de test » | l'appli n'est pas publiée (étape 2) |
+| retour au jeu avec « la connexion a échoué » | le détail est dans le journal du conteneur ; le plus souvent un secret mal copié (`invalid_client`) |
 
 ### Un autre fournisseur
 
