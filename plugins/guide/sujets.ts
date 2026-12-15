@@ -67,7 +67,7 @@ export const SUJETS: Sujet[] = [
     questions: [
       {
         q: "Où aller ?",
-        r: "Autour de la Place, des passerelles et des ponts mènent aux îles. Au nord, la Tour du Vertige. À l'est, l'Île aux Champignons (et, tout en haut, l'Île Céleste). Au sud, la Fosse à Balles. À l'ouest, le Flipper Géant. Au nord-ouest, l'Île du Gloubi et sa marmite. Au nord-est, le Centre spatial. Sur la Place même : le service compta au fond, le standard téléphonique, le syndicat et le tremplin des santiags volantes.",
+        r: "Autour de la Place, des passerelles et des ponts mènent aux îles. Au nord, la Tour du Vertige. À l'est, l'Île aux Champignons (et, tout en haut, l'Île Céleste). Au sud, la Fosse à Balles. À l'ouest, le Flipper Géant. Au nord-ouest, l'Île du Gloubi et sa marmite. Au nord-est, le Centre spatial. Sur la Place même : le service compta au fond, le standard téléphonique, le syndicat, le tremplin des santiags volantes, et un gros caca juste à côté de l'endroit où l'on apparaît.",
       },
       {
         q: "Et si je saute dans le vide ?",
@@ -502,6 +502,29 @@ export const SUJETS: Sujet[] = [
       {
         q: "Ma voix est enregistrée ?",
         r: "Non. Elle va directement de ton navigateur à celui des joueurs proches, sans passer par le serveur du jeu, et rien n'est gardé.",
+      },
+    ],
+  },
+  {
+    cle: "caca",
+    plugins: ["caca"],
+    titre: "Le gros caca",
+    emoji: "💩",
+    requiert: "caca",
+    motsCles: "caca crotte etron merde gros marron mouches mouche pue puer puant puanteur odeur sent sentir pet prout beurk degoutant marcher dedans pieds laver propre refiler contagion compteur pancarte grimper",
+    touches: [],
+    questions: [
+      {
+        q: "C'est quoi ce gros caca ?",
+        r: "Un étron géant de plus de quatre mètres, posé sur la Place à quelques pas de l'endroit où l'on apparaît, avec des yeux et un grand sourire. Les mouches tournent autour, il fume vert, et sa pancarte compte combien de fois on a marché dedans (le compteur ne s'efface jamais). On peut grimper dessus, étage par étage, en sautant.",
+      },
+      {
+        q: "J'ai marché dans le caca, et maintenant ?",
+        r: "Tu pues pendant 30 secondes : des mouches te suivent, un fumet vert sort de toi, et un badge en haut de l'écran compte les secondes. Tant que tu restes collé au caca (ou dessus), tu ne te laves pas. Ça passe tout seul : éloigne-toi et attends.",
+      },
+      {
+        q: "La puanteur, ça se refile ?",
+        r: "Oui : si tu colles un autre joueur (à moins d'un mètre et demi) alors que tu pues, il se met à puer lui aussi, deux fois moins longtemps que ce qu'il te reste. Lui peut la refiler à son tour, toujours deux fois moins, jusqu'à ce que ce soit trop faible pour passer.",
       },
     ],
   },
