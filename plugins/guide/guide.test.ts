@@ -80,6 +80,8 @@ describe("guide", () => {
     expect(premier("plein écran")).toBe("bases");
     expect(premier("changer de pseudo")).toBe("bases");
     expect(premier("payer un gréviste en gloubis")).toBe("salaires");
+    expect(premier("j'ai marché dans le caca")).toBe("caca");
+    expect(premier("pourquoi je pue ?")).toBe("caca");
     expect(chercher("comment quoi ?")).toEqual([]);
   });
 });
