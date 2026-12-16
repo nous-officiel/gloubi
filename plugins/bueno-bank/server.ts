@@ -19,11 +19,14 @@
 import type { GameEvents, ServerContext } from "@gloubi/server/context";
 import { z } from "zod";
 import type {} from "../compta/types.js";
+import { ILES } from "../archipel/lieux.js";
+import { hauteur, MER, penteBrute } from "../ile-sauvage/terrain.js";
+import { planetiser, type Vec } from "../physics/planete.js";
 import "./types.js";
 import {
   BANQUIER, BATIMENT, CHANTS_JEUNE, COFFRE, type CompteBueno, depuisTexte, digestion, eur, fusionner, GUICHET, joursVide,
   lireCompte, MANIF, ORIGINE, PETITION, PORTEE_COFFRE, PORTEE_GUICHET, PORTEE_PUPITRE, prixDollars, prixReassort, prixRepas,
-  PUPITRE, REGLES, type Signature, SLOGANS_JEUNE, SNACKS, snack, stockTotal, bd,
+  PUPITRE, QUETE, REGLES, type Signature, SLOGANS_JEUNE, SNACKS, snack, stockTotal, totalPerdus, bd,
 } from "./regles.js";
 
 /** Ce que le client reçoit : son compte, et l'état de la banque. */
@@ -74,7 +77,8 @@ const DIT_BONJOUR = [
 const DIT_JEUNE = [
   "Le coffre est vide. Je… je n'ai plus rien à vous vendre.",
   "Vous entendez ces gens dehors ? Ils ont faim. Moi aussi.",
-  "Un réassort, quelqu'un ? Onglet Coffre. C'est payé en euros.",
+  "J'ai perdu mes snacks partout dans le monde… Aidez-moi à les retrouver ! Onglet Quête.",
+  "On en a vu en bas, sur l'Île Sauvage. Ramenez-les-moi, s'il vous plaît.",
   "Je garde un coffre-fort vide. C'est ça, ma vie maintenant.",
   "Signez la pétition, au pupitre sous le portique. Ça ne peut pas faire de mal.",
 ];
@@ -237,14 +241,15 @@ export default function setup(ctx: ServerContext) {
     deco({ x: bx, y: 1.4, z: bz + 0.45, sx: 0.4, sy: 0.12, sz: 0.04, color: "#ffffff" }); // col
   }
 
-  const jeuneC = ctx.defineComponent("buenoJeune", { depuis: "float64", signatures: "uint32" });
+  const jeuneC = ctx.defineComponent("buenoJeune", { depuis: "float64", signatures: "uint32", quete: "uint16" });
+  const snacksPerdusC = ctx.defineComponent("snackPerdu", { cle: "string" });
   const pancartes = ctx.defineComponent("pancarteBueno", { slogan: "string" });
   let jeune: string | undefined;
 
   ctx.on("world:ready", () => {
     batiment();
     jeune = ctx.world.create();
-    jeuneC.add(jeune, { depuis: videDepuis, signatures: petition.length });
+    jeuneC.add(jeune, { depuis: videDepuis, signatures: petition.length, quete: etatQuete.n });
     if (videDepuis) recruter();
   });
 
@@ -441,7 +446,7 @@ export default function setup(ctx: ServerContext) {
   const annoncer = (texte: string, type: "debut" | "fin") => ctx.broadcast("annonce", { texte, type });
   const majJeune = () => {
     const e = jeune ? jeuneC.get(jeune) : undefined;
-    if (e) Object.assign(e, { depuis: videDepuis, signatures: petition.length });
+    if (e) Object.assign(e, { depuis: videDepuis, signatures: petition.length, quete: etatQuete.n });
   };
   const slogan = (i: number) => SLOGANS_JEUNE[i % SLOGANS_JEUNE.length]!.replace("{jours}", depuisTexte(joursVide(videDepuis, Date.now())));
 
@@ -496,7 +501,7 @@ export default function setup(ctx: ServerContext) {
     majJeune();
     recruter();
     annoncer(
-      `📣 Le coffre de la Bueno Bank est VIDE${par ? ` (${nom(par)} a pris le dernier snack)` : ""} ! Grand Jeûne : manif devant la banque. Pétition au pupitre sous le portique, réassort au coffre.`,
+      `📣 Le coffre de la Bueno Bank est VIDE${par ? ` (${nom(par)} a pris le dernier snack)` : ""} ! Grand Jeûne : manif devant la banque. Le banquier a besoin d'aide : retrouvez ses snacks perdus dans le monde. Pétition au pupitre sous le portique.`,
       "debut",
     );
   }
@@ -505,6 +510,7 @@ export default function setup(ctx: ServerContext) {
     ctx.store.delete("videDepuis");
     majJeune();
     disperser();
+    retirerSnacksPerdus();
   }
   // Un coffre resté vide d'une partie à l'autre (ou vidé avant cette version) : le jeûne continue.
   if (!videDepuis && stockTotal(stock) === 0) {
@@ -566,12 +572,168 @@ export default function setup(ctx: ServerContext) {
     enregistrerPetition();
   });
 
+  // ---------------------------------------------------------------- la quête des snacks perdus
+  const etatQuete = ((): { n: number; par: Record<string, number> } => {
+    const q = ctx.store.get<{ n?: unknown; par?: unknown }>("quete");
+    const n = typeof q?.n === "number" && q.n >= 0 ? Math.floor(q.n) : 0;
+    const par = q?.par && typeof q.par === "object" ? (q.par as Record<string, number>) : {};
+    return { n, par };
+  })();
+  const snacksPerdus = new Map<string, { cle: string; x: number; y: number; z: number; archipel: boolean }>();
+  /** Snacks ramassés en attente de réapparition : secondes restantes. */
+  const attentes: number[] = [];
+  let depuisDebut = 0;
+  const hasardQuete = Math.random;
+
+  /** Un rayon de la simulation : ce qu'il touche, ou undefined. */
+  const rayon = (from: Vec, to: Vec) => {
+    const q: GameEvents["physics:raycast"] = { from, to };
+    ctx.emit("physics:raycast", q);
+    return q.hit;
+  };
+  /** Le point de la carte plate (x, y, z) posé sur la planète. */
+  const monde = (x: number, y: number, z: number): Vec => planetiser({ x, y, z });
+
+  /** Un endroit libre sur l'Île Sauvage : du sol nu (pas un arbre, un toit, un rocher), hors de l'eau. */
+  function placeIle(): Vec | undefined {
+    const a = hasardQuete() * Math.PI * 2;
+    const d = 15 + Math.sqrt(hasardQuete()) * 260;
+    const x = Math.cos(a) * d;
+    const z = Math.sin(a) * d;
+    const h = hauteur(x, z);
+    if (h < 2 || h > 60 || penteBrute(x, z) > 0.55) return undefined;
+    const sol = MER + h;
+    // Cinq rayons verticaux (le point et autour) : chacun doit tomber sur le terrain, au bon niveau.
+    for (const [dx, dz] of [[0, 0], [0.8, 0], [-0.8, 0], [0, 0.8], [0, -0.8]] as const) {
+      const hs = MER + hauteur(x + dx, z + dz);
+      const hit = rayon(monde(x + dx, hs + 30, z + dz), monde(x + dx, hs - 3, z + dz));
+      if (!hit || hit.id !== "" || Math.abs(hit.distance - 30) > 0.8) return undefined;
+    }
+    return monde(x, sol + 0.2, z);
+  }
+
+  /** Un endroit libre sur une île de l'archipel : un sol plat, rien au-dessus ni autour. */
+  function placeArchipel(): Vec | undefined {
+    const iles = Object.values(ILES).filter((i) => i !== ILES.banque);
+    const ile = iles[Math.floor(hasardQuete() * iles.length)]!;
+    const a = hasardQuete() * Math.PI * 2;
+    const d = Math.sqrt(hasardQuete()) * (ile.r - 2);
+    const x = ile.x + Math.cos(a) * d;
+    const z = ile.z + Math.sin(a) * d;
+    let sol: number | undefined;
+    for (const [dx, dz] of [[0, 0], [0.8, 0], [-0.8, 0], [0, 0.8], [0, -0.8]] as const) {
+      const hit = rayon({ x: x + dx, y: ile.y + 25, z: z + dz }, { x: x + dx, y: ile.y - 4, z: z + dz });
+      // Le dessus de l'île (à quelques cm près), pas une table, un mur ou une marche.
+      if (!hit || hit.ny < 0.95 || Math.abs(hit.y - ile.y) > 0.6) return undefined;
+      if (sol !== undefined && Math.abs(hit.y - sol) > 0.15) return undefined;
+      sol ??= hit.y;
+    }
+    if (sol === undefined || Math.hypot(x - ORIGINE.x, z - ORIGINE.z) < 16) return undefined;
+    return { x, y: sol + 0.2, z };
+  }
+
+  function poserSnackPerdu(archipel: boolean): boolean {
+    for (let essai = 0; essai < 12; essai++) {
+      const p = archipel ? placeArchipel() : placeIle();
+      if (!p) continue;
+      if ([...snacksPerdus.values()].some((s) => Math.hypot(s.x - p.x, s.y - p.y, s.z - p.z) < 12)) continue;
+      const def = SNACKS[Math.floor(hasardQuete() * SNACKS.length)]!;
+      const id = ctx.world.create();
+      ctx.component("transform")!.add(id, planetiser({ x: p.x, y: p.y, z: p.z, qx: 0, qy: 0, qz: 0, qw: 1 }, p));
+      ctx.component("shape")?.add(id, { kind: "box", sx: 0.55, sy: 0.22, sz: 0.32, color: def.couleur, glow: 0.7 });
+      snacksPerdus.set(id, { cle: def.cle, x: p.x, y: p.y, z: p.z, archipel });
+      snacksPerdusC.add(id, { cle: def.cle });
+      return true;
+    }
+    return false;
+  }
+  function retirerSnacksPerdus() {
+    for (const id of snacksPerdus.keys()) ctx.world.destroy(id);
+    snacksPerdus.clear();
+    attentes.length = 0;
+  }
+  const enregistrerQuete = () => {
+    ctx.store.set("quete", etatQuete);
+    majJeune();
+  };
+
+  /** Le joueur rend ses snacks perdus au banquier. */
+  ctx.onMessage("rendre", z.object({}), (from) => {
+    operation(from, "guichet", (c) => {
+      const n = totalPerdus(c);
+      if (n <= 0) return void repondre(from, false, "Tu n'as aucun snack perdu dans les poches. Ils sont un peu partout dans le monde, surtout en bas, sur l'Île Sauvage.");
+      if (!videDepuis) return void repondre(from, false, "Le coffre est plein : garde-les pour le prochain Grand Jeûne.");
+      const qui = nom(from);
+      c.perdus = {};
+      c.rendus += n;
+      etatQuete.n += n;
+      etatQuete.par[qui] = (etatQuete.par[qui] ?? 0) + n;
+      if (etatQuete.n < QUETE.objectif) {
+        enregistrerQuete();
+        dire(`Merci ${qui} ! ${n} snack${n > 1 ? "s" : ""} de plus : ${etatQuete.n} sur ${QUETE.objectif}.`);
+        return `Tu rends ${n} snack${n > 1 ? "s" : ""} au banquier. La quête en est à ${etatQuete.n} sur ${QUETE.objectif}.`;
+      }
+      // Objectif atteint : le coffre est plein, le jeûne s'arrête.
+      const j = joursVide(videDepuis, Date.now());
+      const meilleurs = Object.entries(etatQuete.par).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, v]) => `${k} (${v})`).join(", ");
+      for (const s of SNACKS) stock[s.cle] = REGLES.stockMax;
+      ctx.store.set("stock", stock);
+      ctx.broadcast("stock", stock);
+      etatQuete.n = 0;
+      etatQuete.par = {};
+      ctx.store.set("quete", etatQuete);
+      finJeune();
+      annoncer(
+        `🍫 Les snacks perdus sont retrouvés : le coffre de la Bueno Bank est plein ! Fin du Grand Jeûne après ${j <= 0 ? "moins d'un jour" : `${j} jour${j > 1 ? "s" : ""}`}. Merci à ${meilleurs}.`,
+        "fin",
+      );
+      return `Tu rends ${n} snack${n > 1 ? "s" : ""} au banquier : c'est assez, le coffre est plein !`;
+    });
+  });
+
+  /** Chaque tick : poser les snacks qui manquent (après quelques secondes, le temps que le monde se construise), et ramasser. */
+  let depuisRamasse = 0;
+  function tickQuete(dt: number) {
+    if (!videDepuis) return;
+    depuisDebut += dt;
+    if (depuisDebut < 5) return;
+    for (let i = attentes.length - 1; i >= 0; i--) if ((attentes[i]! -= dt) <= 0) attentes.splice(i, 1);
+    if (snacksPerdus.size + attentes.length < QUETE.enJeu) {
+      const surArchipel = [...snacksPerdus.values()].filter((s) => s.archipel).length;
+      poserSnackPerdu(surArchipel < QUETE.archipel && hasardQuete() < 0.5);
+    }
+    depuisRamasse += dt;
+    if (depuisRamasse < 0.2 || !snacksPerdus.size) return;
+    depuisRamasse = 0;
+    const t = ctx.component("transform")!;
+    for (const joueur of ctx.world.query("player", "transform")) {
+      const p = t.get(joueur);
+      if (!p) continue;
+      for (const [id, s] of snacksPerdus) {
+        const e = t.get(id);
+        if (!e || Math.hypot(p.x - e.x, p.y - e.y, p.z - e.z) > QUETE.ramasse) continue;
+        const compte = ctx.compte(joueur);
+        if (!compte) continue;
+        const c = lire(compte);
+        c.perdus[s.cle] = (c.perdus[s.cle] ?? 0) + 1;
+        ecrire(compte, c);
+        ctx.world.destroy(id);
+        snacksPerdus.delete(id);
+        attentes.push(QUETE.reapparition);
+        const def = snack(s.cle)!;
+        ctx.sendTo(joueur, "trouve", { texte: `${def.emoji} ${def.nom} perdu retrouvé ! (${totalPerdus(c)} dans tes poches) Rends-les au banquier de la Bueno Bank.` });
+        envoyer(joueur, c);
+      }
+    }
+  }
+
   // ---------------------------------------------------------------- à chaque tick
   let depuisBonjour = 0;
   let depuisChant = 0;
   let depuisSlogans = 0;
   ctx.on("tick", ({ dt }) => {
     depuisBonjour += dt;
+    tickQuete(dt);
     if (cortege.length) {
       const dtheta = (MANIF.vitesse * dt) / ((MANIF.rx + MANIF.rz) / 2);
       for (const m of cortege) {

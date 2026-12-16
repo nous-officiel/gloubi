@@ -10,7 +10,7 @@ import { DynamicTexture, Matrix, MeshBuilder, StandardMaterial, Vector3 } from "
 import type { ClientContext } from "@gloubi/client/context";
 import {
   BANQUIER, BATIMENT, bd, COFFRE, depuisTexte, eur, GUICHET, joursVide, MANIF, ORIGINE, PETITION, PORTEE_COFFRE, PORTEE_GUICHET,
-  PORTEE_PUPITRE, prixDollars, prixReassort, prixRepas, PUPITRE, REGLES, SNACKS,
+  PORTEE_PUPITRE, prixDollars, prixReassort, prixRepas, PUPITRE, QUETE, REGLES, SNACKS, totalPerdus,
 } from "./regles.js";
 import type { VueBueno, VuePetition } from "./server.js";
 import "./types.js";
@@ -59,8 +59,8 @@ const CSS = `
 .bb[hidden], .bb-indice[hidden], .bb-bulle[hidden], .bb-chant[hidden], .bb-annonce[hidden] { display:none; }
 `;
 
-type Onglet = "dollars" | "coffre" | "repas" | "pret" | "sac";
-const ONGLETS: Array<[Onglet, string]> = [["dollars", "💵 B$"], ["coffre", "🔐 Coffre"], ["repas", "🍽️ Repas"], ["pret", "✍️ Prêt"], ["sac", "🎒 Sac"]];
+type Onglet = "dollars" | "quete" | "coffre" | "repas" | "pret" | "sac";
+const ONGLETS: Array<[Onglet, string]> = [["dollars", "💵 B$"], ["quete", "🔎 Quête"], ["coffre", "🔐 Coffre"], ["repas", "🍽️ Repas"], ["pret", "✍️ Prêt"], ["sac", "🎒 Sac"]];
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className = "", texte = "") => {
   const e = document.createElement(tag);
@@ -159,6 +159,19 @@ export default function setup(ctx: ClientContext) {
       for (const n of REGLES.paquets) {
         enfants.push(ligne(el("span", "nom", `${n} B$`), el("span", "prix", eur(prixDollars(n))), bouton("Acheter", () => ctx.send("dollars", { n }), banque !== null && banque >= prixDollars(n))));
       }
+    } else if (onglet === "quete") {
+      const n = totalPerdus(compte);
+      enfants.push(
+        el("div", jeuneDepuis ? "vide" : "petit", jeuneDepuis
+          ? "🏦 « J'ai perdu tous mes snacks ! Ils sont éparpillés dans le monde : un peu sur les îles, et surtout en bas, sur l'Île Sauvage. Aidez-moi à les retrouver, je ne peux pas remplir le coffre sans eux. »"
+          : "🏦 « Le coffre est plein, merci à tous ! Gardez l'œil ouvert : s'il se vide, je compterai encore sur vous. »"),
+        el("div", "petit", `Les snacks perdus brillent par terre : passe dessus pour les ramasser, puis rapporte-les ici. Quand ${QUETE.objectif} snacks sont rendus (par tout le monde), le coffre est rempli et la manif s'arrête.`),
+      );
+      if (jeuneDepuis) enfants.push(ligne(el("span", "nom", "📦 Snacks rendus au banquier"), el("span", "prix", `${quete} / ${QUETE.objectif}`)));
+      const poches = SNACKS.filter((s) => (compte.perdus[s.cle] ?? 0) > 0).map((s) => `${s.emoji} ${s.nom} × ${compte.perdus[s.cle]}`);
+      enfants.push(el("div", "", poches.length ? `Dans tes poches : ${poches.join(", ")}.` : "Tu n'as aucun snack perdu dans les poches."));
+      enfants.push(ligne(el("span", "nom", ""), bouton(n > 0 ? `Rendre ${n} snack${n > 1 ? "s" : ""}` : "Rendre", () => ctx.send("rendre", {}), n > 0 && !!jeuneDepuis)));
+      if (compte.rendus) enfants.push(el("div", "petit", `Tu as rendu ${compte.rendus} snack${compte.rendus > 1 ? "s" : ""} au banquier en tout.`));
     } else if (onglet === "coffre") {
       if (jeuneDepuis) enfants.push(el("div", "vide", `🚨 Le coffre est vide ${depuisTexte(joursVide(jeuneDepuis, Date.now())).toLowerCase()}. Grand Jeûne : la manif est devant la banque.`));
       enfants.push(el("div", "petit", `Le vieux coffre-fort du fond (${REGLES.stockMax} de chaque quand il est plein). Il ne se remplit pas tout seul.`));
@@ -250,6 +263,7 @@ export default function setup(ctx: ClientContext) {
   /** Moment où le coffre s'est vidé (0 s'il est plein) et signatures, lus sur l'entité `buenoJeune`. */
   let jeuneDepuis = 0;
   let signatures = 0;
+  let quete = 0;
 
   // La banderole tendue devant les colonnes : « COFFRE VIDE DEPUIS X JOURS ».
   const banderole = (() => {
@@ -268,8 +282,8 @@ export default function setup(ctx: ClientContext) {
     plan.material = mat;
     plan.setEnabled(false);
     let affiche = "";
-    return (jours: number | null, n: number) => {
-      const cle = jours === null ? "" : `${jours}/${n}`;
+    return (jours: number | null, n: number, q: number) => {
+      const cle = jours === null ? "" : `${jours}/${n}/${q}`;
       if (cle === affiche) return;
       affiche = cle;
       plan.setEnabled(jours !== null);
@@ -287,7 +301,7 @@ export default function setup(ctx: ClientContext) {
       g.fillText(`COFFRE VIDE ${depuisTexte(jours)}`, W / 2, 50);
       g.fillStyle = "#5b3a24";
       g.font = "bold 28px Georgia, serif";
-      g.fillText(`Pétition au pupitre : ${n} signature${n > 1 ? "s" : ""}`, W / 2, 100);
+      g.fillText(`Snacks perdus retrouvés : ${q} / ${QUETE.objectif}  ·  Pétition : ${n} signature${n > 1 ? "s" : ""}`, W / 2, 100);
       tex.update();
     };
   })();
@@ -431,6 +445,12 @@ th{font-size:13px;text-transform:uppercase;color:#5b3a24}.pied{margin-top:20px;f
     vuePet = v;
     if (!pet.hidden) remplirPetition();
   });
+  ctx.onMessage<{ texte: string }>("trouve", ({ texte }) => {
+    const d = el("div", "", texte);
+    miam.append(d);
+    setTimeout(() => (d.style.opacity = "0"), 5500);
+    setTimeout(() => d.remove(), 6100);
+  });
   ctx.onMessage<{ nom: string; n: number }>("signe", ({ nom, n }) => {
     const d = el("div", "", `✍️ ${nom} signe la pétition de la Bueno Bank (${n} signature${n > 1 ? "s" : ""}).`);
     miam.append(d);
@@ -474,11 +494,13 @@ th{font-size:13px;text-transform:uppercase;color:#5b3a24}.pied{margin-top:20px;f
     // L'état du jeûne (une seule entité).
     jeuneDepuis = 0;
     signatures = 0;
+    quete = 0;
     for (const [, j] of ctx.component("buenoJeune").entries()) {
       jeuneDepuis = j.depuis;
       signatures = j.signatures;
+      quete = j.quete;
     }
-    banderole(jeuneDepuis ? joursVide(jeuneDepuis, Date.now()) : null, signatures);
+    banderole(jeuneDepuis ? joursVide(jeuneDepuis, Date.now()) : null, signatures, quete);
     if (finAnnonce && maintenant > finAnnonce) annonce.hidden = !(finAnnonce = 0);
 
     const moi = ctx.component("transform").get(ctx.selfId);
@@ -503,7 +525,7 @@ th{font-size:13px;text-transform:uppercase;color:#5b3a24}.pied{margin-top:20px;f
     const montrerChant = procheManif && finChant > maintenant;
     chant.hidden = !montrerChant;
     if (montrerChant) {
-      const t = `📣 « ${texteChant} »|Coffre vide ${depuisTexte(joursVide(jeuneDepuis, Date.now())).toLowerCase()} · ${signatures} signature${signatures > 1 ? "s" : ""} · pétition au pupitre sous le portique`;
+      const t = `📣 « ${texteChant} »|Coffre vide ${depuisTexte(joursVide(jeuneDepuis, Date.now())).toLowerCase()} · snacks retrouvés ${quete}/${QUETE.objectif} · ${signatures} signature${signatures > 1 ? "s" : ""}`;
       if (chant.dataset.t !== t) {
         chant.dataset.t = t;
         const [a, b] = t.split("|");
@@ -521,6 +543,22 @@ th{font-size:13px;text-transform:uppercase;color:#5b3a24}.pied{margin-top:20px;f
         if (div.textContent !== p.slogan) div.textContent = p.slogan;
         div.style.left = `${e.x}px`;
         div.style.top = `${e.y}px`;
+      }
+    }
+    // Les snacks perdus proches : une étiquette qui brille au-dessus.
+    if (moi) {
+      const transforms = ctx.component("transform");
+      for (const [id, sp] of ctx.component("snackPerdu").entries()) {
+        const t = transforms.get(id);
+        if (!t || Math.hypot(t.x - moi.x, t.y - moi.y, t.z - moi.z) > 28) continue;
+        const def = SNACKS.find((s) => s.cle === sp.cle);
+        const e = ecran(t.x, t.y, t.z);
+        if (!def || !e) continue;
+        const div = (slogans.children[n++] as HTMLElement | undefined) ?? slogans.appendChild(el("div", "bb-slogan"));
+        const texte = `✨ ${def.emoji} ${def.nom} perdu`;
+        if (div.textContent !== texte) div.textContent = texte;
+        div.style.left = `${e.x}px`;
+        div.style.top = `${e.y - 26}px`;
       }
     }
     while (slogans.childElementCount > n) slogans.lastElementChild!.remove();

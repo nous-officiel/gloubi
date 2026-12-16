@@ -21,6 +21,11 @@ bâtiment, le banquier et le coffre-fort sont ici.
   coffre s'est vidé dans le jeu), scande des slogans (bandeau en bas de l'écran, près de la banque),
   une banderole rouge s'accroche aux colonnes, le banquier déprime. Fin au réassort.
   Le but : faire passer le message que la vraie Bueno Bank du bureau est vide.
+- **La quête des snacks perdus** (onglet Quête du guichet) : pendant le jeûne, 14 snacks sont posés au
+  hasard (au plus 3 sur l'archipel, le reste sur l'Île Sauvage). L'endroit est vérifié par des rayons de
+  la physique : sol nu au bon niveau, rien au-dessus ni à moins de 0,8 m (ni arbre, ni toit, ni rocher),
+  hors de l'eau. On les ramasse en passant dessus (rangés sous le compte), on les rend au banquier ; à
+  30 rendus (tous joueurs confondus), le coffre est rempli et le jeûne s'arrête. Réglages : `QUETE`.
 - **La pétition** : E au pupitre sous le portique (à gauche de la porte). Une signature par compte, avec
   un mot facultatif ; on peut la mettre à jour ou la retirer. « Imprimer la pétition » l'ouvre en page
   imprimable (ou la télécharge en .html) pour l'afficher en vrai. Texte de la pétition : `PETITION`.
