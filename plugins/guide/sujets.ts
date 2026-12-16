@@ -430,7 +430,7 @@ export const SUJETS: Sujet[] = [
     requiert: "partie",
     motsCles: "bataille guerre strategie vue dessus tranchee tranchees 14 18 1914 1918 soldat soldats pnj camp camps bleu bleus gris uniforme francais allemand poilu feldgrau barbele obus front no mans land traverser courir coureur meneur defense bombe bombes salve vague vagues mitrailleuse mitrailleuses spectateur tribune lancer partie monde premier",
     touches: [
-      ["B", "lancer la grande bataille (celui qui lance devient le meneur, vu du dessus)"],
+      ["Y", "lancer la grande bataille (celui qui lance devient le meneur, vu du dessus)"],
       ["Clic (meneur)", "salve de bombes au point visé par le curseur"],
       ["J (meneur)", "vague de soldats au point visé"],
       ["K (meneur)", "placer une mitrailleuse au point visé"],
@@ -440,7 +440,7 @@ export const SUJETS: Sujet[] = [
     questions: [
       {
         q: "Comment on lance une bataille ?",
-        r: "Appuie sur B : après 8 secondes, tous les joueurs présents sont téléportés dans le champ de bataille, chacun tire un camp au hasard (Bleus en uniforme français, Gris en uniforme allemand) et part de sa propre tranchée. Celui qui a lancé devient le meneur : il flotte au-dessus du champ, voit tout du dessus et défend le front.",
+        r: "Appuie sur Y : après 8 secondes, tous les joueurs présents sont téléportés dans le champ de bataille, chacun tire un camp au hasard (Bleus en uniforme français, Gris en uniforme allemand) et part de sa propre tranchée. Celui qui a lancé devient le meneur : il flotte au-dessus du champ, voit tout du dessus et défend le front.",
       },
       {
         q: "Comment on gagne la bataille ?",

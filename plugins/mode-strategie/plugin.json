@@ -1,6 +1,6 @@
 {
   "name": "mode-strategie",
-  "description": "La grande bataille : un joueur lance (touche B) la partie et la voit du dessus, les autres sont téléportés au front en troisième personne, en uniforme français ou allemand selon leur camp, mélangés à des soldats pnj qui avancent et tirent.",
+  "description": "La grande bataille : un joueur lance (touche Y) la partie et la voit du dessus, les autres sont téléportés au front en troisième personne, en uniforme français ou allemand selon leur camp, mélangés à des soldats pnj qui avancent et tirent.",
   "dependsOn": ["combat", "movement", "peeps", "physics"],
   "priority": 20
 }

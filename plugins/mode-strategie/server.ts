@@ -1,7 +1,7 @@
 /**
  * La grande bataille : un meneur de jeu contre tous les autres, façon 14-18.
  *
- * - Un joueur appuie sur B (message « lancer ») : compte à rebours, puis tous les joueurs présents
+ * - Un joueur appuie sur Y (message « lancer ») : compte à rebours, puis tous les joueurs présents
  *   sont téléportés dans le champ de bataille. Chacun tire un camp au hasard (les Bleus — uniforme
  *   français bleu horizon — ou les Gris — feldgrau allemand —, teinte aussi du pantin du peep) et
  *   part de sa propre tranchée. Le lanceur devient le **meneur** : il n'est pas un coureur, il
