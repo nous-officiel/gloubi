@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { BLEUS, BOMBE, DUREE, GRIS, MITR_MAX, ORIGINE, TRIBUNE, VAGUE_N, dansLeChamp, ennemi, estArrive, horloge, repartir, tranchee, tribune } from "./regles.js";
+import { ARMES } from "../combat/armes.js";
+import { BLEUS, BOMBE, CICATRICES, DUREE, GRIS, MITR_MAX, ORIGINE, TRIBUNE, VAGUE_N, ARSENAL, dansLeChamp, ennemi, estArrive, horloge, repartir, tranchee, tribune } from "./regles.js";
 
 describe("mode-strategie (règles)", () => {
   it("répartit les joueurs en deux camps équilibrés, chacun son camp", () => {
@@ -63,5 +64,19 @@ describe("mode-strategie (règles)", () => {
     expect(BOMBE.delai).toBeGreaterThan(1); // le temps de voir le cercle rouge et de fuir
     expect(VAGUE_N).toBeGreaterThan(0);
     expect(MITR_MAX).toBeGreaterThan(0);
+    expect(CICATRICES).toBeGreaterThan(5); // le champ garde la trace des bombardements
+  });
+
+  it("l'arsenal des tranchées ne contient que des objets qui existent, avec des fusils", () => {
+    expect(ARSENAL.filter((s) => s === "fusil").length).toBeGreaterThanOrEqual(2);
+    expect(ARSENAL.filter((s) => s === "munitions").length).toBeGreaterThanOrEqual(2);
+    for (const sorte of ARSENAL) {
+      expect(sorte === "munitions" || sorte === "soin" || ARMES[sorte]).toBeTruthy();
+    }
+    // Le Lebel : un vrai fusil à verrou, lent mais qui porte loin et frappe fort.
+    expect(ARMES.fusil!.cadence).toBeGreaterThan(0.6);
+    expect(ARMES.fusil!.degats).toBeGreaterThan(ARMES.pistolet!.degats);
+    expect(ARMES.fusil!.portee).toBeGreaterThan(120);
+    expect(ARMES.fusil!.chargeur).toBeLessThanOrEqual(10);
   });
 });

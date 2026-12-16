@@ -428,7 +428,7 @@ export const SUJETS: Sujet[] = [
     titre: "La grande bataille (mode stratégie)",
     emoji: "⚔️",
     requiert: "partie",
-    motsCles: "bataille guerre strategie vue dessus tranchee tranchees 14 18 1914 1918 soldat soldats pnj camp camps bleu bleus gris uniforme francais allemand poilu feldgrau barbele obus front no mans land traverser courir coureur meneur defense bombe bombes salve vague vagues mitrailleuse mitrailleuses spectateur tribune lancer partie monde premier",
+    motsCles: "bataille guerre strategie vue dessus tranchee tranchees 14 18 1914 1918 soldat soldats pnj camp camps bleu bleus gris uniforme francais allemand poilu adrian stahlhelm casque feldgrau barbele boue crateres arbre arbres dechiquete ruines fumee obus front no mans land traverser courir coureur meneur defense bombe bombes salve vague vagues mitrailleuse mitrailleuses spectateur tribune lancer partie monde premier lebel fusil arme armes",
     touches: [
       ["Y", "lancer la grande bataille (celui qui lance devient le meneur, vu du dessus)"],
       ["Clic (meneur)", "salve de bombes au point visé par le curseur"],
@@ -436,11 +436,12 @@ export const SUJETS: Sujet[] = [
       ["K (meneur)", "placer une mitrailleuse au point visé"],
       ["ZQSD / flèches", "courir dans le no man's land (coureurs)"],
       ["Clic gauche (coureurs)", "tirer (visée au centre de l'écran)"],
+      ["1, 2, 3 (coureurs)", "changer d'arme (fusil Lebel, pistolet, mitraillette)"],
     ],
     questions: [
       {
         q: "Comment on lance une bataille ?",
-        r: "Appuie sur Y : après 8 secondes, tous les joueurs présents sont téléportés dans le champ de bataille, chacun tire un camp au hasard (Bleus en uniforme français, Gris en uniforme allemand) et part de sa propre tranchée. Celui qui a lancé devient le meneur : il flotte au-dessus du champ, voit tout du dessus et défend le front.",
+        r: "Appuie sur Y : après 8 secondes, tous les joueurs présents sont téléportés dans le champ de bataille, chacun tire un camp au hasard (Bleus en uniforme français et casque Adrian, Gris en uniforme allemand et Stahlhelm) et part de sa propre tranchée. Celui qui a lancé devient le meneur : il flotte au-dessus du champ, voit tout du dessus et défend le front.",
       },
       {
         q: "Comment on gagne la bataille ?",
@@ -448,11 +449,15 @@ export const SUJETS: Sujet[] = [
       },
       {
         q: "Quels sont les pouvoirs du meneur ?",
-        r: "Il joue à la souris, tout au point visé par son curseur : un clic lance une salve de bombes (un cercle rouge marque l'impact 2 secondes avant l'explosion, qui blesse et projette tout autour), la touche J fait débarquer une vague de 5 soldats qui traquent les coureurs, et la touche K place une mitrailleuse qui tire toute seule sur le coureur le plus proche (3 au plus ; les coureurs peuvent la détruire, elle a 80 pv).",
+        r: "Il joue à la souris, tout au point visé par son curseur : un clic lance une salve de bombes (un cercle rouge marque l'impact 2 secondes avant l'explosion, qui blesse et projette tout autour et creuse un cratère), la touche J fait débarquer une vague de 5 soldats casqués qui traquent les coureurs, et la touche K place une mitrailleuse sur trépied qui tire toute seule sur le coureur le plus proche (3 au plus ; les coureurs peuvent la détruire, elle a 80 pv).",
+      },
+      {
+        q: "À quoi ressemble le champ de bataille ?",
+        r: "À un vrai front de 14-18 : de la boue striée de pluie et de pas, des trous d'obus dont certains remplis d'eau, des ceintures de barbelés avec leurs piquets en X et leurs rouleaux, des arbres déchiquetés, des souches, des troncs tombés, des murs en ruine, des caisses de ravitaillement, des colonnes de fumée à l'horizon, et deux tranchées avec passerelles, marches de tir, parapets de sacs de sable crénelés, parois de planches et échelles. Chaque bombe du meneur creuse un cratère de plus.",
       },
       {
         q: "Comment je joue coureur ?",
-        r: "Comme d'habitude : ZQSD pour courir, clic pour capturer la souris, clic pour tirer (vise le centre de l'écran). Dans ta tranchée de départ attendent des fusils, des munitions et des soins à ramasser ; si tu tombes, tu reprends la course depuis ta tranchée. Soldats et mitrailleuses ne tirent que sur les coureurs : une fois à la tribune, tu es hors de tout ça.",
+        r: "Comme d'habitude : ZQSD pour courir, clic pour capturer la souris, clic pour tirer (vise le centre de l'écran), 1, 2, 3 pour changer d'arme. Dans ta tranchée de départ attendent des fusils Lebel, une mitraillette, un pistolet, des munitions et des soins à ramasser ; si tu tombes, tu reprends la course depuis ta tranchée. Tes balles laissent des traçantes, et les explosions secouent la caméra. Soldats et mitrailleuses ne tirent que sur les coureurs : une fois à la tribune, tu es hors de tout ça.",
       },
     ],
   },

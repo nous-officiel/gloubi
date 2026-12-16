@@ -46,6 +46,7 @@ export interface Arme {
 export const ARMES: Record<string, Arme> = {
   "": { nom: "Poings", degats: 9, cadence: 0.45, portee: 2.4, dispersion: 0, auto: false, chargeur: 0, son: "choc", rarete: "commune", sansMunitions: true },
   pistolet: { nom: "Pistolet", degats: 22, cadence: 0.3, portee: 120, dispersion: 0.012, auto: false, chargeur: 24, son: "tir", rarete: "commune" },
+  fusil: { nom: "Fusil Lebel", degats: 42, cadence: 0.85, portee: 170, dispersion: 0.004, auto: false, chargeur: 8, son: "tir", rarete: "commune" },
   mitraillette: { nom: "Mitraillette", degats: 12, cadence: 0.09, portee: 90, dispersion: 0.04, auto: true, chargeur: 45, son: "rafale", rarete: "rare" },
   arbalete: { nom: "Arbalète", degats: 75, cadence: 1.1, portee: 220, dispersion: 0, auto: false, chargeur: 8, son: "elan", rarete: "epique" },
   // Objets uniques du Maestro Baguette (plugin maestro) : on ne les trouve qu'en battant un boss.
@@ -84,7 +85,7 @@ export function valeur(sorte: string): number {
 }
 
 /** Ordre des touches 1, 2, 3… (les objets uniques ne s'affichent que si on les a). */
-export const ORDRE = ["", "pistolet", "mitraillette", "arbalete", "baguette", "violon", "diapason"];
+export const ORDRE = ["", "pistolet", "fusil", "mitraillette", "arbalete", "baguette", "violon", "diapason"];
 
 export const PV_MAX = 100;
 /** Soin donné par une trousse. */

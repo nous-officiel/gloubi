@@ -62,6 +62,12 @@ export const MITR_BALLE = [8, 14] as const;
 export const BOMBE = { delai: 2.2, rayon: 6, degats: 45 };
 export const BOMBE_EVERY = 5;
 
+/** L'arsenal posé au fond de chaque tranchée (des armes et de quoi les nourrir). */
+export const ARSENAL = ["fusil", "fusil", "mitraillette", "pistolet", "munitions", "munitions", "munitions", "soin"] as const;
+
+/** Le champ garde au plus tant de cratères laissés par les bombes (les plus vieux s'effacent). */
+export const CICATRICES = 30;
+
 /** Le camp d'en face. */
 export const ennemi = (camp: Camp): Camp => (camp.nom === BLEUS.nom ? GRIS : BLEUS);
 
