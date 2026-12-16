@@ -11,6 +11,8 @@ Une seule image (`ghcr.io/nous-officiel/gloubi`) sert le jeu et la page web sur 
 WebSocket compris. Traefik (réseau externe `traefik-net`, entrypoint `websecure`) fait le HTTPS.
 Quand le conteneur redémarre, les joueurs voient leur page se recharger toute seule.
 
+Pour GloubiOS, consulter la [procédure de vérification et de repli de latest](gloubios.md).
+
 ## Installation
 
 1. *Projects → New* `gloubi-latest`, colle `latest/compose.yaml`, et dans son `.env` :

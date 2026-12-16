@@ -15,7 +15,8 @@
     "build": "pnpm --filter @gloubi/client build",
     "check": "pnpm typecheck && pnpm test && pnpm smoke",
     "new-plugin": "tsx scripts/new-plugin.ts",
-    "smoke:client": "tsx scripts/smoke-client.ts",
+    "smoke:client": "tsx scripts/smoke-client.ts && pnpm smoke:mobile",
+    "smoke:mobile": "tsx --no-experimental-webstorage plugins/gloubinder/smoke.ts",
     "bench:net": "pnpm --filter @gloubi/server bench:net",
     "bench:client": "tsx --no-experimental-webstorage scripts/bench-client.ts",
     "bench:prediction": "tsx --no-experimental-webstorage scripts/bench-prediction.ts",
@@ -33,6 +34,7 @@
     "@gloubi/server": "workspace:*",
     "@gloubi/shared": "workspace:*",
     "openid-client": "^6.9.1",
+    "qrcode-generator": "2.0.4",
     "zod": "^4.6.7",
     "zzfx": "^1.4.0"
   },
