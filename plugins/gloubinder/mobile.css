@@ -1,0 +1,36 @@
+* { box-sizing: border-box }
+body {
+  margin: 0; color: #381832; background: radial-gradient(ellipse at top right,#ffd4d7,transparent 55%),#fff6ef;
+  min-height: 100svh; overflow-x: hidden; font: 17px/1.35 system-ui,sans-serif;
+}
+main { margin: auto; padding: 4vh 5vw; max-width: 520px; display: flex; flex-wrap: wrap; gap: 12px; text-align: center }
+header, small, article { width: 100% }
+header { font: italic 900 34px Georgia,serif; color: #b40e49; letter-spacing: -1.5px }
+small { color: #74445b }
+article {
+  border-radius: 30px; background: white; margin: 8px 0; padding: 12px 12px 22px;
+  box-shadow: 0 12px 35px #77304d1c; user-select: none; -webkit-user-select: none;
+}
+.portrait {
+  display: grid; place-items: center; height: clamp(140px,32svh,310px); font-size: clamp(76px,15svh,160px);
+  border-radius: 20px; background: repeating-radial-gradient(circle,#ffb5a7 0 22px,#ffc8b7 23px 42px);
+}
+h1 { margin: 16px 0 6px; font-size: 26px; letter-spacing: -1px }
+p { margin: 0 12px; min-height: 3em }
+button {
+  background: #bf1049; color: white; border-radius: 32px; border: 0; padding: 15px 12px;
+  font: bold 16px system-ui; flex: 1 1 40%; cursor: pointer; touch-action: manipulation;
+}
+.secondaire { background: white; color: #551536 }
+main > button.secondaire:last-child { flex-basis: 100%; background: transparent; font-size: 14px; text-decoration: underline }
+button:active { transform: scale(.96) }
+form {
+  display: grid; width: 100%; gap: 16px; padding: 22px 16px; margin-top: 12px;
+  background: white; border-radius: 26px; box-shadow: 0 12px 35px #77304d1c;
+}
+form h1, form p { margin: 0 }
+form p { min-height: 0 }
+form input {
+  width: 100%; min-width: 0; padding: 14px 0; text-align: center; border: 2px solid #e8bbc9;
+  border-radius: 14px; font: bold 20px monospace; letter-spacing: 1px; text-transform: uppercase;
+}

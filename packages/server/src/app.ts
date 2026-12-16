@@ -34,7 +34,8 @@ export interface Gloubi {
 export async function startGloubi(opts: StartOptions): Promise<Gloubi> {
   const db = new Database(opts.dbPath);
   const runtime = new Runtime(db);
-  const report = await loadPlugins(runtime);
+  const api = express.Router();
+  const report = await loadPlugins(runtime, api);
   printReport(report);
 
   let fournisseurs = opts.fournisseurs;
@@ -75,6 +76,7 @@ export async function startGloubi(opts: StartOptions): Promise<Gloubi> {
         res.json({ version: opts.version });
       });
       app.use(auth.router());
+      app.use("/api/plugins", express.json({ limit: "2kb" }), api);
       if (opts.serveClient && existsSync(clientDist)) app.use(express.static(clientDist));
     },
   });

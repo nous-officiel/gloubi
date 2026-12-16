@@ -1,3 +1,4 @@
+import type { Router } from "express";
 import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -55,7 +56,7 @@ export async function discoverPlugins(): Promise<PluginEntry<ServerContext>[]> {
   return entries;
 }
 
-export async function loadPlugins(rt: Runtime): Promise<LoadReport> {
+export async function loadPlugins(rt: Runtime, api: Router): Promise<LoadReport> {
   const [entries, config] = await Promise.all([discoverPlugins(), readConfig()]);
   const { host, world } = rt;
   rt.knownPlugins = new Set(entries.map((e) => e.manifest.name));
@@ -87,6 +88,20 @@ export async function loadPlugins(rt: Runtime): Promise<LoadReport> {
         onMessage(type: string, a: unknown, b?: unknown) {
           const [schema, handler] = b === undefined ? [undefined, a] : [a, b];
           return rt.registerMessage(name, type, { schema: schema as never, handler: handler as never });
+        },
+        onPost(handler) {
+          if (!/^[a-z][a-z0-9-]*$/.test(name)) throw new Error("Nom de route invalide");
+          const post = host.guard(name, "onPost", (body: unknown, reply: (value: unknown) => void) => {
+            reply(handler(body));
+          });
+          api.post("/" + name, (req, res) => {
+            if (!host.isActive(name)) return void res.sendStatus(404);
+            let result: unknown;
+            post(req.body, value => { result = value; });
+            res.setHeader("Cache-Control", "no-store");
+            if (result === undefined) res.sendStatus(403);
+            else res.json(result);
+          });
         },
         broadcast(type, payload, options) {
           if (!host.isActive(name) || !rt.room) return;

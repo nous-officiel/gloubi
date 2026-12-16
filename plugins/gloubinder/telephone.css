@@ -1,0 +1,82 @@
+.statut, nav { display:none }
+.os .statut, .os nav {
+  display:flex; position:fixed; z-index:4; inset:0 0 auto; align-items:center;
+  justify-content:space-between; color:#fff; background:#221a36; padding:env(safe-area-inset-top) 16px 0;
+  height:calc(36px + env(safe-area-inset-top)); font:bold 12px system-ui; touch-action:none;
+}
+.os nav { inset:auto 0 0; height:calc(52px + env(safe-area-inset-bottom)); padding:0 12% env(safe-area-inset-bottom) }
+.statut button,.os nav button { background:none; color:inherit; border:0; flex:none; padding:6px; font-size:inherit }
+.os nav button { font-size:18px; width:30% }
+.os main { padding:calc(56px + env(safe-area-inset-top)) 18px calc(66px + env(safe-area-inset-bottom)); animation:ouvrir .22s ease-out }
+@keyframes ouvrir { from {opacity:.4;transform:translateY(12px)} }
+main > button { flex-basis:100% }
+.os main > article + button:not(:last-child), .os main > article + button + button:not(:last-child) { flex-basis:40% }
+main > button:last-child:not(.secondaire) { background:#bc1049; color:white; text-decoration:none; font-size:16px }
+.fond {
+  color:white; background:
+  radial-gradient(120% 52% at 0% 95%, #39215c 0 65%, transparent 65.5%),
+  radial-gradient(110% 50% at 100% 83%, #743370 0 72%, transparent 72.5%),
+  radial-gradient(circle at 75% 29%,#ffeca4 0 8%,transparent 8.3%),
+  linear-gradient(165deg,#45268c,#cf5485 37%,#ffae79 57%,#7942a1);
+  background-attachment:fixed;
+}
+.fond main { min-height:100svh; flex-direction:column; justify-content:space-between; gap:24px }
+.horloge { font-size:14px; text-align:left; margin:4vh 5% 0; font-weight:600 }
+time { display:block; font-size:clamp(54px,17vw,80px); font-weight:300; letter-spacing:-4px; line-height:1 }
+.grille { display:grid; grid-template-columns:repeat(3,1fr); gap:22px 4px }
+.grille button { color:white; background:none; font-size:13px; padding:0; text-shadow:0 1px 5px #310e31 }
+.grille span { display:grid; place-items:center; width:64px; height:64px; border-radius:22px; font-size:34px;
+  margin:0 auto 6px; box-shadow:inset 0 2px 2px #ffffff50,0 6px 12px #280c3838 }
+.fond main button.bulle { background:#ffffffec; color:#381832; font:600 14px system-ui; border-radius:18px; flex:none }
+progress { width:80%; accent-color:#f64270; margin:16px auto }
+.coeur { font-size:68px }
+article p { margin:12px auto 0; min-height:0 }
+.galerie {background:#15121d; color:#fff}
+.galerie header {color:white;font:bold 30px system-ui;letter-spacing:-1px}
+.galerie header b {color:#ffb146}
+.galerie small {color:#dacbdb}
+.galerie main button.photo { background:#2b2435; border-radius:16px; padding:0 0 14px; overflow:hidden; width:100%; flex:1 1 100%; color:white }
+.photo canvas { width:100%; display:block }
+.photo strong { display:block; margin:12px 0 4px }
+.clavier { width:100%; display:grid; grid-template-columns:repeat(4,1fr); gap:8px }
+.clavier button {background:#391939; color:white; font-size:22px; padding:12px; text-decoration:none}
+.clavier button:nth-child(4n),.clavier button:nth-child(15) { background:#bd1749 }
+output { font-size:32px; overflow-wrap:anywhere }
+body.noir { filter:brightness(0) }
+@media (prefers-reduced-motion: reduce) { .os main {animation:none} }
+
+.boutique { background:#f4f2ff; color:#251945 }
+.boutique header { text-align:left; color:#352365; font:900 29px system-ui }
+.boutique section { width:100%; text-align:left; padding:18px; border-radius:22px; background:linear-gradient(125deg,#432998,#923cbc); color:white; font-size:13px }
+.boutique section small { color:#ffe291; font-weight:800; letter-spacing:1px }
+.boutique h1 { margin:5px 0; font-size:21px }
+.boutique article { margin:0; text-align:left; padding:14px; display:grid; grid-template-columns:auto 1fr auto; align-items:center; gap:10px; border-radius:20px; box-shadow:0 6px 20px #2519450c }
+.boutique article span { display:grid; place-items:center; width:46px; height:46px; border-radius:15px; font-size:26px }
+.boutique article small { color:#655f79; font-size:12px }
+.boutique article p { grid-column:1/-1; margin:0; font-size:14px; color:#524568 }
+.boutique article button { grid-area:1/3; background:#eee8ff; color:#5322ba; font-size:14px; padding:12px }
+.atelier div { font-size:82px }
+.atelier label { display:block; font-size:14px; text-align:left; margin:12px }
+.atelier select { display:block; width:100%; margin-top:5px; border-radius:12px; padding:10px; font:16px system-ui; color:#381832; background:#fff6ef }
+.atelier button { margin-top:16px }
+.atelier [role=status] { min-height:5em; font-weight:650 }
+@media (prefers-reduced-motion:no-preference) {
+  .cuisson div { animation:trembler .19s infinite alternate }
+  @keyframes trembler { from { transform:rotate(-8deg) } to { transform:rotate(8deg) } }
+}
+@media (max-width:355px) {
+  .boutique article { gap:6px; padding:10px; font-size:15px }
+  .boutique article button { font-size:13px; padding:10px }
+}
+
+.zik { background:linear-gradient(165deg,#361e63,#100f20 74%); color:white }
+.zik header { color:#fff; font:900 34px system-ui }
+.zik small { color:#dfd4ff }
+.zik section { display:grid; gap:9px; width:100%; grid-template-columns:repeat(2,minmax(0,1fr)) }
+.zik .instruments button { border-radius:14px; padding:13px 0; background:#ffffff19; font-size:clamp(13px,3.8vw,17px) }
+.zik button[aria-pressed=true] { background:#eee2ff; color:#311666 }
+.scene-zik { width:100%; display:grid; gap:4px; font-size:14px }
+.scene-zik strong { font:900 30px system-ui }
+.zik .touches { grid-template-columns:repeat(4,minmax(0,1fr)); margin:5px 0 12px }
+.touches button { touch-action:none; user-select:none; -webkit-touch-callout:none; padding:0; border-radius:16px; height:clamp(66px,13svh,124px); color:#241137; box-shadow:0 6px #0005,inset 0 -7px #0002 }
+.touches button:active { transform:translateY(5px); filter:brightness(1.3); box-shadow:none }

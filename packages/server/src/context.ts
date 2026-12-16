@@ -90,6 +90,9 @@ export interface ServerContext extends BaseContext {
   broadcast(type: string, payload?: unknown, options?: { except?: string }): void;
   /** Envoie un message au client.ts de ce plugin, chez un seul joueur. */
   sendTo(player: string, type: string, payload?: unknown): void;
+  /** POST JSON /api/plugins/<nom> (2 Ko). Public : valider le corps et autoriser chaque action.
+   * Retourner undefined pour refuser. Ne donne aucun accès à la session du jeu. */
+  onPost(handler: (body: unknown) => unknown): void;
   /** Stockage persistant propre au plugin. */
   readonly store: Store;
   /**

@@ -33,6 +33,7 @@
     "@gloubi/server": "workspace:*",
     "@gloubi/shared": "workspace:*",
     "openid-client": "^6.9.1",
+    "qrcode-generator": "2.0.4",
     "zod": "^4.6.7",
     "zzfx": "^1.4.0"
   },
