@@ -1,10 +1,11 @@
-/** Après pnpm build : pnpm exec tsx --no-experimental-webstorage plugins/gloubinder/smoke.ts */
+/** Après pnpm build, lancer pnpm smoke:mobile. */
 import assert from "node:assert/strict";
 import { createServer } from "node:net";
 import { setTimeout as pause } from "node:timers/promises";
 import { Client, type Room } from "@colyseus/sdk";
-import { chromium } from "playwright";
+import { chromium, type Browser } from "playwright";
 import { startGloubi } from "../../packages/server/src/app.js";
+import { readConfig } from "../../packages/server/src/loader.js";
 
 const port = await new Promise<number>(resolve => {
   const s = createServer().listen(0, () => {
@@ -17,10 +18,29 @@ const post = (body: unknown) => fetch(url + "/api/plugins/gloubinder", {
   method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
 });
 const jeu = await startGloubi({ port, dbPath: ":memory:", serveClient: true, version: "test" });
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
+// Le repli par configuration doit aussi pouvoir passer la CI.
 const joueurs: Room[] = [];
+let browser: Browser | undefined;
 try {
-  assert(jeu.report.loaded.includes("gloubinder"));
+  if ((await readConfig()).disabled.includes("gloubinder")) {
+    assert(!jeu.report.loaded.includes("gloubinder"));
+    assert.equal((await post({})).status, 404);
+    console.log("GloubiOS désactivé, route mobile indisponible.");
+  } else {
+    assert(jeu.report.loaded.includes("gloubinder"));
+    browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
+    await verifierMobile(browser);
+  }
+} finally {
+  await browser?.close();
+  await jeu.stop();
+}
+
+async function verifierMobile(browser: Browser) {
+  const erreurs: string[] = [];
+  const refus = await post({});
+  assert.equal(refus.status, 403);
+  assert.equal(refus.headers.get("cache-control"), "no-store");
   const musique: string[] = [];
   const temoins = new Map<string, Set<string>>();
   const prive = new Map<string, number>();
@@ -49,6 +69,7 @@ try {
     room.send("gloubinder:ouvrir", {});
   });
   const telephone = await browser.newPage({ viewport: { width: 375, height: 720 }, isMobile: true, hasTouch: true });
+  telephone.on("pageerror", e => erreurs.push(e.message));
   const code = await qr(joueurs[0]!);
   await telephone.goto(url + "/gloubios.html#" + code.slice(0, 12));
   async function verifierAccueil() {
@@ -58,6 +79,9 @@ try {
     assert.equal(await telephone.locator(".portrait").count(), 0);
   }
   await verifierAccueil();
+  assert.equal(new URL(telephone.url()).hash, "", "Le code doit disparaître de l’URL");
+  assert.equal((await post({ action: "lier", secret: code.slice(0, 12) })).status, 403);
+  assert.equal(jeu.runtime.compteDe.size, joueurs.length);
   await telephone.getByLabel("Récentes").tap();
   await telephone.getByText(/Aucune appli récente/).waitFor();
   await telephone.getByLabel("Accueil", { exact: true }).tap();
@@ -161,9 +185,7 @@ try {
   await Promise.all(joueurs.map(j => j.leave()));
   await pause(300);
   for (const secret of secrets) assert.equal((await post({ secret, action: "etat" })).status, 403);
+  assert.deepEqual(erreurs, []);
   assert.equal(jeu.runtime.crashes.size, 0);
-  console.log("Gloubinder OK : swipe, reprise, 8 joueurs, scans concurrents, rejouage, départ.");
-} finally {
-  await browser.close();
-  await jeu.stop();
+  console.log("GloubiOS OK — 8 joueurs, QR, reprise, Store, musique, rencontres et révocation.");
 }

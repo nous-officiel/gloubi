@@ -66,6 +66,9 @@ un nouvel appairage. Les cartes et dialogues sont dans profils.ts.
 ## Vérifications automatiques
 
 - `pnpm check` inclut les tests de règles et de révocation.
-- Après `pnpm build`, lance `pnpm exec tsx --no-experimental-webstorage plugins/gloubinder/smoke.ts`
+- Après `pnpm build`, lance `pnpm smoke:mobile`
   avec Chromium installé pour Playwright ou CHROMIUM_PATH défini. Ce test démarre
   une partie isolée en mémoire avec huit clients et un navigateur mobile simulé.
+  La CI le lance aussi via `pnpm smoke:client`.
+
+Voir la [procédure de mise en service et de repli](../../deploy/gloubios.md).
