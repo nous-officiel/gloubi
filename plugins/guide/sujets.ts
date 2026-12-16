@@ -68,7 +68,7 @@ export const SUJETS: Sujet[] = [
     questions: [
       {
         q: "Où aller ?",
-        r: "Autour de la Place, des passerelles et des ponts mènent aux îles. Au nord, la Tour du Vertige. À l'est, l'Île aux Champignons (et, tout en haut, l'Île Céleste). Au sud, la Fosse à Balles. À l'ouest, le Flipper Géant. Au nord-ouest, l'Île du Gloubi et sa marmite. Au nord-est, le Centre spatial. Sur la Place même : le service compta au fond, le standard téléphonique, le syndicat, le tremplin des santiags volantes, un gros caca juste à côté de l'endroit où l'on apparaît, et Gros Minet, le chat géant qui y fait ses crottes.",
+        r: "Autour de la Place, des passerelles et des ponts mènent aux îles. Au nord, la Tour du Vertige. À l'est, l'Île aux Champignons (et, tout en haut, l'Île Céleste). Au sud, la Bueno Bank. À l'ouest, le Flipper Géant. Au nord-ouest, l'Île du Gloubi et sa marmite. Au nord-est, le Centre spatial. Sur la Place même : le service compta au fond, le standard téléphonique, le syndicat, le tremplin des santiags volantes, un gros caca juste à côté de l'endroit où l'on apparaît, et Gros Minet, le chat géant qui y fait ses crottes.",
       },
       {
         q: "Et si je saute dans le vide ?",
@@ -295,11 +295,48 @@ export const SUJETS: Sujet[] = [
     ],
   },
   {
+    cle: "bueno",
+    plugins: ["bueno-bank"],
+    titre: "La Bueno Bank",
+    emoji: "🍫",
+    motsCles: "bueno bank banque dollar dollars b$ buenodollar snack snacks coffre fort coffre-fort kitkat twix snickers lion pistaches cacahuete wasabi sriracha brownie crepe knoppers repas manger miam sac pret emprunter cheque encaisser rembourser",
+    touches: [
+      ["E", "parler au banquier de la Bueno Bank, ou ouvrir le coffre-fort"],
+      ["Échap", "fermer le guichet"],
+    ],
+    questions: [
+      {
+        q: "C'est quoi la Bueno Bank ?",
+        r: "Le grand bâtiment à colonnes au sud de la Place, là où était la Fosse à Balles. On y change des gloubis contre des bueno dollars (B$), et les B$ achètent des snacks rangés dans le coffre-fort. Approche-toi du banquier, derrière son guichet, et appuie sur E.",
+      },
+      {
+        q: "Comment avoir des bueno dollars ?",
+        r: "Au guichet, onglet B$ : 1 bueno dollar vaut 1 €, donc autant de gloubis que le cours du moment, pris dans la marmite commune. Paquets de 1, 5 ou 10 B$. Ou paie un repas au banquier : il te donne 7 B$.",
+      },
+      {
+        q: "Combien coûte un snack ?",
+        r: "Bueno 1 B$. Délice, KitKat, Lion, Country, Twix et barre Nature Valley 0,60. Snickers 0,70. Knoppers NutBar 0,80. Crêpe Wahou et brownie 0,50. Petit Écolier, Prince et Mini Twix 0,40. Pistaches 2,70. Cacahuètes au wasabi ou au sriracha 2,90. Le coffre en garde 10 de chaque, et en reçoit un de plus toutes les 2 minutes.",
+      },
+      {
+        q: "Comment payer un repas au banquier ?",
+        r: "Onglet Repas du guichet : le repas coûte 5 € de gloubis (pris dans la marmite) et le banquier te donne 7 B$. Ensuite il digère 30 minutes avant d'accepter un autre repas de ta part.",
+      },
+      {
+        q: "Comment faire un prêt à la Bueno Bank ?",
+        r: "Onglet Prêt : choisis 1 000, 10 000 ou 100 000 gloubis. Ils arrivent tout de suite dans la marmite, et tu reçois un chèque de -X gloubis. Encaisser ce chèque retire X gloubis de la marmite : c'est le remboursement (il faut assez de gloubis, sinon il est sans provision). 3 chèques en cours au plus.",
+      },
+      {
+        q: "Qu'est-ce que je fais de mes snacks ?",
+        r: "Ils vont dans ton sac (onglet Sac du guichet), qui se garde d'une partie à l'autre. Clique sur Manger : tout le monde voit que tu manges ton snack. Tes B$ et tes chèques se gardent aussi.",
+      },
+    ],
+  },
+  {
     cle: "archipel",
     plugins: ["archipel"],
     titre: "Les îles de l'archipel",
     emoji: "🏝️",
-    motsCles: "ile iles archipel tour vertige marches couronne champignon champignons rebond celeste fosse balles flipper bumper bras plongeoir pierres exploit",
+    motsCles: "ile iles archipel tour vertige marches couronne champignon champignons rebond celeste flipper bumper bras plongeoir pierres exploit",
     touches: [["Espace", "sauter"]],
     questions: [
       {
@@ -311,8 +348,8 @@ export const SUJETS: Sujet[] = [
         r: "Par l'Île aux Champignons, à l'est (les pierres flottantes qui y mènent ondulent : attends qu'elles s'alignent). Chaque champignon te propulse vers le suivant : saute sur le premier, puis dirige-toi vers le prochain chapeau pendant le vol. Il y en a six jusqu'à l'Île Céleste, un exploit annoncé à tous.",
       },
       {
-        q: "Comment on sort de la Fosse à Balles ?",
-        r: "La Fosse est au sud. La seule sortie est un petit champignon rebondissant, dans la fosse elle-même : trouve-le et saute dessus, il te propulse dehors.",
+        q: "Où est passée la Fosse à Balles ?",
+        r: "Elle a été démolie : à sa place, au sud de la Place, se dresse la Bueno Bank (demande-moi « Bueno Bank »).",
       },
       {
         q: "Le Flipper Géant ?",

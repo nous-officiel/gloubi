@@ -83,6 +83,11 @@ describe("guide", () => {
     expect(premier("j'ai marché dans le caca")).toBe("caca");
     expect(premier("pourquoi je pue ?")).toBe("caca");
     expect(premier("comment nettoyer les crottes du chat")).toBe("caca");
+    expect(premier("comment avoir des bueno dollars")).toBe("bueno");
+    expect(premier("combien coute un kitkat")).toBe("bueno");
+    expect(premier("payer un repas au banquier")).toBe("bueno");
+    expect(premier("ou est la fosse a balles")).toBe("archipel");
+    expect(chercher("encaisser mon chèque")[0]?.sujet.cle).toBe("bueno");
     expect(chercher("comment quoi ?")).toEqual([]);
   });
 });
