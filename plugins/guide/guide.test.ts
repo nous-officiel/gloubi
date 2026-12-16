@@ -54,11 +54,45 @@ describe("guide", () => {
     expect(pieces()[0]!.forme.kind).toBe("cylinder");
   });
 
+  it("oriente vers la bonne réponse GloubiOS dès le premier résultat", () => {
+    const cas: Array<[string[], string]> = [
+      [["GloubiOS"], "C’est quoi GloubiOS"],
+      [["U", "touche u", "appairage", "connecter mon telephone"], "connecter mon téléphone"],
+      [["sans smartphone", "sans téléphone"], "sans smartphone"],
+      [["gloubi store", "installer des applis"], "installer des applications"],
+      [["Gloubinder"], "trouver l’amour"],
+      [["gloubizik", "jouer de la musique"], "jouer de la musique"],
+      [["Gloubipoule", "Gloubiano", "Gloubifion", "Gloubipette"], "instruments"],
+      [["comment couper la musique ?", "plus de son", "couper GloubiZik"], "couper la musique"],
+      [["GlouP*rn", "glouporn"], "GlouP*rn"],
+      [["GloubiFlan", "GloubiPif", "Vanessa"], "autres applications"],
+      [["abribus 404"], "abribus"],
+      [["QR code expiré", "mon telephone se connecte pas"], "QR code"],
+      [["déconnecter"], "déconnecter"],
+    ];
+    for (const [recherches, extrait] of cas) {
+      for (const saisie of recherches) {
+        const premier = chercher(saisie)[0];
+        expect(premier?.sujet.cle, saisie).toBe("gloubinder");
+        expect(premier?.q, saisie).toContain(extrait);
+      }
+    }
+  });
+
+  it("annonce U dans les bases et limite les raccourcis aux sujets actifs", () => {
+    const bases = SUJETS.find((s) => s.cle === "bases")!;
+    expect(bases.touches.some(([t, aide]) => t === "U" && aide.includes("GloubiOS"))).toBe(true);
+    expect(chercher("Gloubi Store")).toHaveLength(1);
+    expect(chercher("U", [bases])).toEqual([]);
+    expect(chercher("U", SUJETS, 0)).toEqual([]);
+  });
+
   it("trouve la bonne réponse à des questions tapées comme on parle", () => {
     const premier = (q: string) => chercher(q)[0]?.sujet.cle;
     expect(premier("comment on lance une fusée ?")).toBe("fusee");
     expect(premier("c'est quoi le cours du gloubi")).toBe("gloubis");
     expect(premier("comment je touille la marmite")).toBe("gloubis");
+    expect(premier("comment on s’en sert ?")).toBe("compta");
     expect(premier("comment ouvrir la compta")).toBe("compta");
     expect(premier("le banquier veut quoi")).toBe("banquier");
     expect(premier("pourquoi je suis en grève")).toBe("salaires");

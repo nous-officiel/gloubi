@@ -25,7 +25,7 @@ export interface Sujet {
   motsCles: string;
   /** Les touches : [touche, ce qu'elle fait]. */
   touches: Array<[string, string]>;
-  questions: Array<{ q: string; r: string }>;
+  questions: Array<{ q: string; r: string; alias?: string[] }>;
 }
 
 /** Le guide en personne : il se tient sur la Place, près de l'endroit où l'on apparaît. */
@@ -46,24 +46,63 @@ export const PORTEE = 2.6;
 
 export const SUJETS: Sujet[] = [
   {
-    cle: "gloubinder", titre: "GloubiOS", emoji: "📱", plugins: ["gloubinder"],
-    motsCles: "Gloubinder amour rencontres téléphone smartphone portable flirter qr code swipe match célibataire GloubiOS GlouP*rn abribus Vanessa Store GloubiFlan GloubiPif GloubiZik musique instruments piano trompette poule son calcul réglages",
-    touches: [["U", "Gérer le téléphone et le son de GloubiZik"], ["E", "Agrandir le QR près de l’abribus"]],
+    cle: "gloubinder", titre: "GloubiOS — Ton téléphone", emoji: "📱", plugins: ["gloubinder"],
+    motsCles: "Gloubinder amour rencontres smartphone portable appairage qr code scanner swipe match célibataire GlouP*rn abribus Vanessa Store GloubiFlan GloubiPif GloubiZik musique instruments piano trompette poule calcul réglages vibrations",
+    touches: [
+      ["U", "gérer le téléphone et le son de GloubiZik"],
+      ["E", "agrandir le QR près de l’abribus 404"],
+      ["Échap", "fermer le panneau sur le PC"],
+      ["●", "accueil du téléphone"],
+      ["◀", "retour"],
+      ["■", "applis récentes"],
+    ],
     questions: [{
-      q: "Comment relier mon téléphone à GloubiOS ?",
-      r: "Appuie sur U ou sur E près de l’abribus 404. Scanne ton QR privé dans les trois minutes et touche le lien. Si le téléphone te demande un code, recopie les 12 caractères sous le QR. Tu arrives directement à l’accueil. Pour déconnecter le téléphone, utilise U ou les réglages de GloubiOS.",
+      q: "C’est quoi GloubiOS ?",
+      r: "Tu as déjà un téléphone ? Parfait, on va en mettre un deuxième dedans. Sur GloubiOS, tu peux trouver l’amour, jouer de la musique, surveiller un escargot et démouler un flan. Les ingénieurs travaillent encore sur l’utilité du projet.",
     }, {
-      q: "Et les pubs Gloubinder sur la Place ?",
-      r: "Gloubinder est une appli de GloubiOS. Touche son icône si tu cherches l’amour. Glisse à gauche pour passer ou à droite pour matcher. Choisis une réponse pour faire apparaître ton rendez-vous près de toi pendant quelques secondes. Les profils sont fictifs, les témoins bien réels !",
+      q: "Comment connecter mon téléphone ?",
+      alias: ["U", "touche U", "appairage", "téléphone", "smartphone", "portable", "scanner le QR"],
+      r: "Appuie sur U sur ton PC et laisse le panneau ouvert. Scanne ton QR privé avec l’appareil photo de ton téléphone, puis touche le lien proposé. Te voilà sur l’accueil de GloubiOS ! Rien à télécharger, rien à payer. Profite, c’est assez rare ici.",
     }, {
-      q: "Comment jouer de la musique ensemble ?",
-      r: "Installe GloubiZik dans le Store. Choisis Gloubiano, Gloubipette, Gloubifion ou Gloubipoule et touche les huit notes. Ton personnage joue sur le PC et les voisins à moins de 40 m voient et entendent les notes. Trois touches à la fois, puis huit notes par seconde. Clique dans le jeu pour activer le son. Pour retrouver le calme, appuie sur U puis Couper GloubiZik.",
+      q: "Je peux jouer sans smartphone ?",
+      alias: ["sans téléphone"],
+      r: "Oui ! Sur ton PC, appuie sur U et clique directement sur le QR. GloubiOS s’ouvre dans un nouvel onglet. Mets les deux fenêtres côte à côte et félicite-toi pour l’achat de ton deuxième écran.",
     }, {
-      q: "Comment ajouter des applis ?",
-      r: "Dans le Store, touche Installer. GloubiFlan te défie de démouler un flan en trois secondes et GloubiPif transforme ton frigo en parfumerie. Leurs icônes restent sur l’accueil dans ce navigateur. C’est gratuit et entièrement fictif.",
+      q: "Comment installer des applications ?",
+      alias: ["Store", "Gloubi Store", "applis"],
+      r: "Ouvre le Gloubi Store et touche Installer. L’icône apparaît sur l’accueil et reste dans ce navigateur. L’installation est fictive et gratuite. On a même supprimé les conditions générales que personne ne lisait.",
     }, {
-      q: "Qu’est-ce qu’il y a dans GloubiOS ?",
-      r: "Le rond en bas ramène à l’accueil. Suis Vanessa à la trace, calcule ta TVA sentimentale ou touche les mosaïques de GlouP*rn pour découvrir des activités scandaleusement ordinaires. Les réglages permettent de couper les vibrations. Tout reste dans le navigateur.",
+      q: "Comment trouver l’amour avec Gloubinder ?",
+      r: "Gloubinder, l’application de rencontres approuvée par absolument personne. Glisse à gauche pour passer ou à droite pour matcher. Choisis ta réponse et regarde le PC. Le portrait de ton rencard tourne autour de toi pendant six secondes. Toi seul reçois la chute. Les profils sont fictifs, les témoins bien réels.",
+    }, {
+      q: "Comment jouer de la musique avec GloubiZik ?",
+      r: "Installe GloubiZik dans le Store, choisis un instrument et touche les notes. Clique dans le jeu sur le PC pour activer le son. Ta musique vient de ton personnage. Les voisins à moins de 40 m peuvent en profiter. Ils n’ont pas été consultés.",
+    }, {
+      q: "Quels instruments sont disponibles ?",
+      alias: ["piano", "trompette", "poule"],
+      r: "Le Gloubiano pour les classiques, la Gloubipette pour les cérémonies municipales, le Gloubifion pour les problèmes digestifs et la Gloubipoule pour la basse-cour. Huit notes, trois touches d’un coup, puis huit frappes par seconde. Mozart aurait porté plainte.",
+    }, {
+      q: "Comment couper la musique d’un musicien ?",
+      alias: ["faire taire un musicien", "couper GloubiZik", "plus de son", "pas de son", "muet"],
+      r: "Sur le PC, appuie sur U puis sur « Couper GloubiZik ». Les notes disparaissent et les autres sons restent. Merci à l’association des riverains. Pour réécouter, choisis « Activer GloubiZik » et clique dans le jeu.",
+    }, {
+      q: "C’est quoi GlouP*rn ?",
+      alias: ["Glouporn", "Glouprn"],
+      r: "Une appli culturelle sur la vie privée des Gloubis. Touche les mosaïques pour découvrir ce qu’ils fabriquent réellement. Je te préviens, Gérard se fait pétrir la baguette dès cinq heures du matin.",
+    }, {
+      q: "À quoi servent les autres applications ?",
+      r: "Suis Vanessa, escargot en déplacement professionnel. Calcul prélève une TVA sentimentale. Dans le Store, GloubiFlan te défie de démouler un flan à trois secondes pile et GloubiPif transforme ton frigo en parfumerie de luxe. Les réglages permettent de couper les vibrations.",
+    }, {
+      q: "Et les pubs à l’abribus 404 ?",
+      alias: ["pub", "pubs Gloubinder"],
+      r: "Sur la Place, l’abribus fait de la pub pour Gloubinder. Approche et appuie sur E pour agrandir ton QR privé. Il t’emmène à l’accueil de GloubiOS. Tu peux aussi attendre le bus. Le panneau annonce 847 minutes depuis 1987.",
+    }, {
+      q: "Mon QR code ne fonctionne pas !",
+      alias: ["appairage impossible", "mon téléphone se connecte pas"],
+      r: "Ton QR expire après trois minutes et ne sert qu’une fois. Sur le PC, ouvre le panneau avec U s’il est fermé, puis clique sur « Nouveau QR ». Garde le panneau ouvert. Si ton téléphone demande un code, recopie les 12 caractères sous le QR. Garde les deux pour toi !",
+    }, {
+      q: "Comment déconnecter mon téléphone ?",
+      r: "Appuie sur U puis sur « Déconnecter » ou passe par les réglages de GloubiOS. La liaison expire après trente minutes. Si tu recharges le jeu sur le PC, il faudra aussi refaire l’appairage.",
     }],
   },
   {
@@ -78,6 +117,7 @@ export const SUJETS: Sujet[] = [
       ["Molette", "zoomer la caméra"],
       ["Entrée", "écrire dans le chat"],
       ["E", "utiliser ce qui est devant toi (écran, pupitre, tremplin…)"],
+      ["U", "relier ton téléphone à GloubiOS"],
       ["I", "ouvrir la marmite à gloubis, de n'importe où"],
       ["O", "voir les objectifs communs"],
       ["G", "faire grève (ou reprendre le travail)"],
@@ -675,7 +715,8 @@ export function mots(s: string): string[] {
   return normaliser(s)
     .split(" ")
     .filter((m) => m.length > 1 && !VIDES.has(m))
-    .map((m) => m.slice(0, 6));
+    // Distinguer GloubiZik, Gloubinder… tout en gardant gloubi et gloubis ensemble.
+    .map((m) => m.startsWith("gloubi") && m !== "gloubis" ? m : m.slice(0, 6));
 }
 
 export interface Trouve {
@@ -688,14 +729,18 @@ export interface Trouve {
 /** Les meilleures réponses à une question tapée par un joueur, parmi les sujets donnés. */
 export function chercher(question: string, sujets: Sujet[] = SUJETS, max = 3): Trouve[] {
   const cherche = new Set(mots(question));
-  if (!cherche.size) return [];
+  const saisie = normaliser(question);
   const compte = (texte: string) => mots(texte).reduce((n, m) => n + (cherche.has(m) ? 1 : 0), 0);
   const trouves: Trouve[] = [];
   for (const sujet of sujets) {
     const duSujet = new Set(mots(`${sujet.titre} ${sujet.motsCles}`));
     let communs = 0;
     for (const m of cherche) if (duSujet.has(m)) communs++;
-    for (const { q, r } of sujet.questions) {
+    for (const { q, r, alias } of sujet.questions) {
+      // Un raccourci exact peut même être une touche ou une expression vide après filtrage.
+      const direct = alias?.some((a) => normaliser(a) === saisie);
+      if (direct) return [{ sujet, q, r, score: 1 }].slice(0, max);
+      if (!cherche.size) continue;
       const score = 3 * compte(q) + 2 * communs + Math.min(3, compte(r));
       if (score > 0) trouves.push({ sujet, q, r, score });
     }
