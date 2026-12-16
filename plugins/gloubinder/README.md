@@ -1,8 +1,8 @@
 # GloubiOS
 
-Appuie sur **J** où tu veux pour relier ton téléphone à ta partie.
+Appuie sur **J** pour relier ton téléphone à ta partie. Pendant une bataille, le mode stratégie garde la priorité sur **J** pour son meneur.
 
-Sur la Place, approche de l’abribus 404 (x = 7, z = −13). Ses six pubs changent toutes les 40 secondes. Appuie sur **E** pour agrandir le QR ou, depuis n’importe où, sur **J**, puis scanne le QR privé sous trois minutes. Pour tester
+Sur la Place, approche de l’abribus 404 (x = 7, z = −13). Ses six pubs changent toutes les 40 secondes. Appuie sur **E** pour agrandir le QR, puis scanne le QR privé sous trois minutes. Pour tester
 sans téléphone, clique sur le QR. Si le QR perd son code pendant la connexion,
 recopie les 12 caractères affichés sous le QR dans le formulaire mobile. Le bouton **Nouveau QR** invalide le précédent.
 

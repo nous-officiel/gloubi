@@ -51,7 +51,7 @@ export const SUJETS: Sujet[] = [
     touches: [["J", "Gérer le téléphone et le son de GloubiZik"], ["E", "Agrandir le QR près de l’abribus"]],
     questions: [{
       q: "Comment relier mon téléphone à GloubiOS ?",
-      r: "Appuie sur J où tu veux ou sur E près de l’abribus 404. Scanne ton QR privé dans les trois minutes et touche le lien. Si le téléphone te demande un code, recopie les 12 caractères sous le QR. Tu arrives directement à l’accueil. Pour déconnecter le téléphone, utilise J ou les réglages de GloubiOS.",
+      r: "Appuie sur J ou sur E près de l’abribus 404. Si tu diriges la partie en mode stratégie, J reste réservé à ce mode pendant la bataille. Scanne ton QR privé dans les trois minutes et touche le lien. Si le téléphone te demande un code, recopie les 12 caractères sous le QR. Tu arrives directement à l’accueil. Pour déconnecter le téléphone, utilise J ou les réglages de GloubiOS.",
     }, {
       q: "Et les pubs Gloubinder sur la Place ?",
       r: "Gloubinder est une appli de GloubiOS. Touche son icône si tu cherches l’amour. Glisse à gauche pour passer ou à droite pour matcher. Choisis une réponse pour faire apparaître ton rendez-vous près de toi pendant quelques secondes. Les profils sont fictifs, les témoins bien réels !",

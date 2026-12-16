@@ -58,7 +58,13 @@ export default function setup(ctx: ClientContext) {
   fermer!.onclick = basculer;
   fin!.onclick = () => ctx.send("fin", {});
   window.addEventListener("keydown", e => {
-    if (e.repeat || e.altKey || e.ctrlKey || e.metaKey || document.activeElement?.matches("input,textarea,[contenteditable=true]")) return;
+    if (e.defaultPrevented || e.repeat || e.altKey || e.ctrlKey || e.metaKey || document.activeElement?.matches("input,textarea,[contenteditable=true]")) return;
+    // Le meneur du mode stratégie a déjà un raccourci J pendant la partie.
+    if (e.code === "KeyJ") {
+      for (const [, partie] of ctx.component("partie").entries()) {
+        if (partie.phase === "bataille" && partie.lanceur === ctx.selfId) return;
+      }
+    }
     if ((e.code === "KeyE" && arret.proche()) || e.code === "KeyJ" || (!panel.hidden && e.key === "Escape")) basculer();
   });
   ctx.onMessage<{ secret: string; duree: number }>("qr", ({ secret, duree }) => {
