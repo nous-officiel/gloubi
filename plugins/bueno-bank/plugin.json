@@ -1,0 +1,6 @@
+{
+  "name": "bueno-bank",
+  "description": "La Bueno Bank, sur l'île au sud de la Place : on y change des gloubis contre des bueno dollars (B$), on achète des snacks dans le coffre-fort, on paie un repas au banquier (+7 B$) ou on fait un prêt (les gloubis tout de suite, et un chèque de -X gloubis).",
+  "dependsOn": ["render", "archipel", "idle"],
+  "priority": 10
+}

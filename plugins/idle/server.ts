@@ -40,6 +40,13 @@ declare module "@gloubi/shared" {
     "idle:prelever": { voulu: number; gloubis?: number; ht?: number; tva?: number; cours?: number };
     /** Serveur : remet des gloubis dans la marmite (ex. une écriture refusée après `idle:prelever`). */
     "idle:rendre": { gloubis: number };
+    /** Serveur : le cours du moment (gloubis pour 1 €), rempli par Gloubi Idle. */
+    "idle:cours": { cours?: number };
+    /**
+     * Serveur : un autre plugin fait payer des gloubis de la marmite commune (ex. `bueno-bank`
+     * vend des bueno dollars). Tout ou rien : `ok` vaut true si les `gloubis` ont été retirés.
+     */
+    "idle:payer": { gloubis: number; ok?: boolean };
   }
 }
 
@@ -258,6 +265,15 @@ export default function setup(ctx: ServerContext) {
     const ht = prixHT(gloubis, state.cours);
     state.gloubis -= gloubis;
     Object.assign(d, { gloubis, ht, tva: Math.round(ht * TAUX_TVA), cours: state.cours });
+    sync();
+    save();
+  });
+  ctx.on("idle:cours", (d) => void (d.cours = state.cours));
+  ctx.on("idle:payer", (d) => {
+    d.ok = false;
+    if (!(d.gloubis > 0) || state.gloubis < d.gloubis) return;
+    state.gloubis -= d.gloubis;
+    d.ok = true;
     sync();
     save();
   });

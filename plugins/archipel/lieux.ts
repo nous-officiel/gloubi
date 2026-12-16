@@ -6,7 +6,7 @@
  *                        |
  *   Flipper (ouest) — La Place — Champignons (est) ↗ Île Céleste (en l'air)
  *                        |
- *                 Fosse à Balles (sud)
+ *                 Bueno Bank (sud, plugin bueno-bank)
  */
 
 export interface Vec3 {
@@ -22,7 +22,8 @@ export const ILES = {
   place: { x: 0, y: 0, z: 0, r: 24, nom: "La Place", couleur: "#ffffff" },
   tour: { x: 0, y: 0, z: 56, r: 12, nom: "La Tour du Vertige", couleur: "#ffd166" },
   champignons: { x: 58, y: -1, z: 0, r: 13, nom: "L'Île aux Champignons", couleur: "#ef476f" },
-  fosse: { x: 0, y: 0, z: -56, r: 13, nom: "La Fosse à Balles", couleur: "#06d6a0" },
+  /** L'île est ici, la banque elle-même est le plugin bueno-bank (elle a remplacé la Fosse à Balles). */
+  banque: { x: 0, y: 0, z: -56, r: 13, nom: "La Bueno Bank", couleur: "#f4a23c" },
   flipper: { x: -58, y: 0, z: 0, r: 14, nom: "Le Flipper Géant", couleur: "#b388ff" },
   celeste: { x: 31, y: 28, z: -31, r: 8, nom: "L'Île Céleste", couleur: "#8be9ff" },
 } as const;
@@ -49,8 +50,6 @@ export const CHAMPIGNONS: Array<{ x: number; top: number; z: number; d: number }
   { x: 56, top: 16.5, z: -14, d: 4.2 },
   { x: 48, top: 21.5, z: -18, d: 4.2 },
   { x: 41, top: 25.5, z: -23, d: 4.6 },
-  // Dans la Fosse à Balles : la seule sortie.
-  { x: 4, top: 0.9, z: -61, d: 2.6 },
 ];
 /** Vitesse verticale donnée par un champignon : on monte d'environ 11 au-dessus du chapeau. */
 export const REBOND = Math.sqrt(2 * GRAVITY * 11);

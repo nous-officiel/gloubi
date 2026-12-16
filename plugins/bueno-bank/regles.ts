@@ -1,0 +1,104 @@
+/**
+ * La Bueno Bank : les règles (prix, repas, prêts) et le plan du bâtiment. Partagé par server.ts et
+ * client.ts ; fonctions pures, testables sans serveur.
+ *
+ * Les bueno dollars (B$) se comptent en centimes de B$ (entiers) : un Mini Twix coûte 40, un Bueno 100.
+ * L'argent, ce sont les gloubis de la marmite commune (plugin idle) : 1 B$ vaut 1 €, donc `cours` gloubis.
+ */
+
+/** Les snacks du coffre-fort, aux prix de la vraie Bueno Bank (en centimes de B$). */
+export const SNACKS = [
+  { cle: "bueno", nom: "Bueno", prix: 100, emoji: "🍫", couleur: "#f4a23c" },
+  { cle: "delice", nom: "Délice", prix: 60, emoji: "🍪", couleur: "#c98b4a" },
+  { cle: "crepe", nom: "Crêpe Wahou", prix: 50, emoji: "🥞", couleur: "#f2c46d" },
+  { cle: "pistaches", nom: "Pistaches 125 g", prix: 270, emoji: "🥜", couleur: "#9bbf5a" },
+  { cle: "brownie", nom: "Brownie individuel", prix: 50, emoji: "🟫", couleur: "#5b3a24" },
+  { cle: "kitkat", nom: "KitKat", prix: 60, emoji: "🍫", couleur: "#d62828" },
+  { cle: "lion", nom: "Lion", prix: 60, emoji: "🦁", couleur: "#e8a33d" },
+  { cle: "petit-ecolier", nom: "Petit Écolier pocket", prix: 40, emoji: "🍪", couleur: "#e9d3a6" },
+  { cle: "country", nom: "Country", prix: 60, emoji: "🌾", couleur: "#d9b25f" },
+  { cle: "prince", nom: "Prince pocket", prix: 40, emoji: "👑", couleur: "#3a5fae" },
+  { cle: "mini-twix", nom: "Mini Twix", prix: 40, emoji: "🍫", couleur: "#c9a227" },
+  { cle: "nature-valley", nom: "Barre Nature Valley oats & honey", prix: 60, emoji: "🌿", couleur: "#2e7d32" },
+  { cle: "knoppers", nom: "Knoppers NutBar", prix: 80, emoji: "🥜", couleur: "#2c5aa0" },
+  { cle: "wasabi", nom: "Cacahuètes au wasabi", prix: 290, emoji: "🟢", couleur: "#7ab648" },
+  { cle: "twix", nom: "Twix", prix: 60, emoji: "🍫", couleur: "#c9a227" },
+  { cle: "sriracha", nom: "Cacahuètes au sriracha", prix: 290, emoji: "🌶️", couleur: "#d62828" },
+  { cle: "snickers", nom: "Snickers", prix: 70, emoji: "🥜", couleur: "#6b3e1f" },
+] as const;
+export type CleSnack = (typeof SNACKS)[number]["cle"];
+export const snack = (cle: string) => SNACKS.find((s) => s.cle === cle);
+
+export const REGLES = {
+  /** Paquets de bueno dollars au guichet. */
+  paquets: [1, 5, 10],
+  /** Un repas payé au banquier : son prix en € (en gloubis au cours), ce qu'il rapporte, et sa digestion. */
+  repas: { euros: 5, gain: 700, attenteMs: 30 * 60_000 },
+  /** Montants de prêt (gloubis), et chèques en cours au plus par joueur. */
+  prets: [1_000, 10_000, 100_000],
+  chequesMax: 3,
+  /** Le coffre : stock de chaque snack, et un de plus toutes les `reassort` secondes. */
+  stockMax: 10,
+  reassort: 120,
+};
+
+/** Ce que la banque sait d'un joueur (rangé sous son compte). */
+export interface CompteBueno {
+  /** Bueno dollars, en centimes de B$. */
+  centimes: number;
+  /** Snacks dans le sac : clé -> nombre. */
+  sac: Record<string, number>;
+  /** Chèques de -X gloubis reçus avec un prêt. */
+  cheques: Array<{ n: number; montant: number }>;
+  /** Dernier repas payé au banquier (ms). */
+  repasA: number;
+  /** Snacks mangés en tout. */
+  manges: number;
+}
+
+export const compteNeuf = (): CompteBueno => ({ centimes: 0, sac: {}, cheques: [], repasA: 0, manges: 0 });
+
+export function lireCompte(brut: unknown): CompteBueno {
+  const c = compteNeuf();
+  if (!brut || typeof brut !== "object") return c;
+  const r = brut as Partial<CompteBueno>;
+  const entier = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0);
+  c.centimes = entier(r.centimes);
+  c.repasA = entier(r.repasA);
+  c.manges = entier(r.manges);
+  if (r.sac && typeof r.sac === "object") for (const [k, v] of Object.entries(r.sac)) if (snack(k) && entier(v) > 0) c.sac[k] = entier(v);
+  if (Array.isArray(r.cheques)) for (const ch of r.cheques) if (ch && entier(ch.montant) > 0) c.cheques.push({ n: entier(ch.n), montant: entier(ch.montant) });
+  return c;
+}
+
+/** Fusion d'un compte invité dans un compte connecté : on additionne tout. */
+export function fusionner(a: CompteBueno, b: CompteBueno): CompteBueno {
+  const sac = { ...b.sac };
+  for (const [k, v] of Object.entries(a.sac)) sac[k] = (sac[k] ?? 0) + v;
+  return { centimes: a.centimes + b.centimes, sac, cheques: [...b.cheques, ...a.cheques], repasA: Math.max(a.repasA, b.repasA), manges: a.manges + b.manges };
+}
+
+/** Prix en gloubis de `n` bueno dollars au cours donné (gloubis pour 1 €). */
+export const prixDollars = (n: number, cours: number) => Math.ceil(n * cours);
+/** Prix en gloubis du repas du banquier. */
+export const prixRepas = (cours: number) => Math.ceil(REGLES.repas.euros * cours);
+/** Temps (ms) avant que le banquier ait de nouveau faim, 0 s'il a faim. */
+export const digestion = (c: CompteBueno, maintenant: number) => Math.max(0, c.repasA + REGLES.repas.attenteMs - maintenant);
+
+/** « 2,70 B$ » */
+export const bd = (centimes: number) => `${(centimes / 100).toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} B$`;
+/** « 10 000 » */
+export const nombre = (n: number) => Math.round(n).toLocaleString("fr-FR");
+
+// ---------------------------------------------------------------- le bâtiment
+
+/** Centre de l'île (plugin archipel) et origine du bâtiment : la façade regarde la Place (+z). */
+export const ORIGINE = { x: 0, y: 0, z: -57 };
+/** Le bâtiment : x de -L/2 à L/2, z de -P/2 à P/2 (repère local), murs de hauteur H. */
+export const BATIMENT = { L: 16, P: 12, H: 6, mur: 0.4, porte: 3.2, porteH: 3.4, portique: 3.4 };
+/** Où l'on parle au banquier (devant son guichet) et où l'on ouvre le coffre, en coordonnées du monde. */
+export const GUICHET = { x: ORIGINE.x, z: ORIGINE.z + 0.3 };
+export const BANQUIER = { x: ORIGINE.x, z: ORIGINE.z - 1.6 };
+export const COFFRE = { x: ORIGINE.x + 5, z: ORIGINE.z - 5.1 };
+export const PORTEE_GUICHET = 2.6;
+export const PORTEE_COFFRE = 2.2;

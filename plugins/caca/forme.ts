@@ -5,7 +5,7 @@
 
 /**
  * Où il trône : sur la Place, au sud du point d'apparition (on apparaît dans un carré de 6 m autour
- * du centre), entre le chemin bleu de la Fosse et Gloubinette, à l'écart du standard téléphonique.
+ * du centre), entre le chemin de la Bueno Bank et Gloubinette, à l'écart du standard téléphonique.
  */
 export const CACA = { x: -3, z: -10.5 };
 

@@ -6,7 +6,7 @@
  *   sur la Place.
  * - Est, l'Île aux Champignons : on y va par des pierres flottantes qui ondulent, puis des
  *   champignons rebondissants montent jusqu'à l'Île Céleste, tout là-haut (exploit).
- * - Sud, la Fosse à Balles : une piscine de balles. La seule sortie est un champignon.
+ * - Sud, l'île de la Bueno Bank : l'île et son pont sont ici, la banque est le plugin bueno-bank.
  * - Ouest, le Flipper Géant : un pont gardé par des bras tournants, puis des bumpers et
  *   une toupie qui envoient valser les joueurs.
  *
@@ -73,7 +73,6 @@ interface Part {
 }
 
 const BOIS = ["#8a5a33", "#7a4e2b", "#94643a"];
-const BALLES = ["#ff595e", "#ffca3a", "#8ac926", "#1982c4", "#6a4c93", "#ff924c", "#f15bb5", "#00f5d4"];
 
 const PLANCHES = 10;
 const PLANCHE_TREMBLE = 0.45; // s avant de tomber
@@ -175,7 +174,6 @@ export default function setup(ctx: ServerContext) {
   const pierres: Array<{ id: string; x: number; z: number; base: number; phase: number }> = [];
   const bras: Array<{ id: string; pivot: Vec3; demi: number; vitesse: number; decalage: number }> = [];
   const bumpers: Array<{ id: string; x: number; z: number; flash: number }> = [];
-  const balles: string[] = [];
   let couronne = "";
 
   ctx.on("world:ready", () => {
@@ -184,7 +182,7 @@ export default function setup(ctx: ServerContext) {
     const directions: Array<[NomIle, number, number]> = [
       ["tour", 0, 1],
       ["champignons", 1, 0],
-      ["fosse", 0, -1],
+      ["banque", 0, -1],
       ["flipper", -1, 0],
     ];
     for (const [nom, dx, dz] of directions) {
@@ -268,7 +266,7 @@ export default function setup(ctx: ServerContext) {
       const id = put({ x, y: base - 0.4, z, kind: "cylinder", sx: 2.6, sy: 0.8, color: "#8c8a99", kinematic: true });
       pierres.push({ id, x, z, base, phase: i * 1.3 });
     }
-    for (const c of CHAMPIGNONS.slice(0, -1)) {
+    for (const c of CHAMPIGNONS) {
       const dansIle = Math.hypot(c.x - ILES.champignons.x, c.z - ILES.champignons.z) < ILES.champignons.r - c.d / 2;
       champignon(c, dansIle ? ILES.champignons.y : null);
     }
@@ -303,45 +301,15 @@ export default function setup(ctx: ServerContext) {
       deco({ x: t.x, y: t.y + 0.6, z: t.z, kind: "torus", sx: 1.6, sy: 0.12, color: "#fff3b0", glow: 1 });
     }
 
-    // --- Sud : pont des lanternes, Fosse à Balles. -------------------------------------------
-    ile("fosse", "#7fb069");
+    // --- Sud : pont des lanternes, île de la Bueno Bank (le bâtiment : plugin bueno-bank). -----
+    ile("banque", "#7fb069");
     const s0 = -(ILES.place.r - 0.5);
-    const s1 = ILES.fosse.z + ILES.fosse.r - 0.5;
+    const s1 = ILES.banque.z + ILES.banque.r - 0.5;
     put({ y: -0.2, z: (s0 + s1) / 2, kind: "box", sx: 4, sy: 0.4, sz: s0 - s1, color: "#94643a" });
     for (let z = s0 - 2; z > s1 + 1; z -= 4.5) {
       lanterne(2.2, -0.2, z);
       lanterne(-2.2, -0.2, z);
     }
-    const fz = ILES.fosse.z - 1; // centre de la fosse
-    const demi = 6;
-    const mur = { kind: "box", sy: 2.4, y: 1.2, color: "#f4f1de", glow: 0.05 } as const;
-    put({ ...mur, x: 0, z: fz + demi, sx: demi * 2 + 0.5, sz: 0.5 });
-    put({ ...mur, x: 0, z: fz - demi, sx: demi * 2 + 0.5, sz: 0.5 });
-    put({ ...mur, x: demi, z: fz, sx: 0.5, sz: demi * 2 });
-    put({ ...mur, x: -demi, z: fz, sx: 0.5, sz: demi * 2 });
-    for (const [h, dz] of [[0.8, 2.6], [1.6, 1.4]] as const) {
-      put({ x: 0, y: h / 2, z: fz + demi + dz, kind: "box", sx: 3, sy: h, sz: 1.2, color: "#e07a5f" });
-    }
-    for (let i = 0; i < 84; i++) {
-      const col = i % 7;
-      const row = Math.floor(i / 7) % 6;
-      const layer = Math.floor(i / 42);
-      balles.push(
-        put({
-          x: -4.8 + col * 1.6 + layer * 0.5,
-          y: 0.5 + layer * 1.2,
-          z: fz - 4.5 + row * 1.6 + layer * 0.5,
-          kind: "sphere",
-          sx: 0.8,
-          color: BALLES[i % BALLES.length],
-          mass: 0.15,
-          restitution: 0.55,
-          friction: 0.3,
-        }),
-      );
-    }
-    champignon(CHAMPIGNONS[CHAMPIGNONS.length - 1]!, 0);
-    for (const [dx, dz] of [[-9, 4], [9, 6], [-8, -7], [9, -6]] as const) arbreRond(dx, 0, ILES.fosse.z + dz, dx > 0 ? "#f7a8c8" : "#5aa84a");
 
     // --- Ouest : pont des balayeurs, Flipper Géant. -------------------------------------------
     ile("flipper", "#2b2946", "#3d2f5a", "#2a2440");
@@ -472,12 +440,6 @@ export default function setup(ctx: ServerContext) {
         body.mass = 0;
         Object.assign(t, { ...p.home, qx: 0, qy: 0, qz: 0, qw: 1 });
       }
-    }
-
-    // Balles tombées de la fosse : elles y retombent.
-    for (const id of balles) {
-      const t = transforms.get(id);
-      if (t && t.y < RESPAWN_Y) Object.assign(t, { x: (Math.random() - 0.5) * 8, y: 4, z: ILES.fosse.z - 1 + (Math.random() - 0.5) * 8 });
     }
 
     // Ce qui arrive aux joueurs.

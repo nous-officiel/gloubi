@@ -1,0 +1,355 @@
+/**
+ * La Bueno Bank : un vrai bâtiment (colonnes, fronton, dôme) sur l'île au sud de la Place, là où
+ * était la Fosse à Balles. Dedans, un banquier derrière son guichet et un coffre-fort plein de snacks.
+ *
+ * - Les gloubis de la marmite commune (plugin idle) s'y changent en bueno dollars : 1 B$ = 1 €.
+ * - Les B$ achètent les snacks du coffre (stock partagé, réassort toutes les 2 minutes).
+ * - Payer un repas au banquier rapporte 7 B$ (il digère 30 minutes).
+ * - Un prêt verse X gloubis dans la marmite, tout de suite, et le joueur reçoit un chèque de -X gloubis.
+ *   Encaisser ce chèque retire X gloubis de la marmite : c'est le remboursement.
+ *
+ * Ce qui appartient à un joueur (B$, sac, chèques) est rangé sous son compte.
+ */
+import type { ServerContext } from "@gloubi/server/context";
+import { z } from "zod";
+import {
+  BANQUIER, BATIMENT, COFFRE, type CompteBueno, digestion, fusionner, GUICHET, lireCompte, nombre, ORIGINE,
+  PORTEE_COFFRE, PORTEE_GUICHET, prixDollars, prixRepas, REGLES, SNACKS, snack, bd,
+} from "./regles.js";
+
+/** Ce que le client reçoit : son compte, et l'état de la banque. */
+export interface VueBueno {
+  compte: CompteBueno;
+  stock: Record<string, number>;
+  cours: number;
+  /** Temps (ms) avant que le banquier ait de nouveau faim (pour ce joueur). */
+  digestion: number;
+}
+
+interface Piece {
+  x: number;
+  y: number;
+  z: number;
+  kind?: string;
+  sx: number;
+  /** Par défaut sx (sphère). */
+  sy?: number;
+  sz?: number;
+  color: string;
+  glow?: number;
+  /** Debout contre un mur de fond (rotation de 90° autour de x) : un disque ou un anneau. */
+  debout?: boolean;
+  /** Solide (corps physique immobile) ? Par défaut oui pour box et cylinder. */
+  solide?: boolean;
+}
+
+const DIT_BONJOUR = [
+  "Bienvenue à la Bueno Bank ! Ici, le bueno dollar est roi.",
+  "Un petit prêt ? Un petit Bueno ? Approchez du guichet.",
+  "Le coffre est plein. Enfin, presque.",
+];
+
+export default function setup(ctx: ServerContext) {
+  // ---------------------------------------------------------------- le bâtiment
+  /** Pose une pièce en coordonnées locales du bâtiment (origine au sol, au centre ; façade vers +z). */
+  function poser(p: Piece): string {
+    const id = ctx.world.create();
+    const kind = p.kind ?? "box";
+    const sz = p.sz ?? p.sx;
+    const q = p.debout ? { qx: Math.SQRT1_2, qy: 0, qz: 0, qw: Math.SQRT1_2 } : {};
+    ctx.component("transform")!.add(id, { x: ORIGINE.x + p.x, y: ORIGINE.y + p.y, z: ORIGINE.z + p.z, ...q });
+    ctx.component("shape")?.add(id, { kind, sx: p.sx, sy: p.sy ?? p.sx, sz, color: p.color, glow: p.glow ?? 0 });
+    const solide = p.solide ?? (kind === "box" || kind === "cylinder");
+    if (solide && (kind === "box" || kind === "cylinder")) ctx.component("body")?.add(id, { shape: kind, sx: p.sx, sy: p.sy ?? p.sx, sz, mass: 0 });
+    return id;
+  }
+  const deco = (p: Piece) => poser({ ...p, solide: false });
+
+  function batiment() {
+    const { L, P, H, mur, porte, porteH, portique } = BATIMENT;
+    const PIERRE = "#efe6d2";
+    const PIERRE_SOMBRE = "#d8ccb0";
+    const OR = "#e0b040";
+    const CHOCO = "#5b3a24";
+
+    // Sol : un dallage en damier crème et chocolat (posé sur l'herbe de l'île).
+    const nx = 4;
+    const nz = 3;
+    for (let i = 0; i < nx; i++) {
+      for (let j = 0; j < nz; j++) {
+        deco({ x: -L / 2 + (L / nx) * (i + 0.5), y: 0.03, z: -P / 2 + (P / nz) * (j + 0.5), sx: L / nx, sy: 0.06, sz: P / nz, color: (i + j) % 2 ? "#f6eedb" : "#8a5a33" });
+      }
+    }
+
+    // Murs (solides). Façade percée d'une porte au milieu.
+    poser({ x: 0, y: H / 2, z: -P / 2 + mur / 2, sx: L, sy: H, sz: mur, color: PIERRE }); // fond
+    poser({ x: -L / 2 + mur / 2, y: H / 2, z: 0, sx: mur, sy: H, sz: P, color: PIERRE }); // gauche
+    poser({ x: L / 2 - mur / 2, y: H / 2, z: 0, sx: mur, sy: H, sz: P, color: PIERRE }); // droite
+    const cote = (L - porte) / 2;
+    for (const s of [-1, 1]) poser({ x: s * (porte / 2 + cote / 2), y: H / 2, z: P / 2 - mur / 2, sx: cote, sy: H, sz: mur, color: PIERRE });
+    poser({ x: 0, y: (porteH + H) / 2, z: P / 2 - mur / 2, sx: porte, sy: H - porteH, sz: mur, color: PIERRE }); // linteau
+    // Encadrement doré de la porte.
+    for (const s of [-1, 1]) deco({ x: s * (porte / 2 + 0.1), y: porteH / 2, z: P / 2 + 0.02, sx: 0.2, sy: porteH, sz: 0.1, color: OR, glow: 0.2 });
+    deco({ x: 0, y: porteH + 0.1, z: P / 2 + 0.02, sx: porte + 0.4, sy: 0.2, sz: 0.1, color: OR, glow: 0.2 });
+
+    // Fenêtres hautes qui luisent (dehors), sur les côtés et en façade.
+    for (const z of [-3.5, 0, 3.5]) {
+      for (const s of [-1, 1]) deco({ x: s * (L / 2 + 0.03), y: 3.6, z, sx: 0.06, sy: 2.2, sz: 1.4, color: "#ffe9a8", glow: 0.7 });
+    }
+    for (const x of [-5.5, 5.5]) deco({ x, y: 3.6, z: P / 2 + 0.03, sx: 1.4, sy: 2.2, sz: 0.06, color: "#ffe9a8", glow: 0.7 });
+
+    // Toit plat, corniche, et un dôme doré.
+    poser({ x: 0, y: H + 0.2, z: 0, sx: L + 0.6, sy: 0.4, sz: P + 0.6, color: PIERRE_SOMBRE });
+    deco({ x: 0, y: H + 0.5, z: 0, sx: L - 1, sy: 0.2, sz: P - 1, color: PIERRE });
+    // (le bas du dôme reste caché dans le toit : rien ne dépasse au plafond)
+    deco({ x: 0, y: H + 1.0, z: -1, kind: "cylinder", sx: 5.4, sy: 1.6, color: PIERRE_SOMBRE });
+    deco({ x: 0, y: H + 2.0, z: -1, kind: "ellipsoid", sx: 5, sy: 3.6, sz: 5, color: "#f4a23c", glow: 0.15 });
+    deco({ x: 0, y: H + 4.1, z: -1, kind: "sphere", sx: 0.7, color: OR, glow: 0.8 });
+
+    // Portique : marches, colonnes, entablement et fronton (en gradins).
+    const zp = P / 2 + portique / 2;
+    poser({ x: 0, y: 0.12, z: zp, sx: L - 1, sy: 0.24, sz: portique, color: PIERRE_SOMBRE });
+    poser({ x: 0, y: 0.06, z: P / 2 + portique + 0.5, sx: L - 3, sy: 0.12, sz: 1, color: PIERRE_SOMBRE });
+    for (const x of [-6.4, -3.2, 3.2, 6.4]) {
+      poser({ x, y: 0.24 + 0.2, z: zp + 0.6, sx: 1.1, sy: 0.4, sz: 1.1, color: PIERRE_SOMBRE }); // base
+      poser({ x, y: 0.24 + (H - 0.24) / 2, z: zp + 0.6, kind: "cylinder", sx: 0.8, sy: H - 0.24, color: "#fbf6ea" });
+      deco({ x, y: H - 0.15, z: zp + 0.6, sx: 1.1, sy: 0.3, sz: 1.1, color: PIERRE_SOMBRE }); // chapiteau
+    }
+    poser({ x: 0, y: H + 0.2, z: zp, sx: L - 0.6, sy: 0.4, sz: portique + 0.4, color: PIERRE_SOMBRE });
+    deco({ x: 0, y: H + 0.85, z: P / 2 + portique + 0.15, sx: L - 1.4, sy: 0.9, sz: 0.3, color: "#fbf6ea" }); // frise (l'enseigne y est collée côté client)
+    for (const [k, w] of [[0, 14], [1, 10], [2, 6], [3, 2.4]] as const) {
+      deco({ x: 0, y: H + 1.5 + k * 0.45, z: P / 2 + portique - 0.1, sx: w, sy: 0.45, sz: 0.4, color: k % 2 ? PIERRE : PIERRE_SOMBRE });
+    }
+    deco({ x: 0, y: H + 2.4, z: P / 2 + portique + 0.15, kind: "sphere", sx: 0.9, sy: 0.9, sz: 0.2, color: "#f4a23c", glow: 0.6 }); // médaillon B$
+
+    // Le guichet : comptoir chocolat et crème, vitre, sonnette.
+    poser({ x: 0, y: 0.55, z: -0.6, sx: 8, sy: 1.1, sz: 0.8, color: CHOCO });
+    deco({ x: 0, y: 1.12, z: -0.6, sx: 8.2, sy: 0.06, sz: 0.95, color: "#f6eedb" });
+    for (const x of [-4, -1.4, 1.4, 4]) deco({ x, y: 1.75, z: -0.85, sx: 0.08, sy: 1.2, sz: 0.08, color: OR });
+    deco({ x: 0, y: 2.38, z: -0.85, sx: 8.1, sy: 0.08, sz: 0.1, color: OR }); // barre dorée (pas de vitre : on voit le banquier)
+    deco({ x: 0.9, y: 1.2, z: -0.3, kind: "cone", sx: 0.25, sy: 0.15, sz: 0, color: OR, glow: 0.4 }); // sonnette
+    deco({ x: -0.9, y: 1.18, z: -0.35, sx: 0.5, sy: 0.04, sz: 0.3, color: "#ffffff" }); // un chèque qui traîne
+
+    // Le coffre-fort : un vieux Fichet chocolat, plaque dorée, poignée chromée, serrure.
+    const cx = COFFRE.x - ORIGINE.x;
+    const cz = COFFRE.z - ORIGINE.z;
+    poser({ x: cx, y: 0.45, z: cz, sx: 1.3, sy: 0.9, sz: 1.05, color: "#3d2a1e" }); // socle
+    deco({ x: cx, y: 0.92, z: cz, sx: 1.4, sy: 0.08, sz: 1.12, color: "#111111" }); // moulure
+    poser({ x: cx, y: 1.6, z: cz, sx: 1.2, sy: 1.3, sz: 1, color: "#4a3326" }); // corps
+    deco({ x: cx, y: 2.29, z: cz, sx: 1.38, sy: 0.1, sz: 1.14, color: "#111111" }); // dessus
+    deco({ x: cx, y: 1.55, z: cz + 0.51, sx: 0.85, sy: 1.0, sz: 0.04, color: "#56392a" }); // porte
+    deco({ x: cx, y: 2.12, z: cz + 0.52, sx: 0.36, sy: 0.12, sz: 0.03, color: "#c9a227", glow: 0.3 }); // plaque
+    deco({ x: cx - 0.15, y: 1.45, z: cz + 0.56, kind: "sphere", sx: 0.12, color: "#d8d8d8" }); // poignée
+    deco({ x: cx - 0.15, y: 1.45, z: cz + 0.58, sx: 0.3, sy: 0.05, sz: 0.05, color: "#d8d8d8" });
+    deco({ x: cx + 0.25, y: 1.75, z: cz + 0.54, kind: "sphere", sx: 0.16, sy: 0.16, sz: 0.04, color: "#a8893a" }); // serrure
+    deco({ x: cx, y: 0.5, z: cz + 0.53, sx: 0.9, sy: 0.5, sz: 0.03, color: "#2b1d14" }); // tiroir du bas
+    // Une caisse de snacks à côté du coffre, comme sur la photo.
+    deco({ x: cx - 1.3, y: 0.3, z: cz + 0.2, sx: 0.8, sy: 0.6, sz: 0.6, color: "#ffd60a" });
+    for (const [i, s] of SNACKS.slice(0, 5).entries()) {
+      deco({ x: cx - 1.55 + (i % 3) * 0.25, y: 0.65 + Math.floor(i / 3) * 0.08, z: cz + 0.1 + (i % 2) * 0.2, sx: 0.22, sy: 0.06, sz: 0.12, color: s.couleur });
+    }
+
+    // Une grande porte de chambre forte (décor) au fond, au milieu.
+    deco({ x: -2.5, y: 2.6, z: -P / 2 + mur + 0.05, kind: "cylinder", sx: 3, sy: 0.12, color: "#9aa0a6", debout: true });
+    deco({ x: -2.5, y: 2.6, z: -P / 2 + mur + 0.12, kind: "torus", sx: 1.6, sy: 0.12, color: OR, glow: 0.3, debout: true });
+
+    // Lustre et lumières.
+    deco({ x: 0, y: H - 0.8, z: 2, kind: "sphere", sx: 0.6, color: "#fff3c4", glow: 1 });
+    deco({ x: 0, y: H - 0.4, z: 2, sx: 0.05, sy: 0.8, sz: 0.05, color: OR });
+    const lampe = deco({ x: 0, y: H - 0.8, z: 2, kind: "sphere", sx: 0.01, color: "#fff3c4" });
+    ctx.component("lumiere")?.add(lampe, { couleur: "#ffe2a8", portee: 14, intensite: 1.2, nuit: false });
+    const lampeCoffre = deco({ x: cx, y: 3.5, z: cz + 1, kind: "sphere", sx: 0.3, color: "#fff3c4", glow: 1 });
+    ctx.component("lumiere")?.add(lampeCoffre, { couleur: "#ffd59a", portee: 6, intensite: 0.8, nuit: false });
+    for (const x of [-5, 5]) {
+      const l = deco({ x, y: 2.4, z: P / 2 + portique + 0.2, kind: "sphere", sx: 0.4, color: "#ffcf70", glow: 1 });
+      ctx.component("lumiere")?.add(l, { couleur: "#ffcf70", portee: 9 });
+    }
+
+    // Plantes en pot devant l'entrée.
+    for (const s of [-1, 1]) {
+      deco({ x: s * 7.6, y: 0.35, z: P / 2 + portique + 0.6, kind: "cylinder", sx: 0.8, sy: 0.7, color: "#a0522d" });
+      deco({ x: s * 7.6, y: 1.1, z: P / 2 + portique + 0.6, kind: "ellipsoid", sx: 1.2, sy: 1.1, sz: 1.2, color: "#3a7d44" });
+    }
+
+    // Le banquier : costume chocolat, cravate orange Bueno, lunettes dorées.
+    const bx = BANQUIER.x - ORIGINE.x;
+    const bz = BANQUIER.z - ORIGINE.z;
+    poser({ x: bx, y: 0.75, z: bz, kind: "cylinder", sx: 0.95, sy: 1.5, color: "#4a2f1d" });
+    deco({ x: bx, y: 1.75, z: bz, kind: "sphere", sx: 0.6, color: "#f0cfa8" });
+    deco({ x: bx, y: 2.03, z: bz, kind: "ellipsoid", sx: 0.62, sy: 0.25, sz: 0.62, color: "#2b2b2b" }); // cheveux
+    for (const s of [-1, 1]) deco({ x: bx + s * 0.12, y: 1.8, z: bz + 0.28, kind: "torus", sx: 0.16, sy: 0.04, color: OR });
+    deco({ x: bx, y: 1.25, z: bz + 0.47, sx: 0.14, sy: 0.45, sz: 0.04, color: "#f4a23c", glow: 0.2 }); // cravate
+    deco({ x: bx, y: 1.4, z: bz + 0.45, sx: 0.4, sy: 0.12, sz: 0.04, color: "#ffffff" }); // col
+  }
+
+  ctx.on("world:ready", () => batiment());
+
+  // ---------------------------------------------------------------- l'argent
+  const cle = (compte: string) => `compte:${compte}`;
+  const lire = (compte: string) => lireCompte(ctx.store.get(cle(compte)));
+  const ecrire = (compte: string, c: CompteBueno) => ctx.store.set(cle(compte), c);
+
+  const stock: Record<string, number> = {};
+  const stockLu = ctx.store.get<Record<string, number>>("stock") ?? {};
+  for (const s of SNACKS) stock[s.cle] = Math.min(REGLES.stockMax, Math.max(0, Math.floor(stockLu[s.cle] ?? REGLES.stockMax)));
+  let numeroCheque = ctx.store.get<number>("cheques") ?? 0;
+
+  const cours = () => {
+    const d: { cours?: number } = {};
+    ctx.emit("idle:cours", d);
+    return d.cours;
+  };
+  /** Fait payer `gloubis` à la marmite commune. */
+  const payer = (gloubis: number) => {
+    const d: { gloubis: number; ok?: boolean } = { gloubis };
+    ctx.emit("idle:payer", d);
+    return d.ok === true;
+  };
+
+  const nom = (id: string) => ctx.component("player")?.get(id)?.name ?? "quelqu'un";
+  const pres = (id: string, p: { x: number; z: number }, portee: number) => {
+    const t = ctx.component("transform")?.get(id);
+    return !!t && Math.hypot(t.x - p.x, t.z - p.z) <= portee + 1 && Math.abs(t.y - ORIGINE.y) < 4;
+  };
+  const vue = (c: CompteBueno): VueBueno => ({ compte: c, stock, cours: cours() ?? 0, digestion: digestion(c, Date.now()) });
+  const envoyer = (id: string, c: CompteBueno) => ctx.sendTo(id, "vue", vue(c));
+  const repondre = (id: string, ok: boolean, texte: string) => ctx.sendTo(id, "reponse", { ok, texte });
+  const dire = (texte: string) => ctx.broadcast("dit", { texte });
+
+  /** Une opération au guichet : vérifie que le joueur est là, lit son compte, l'écrit si ça a marché. */
+  function operation(id: string, ou: "guichet" | "coffre" | "partout", fn: (c: CompteBueno, compte: string) => string | false | void) {
+    const compte = ctx.compte(id);
+    if (!compte) return;
+    const ici = ou === "partout" || (ou === "guichet" ? pres(id, GUICHET, PORTEE_GUICHET) : pres(id, COFFRE, PORTEE_COFFRE) || pres(id, GUICHET, PORTEE_GUICHET));
+    if (!ici) return repondre(id, false, "Approche-toi du guichet.");
+    const c = lire(compte);
+    const r = fn(c, compte);
+    if (typeof r === "string") {
+      ecrire(compte, c);
+      repondre(id, true, r);
+    }
+    envoyer(id, c);
+  }
+
+  ctx.on("player:join", ({ id, compte }) => envoyer(id, lire(compte)));
+  ctx.on("compte:fusion", ({ de, vers }) => {
+    const a = ctx.store.get(cle(de));
+    if (a === undefined) return;
+    ecrire(vers, fusionner(lireCompte(a), lire(vers)));
+    ctx.store.delete(cle(de));
+  });
+
+  ctx.onMessage("vue", z.object({}), (from) => {
+    const compte = ctx.compte(from);
+    if (compte) envoyer(from, lire(compte));
+  });
+
+  ctx.onMessage("dollars", z.object({ n: z.number().int() }), (from, { n }) => {
+    if (!REGLES.paquets.includes(n)) return;
+    operation(from, "guichet", (c) => {
+      const k = cours();
+      if (!k) return void repondre(from, false, "La marmite à gloubis n'est pas là : pas de change aujourd'hui.");
+      const prix = prixDollars(n, k);
+      if (!payer(prix)) return void repondre(from, false, `Il faut ${nombre(prix)} gloubis dans la marmite pour ${n} B$.`);
+      c.centimes += n * 100;
+      return `${n} B$ contre ${nombre(prix)} gloubis de la marmite. Tu as ${bd(c.centimes)}.`;
+    });
+  });
+
+  ctx.onMessage("snack", z.object({ cle: z.string().max(40) }), (from, { cle: s }) => {
+    const def = snack(s);
+    if (!def) return;
+    operation(from, "coffre", (c) => {
+      if ((stock[def.cle] ?? 0) < 1) return void repondre(from, false, `Plus de ${def.nom} dans le coffre. Réassort dans un moment.`);
+      if (c.centimes < def.prix) return void repondre(from, false, `${def.nom} coûte ${bd(def.prix)} : tu n'as que ${bd(c.centimes)}.`);
+      c.centimes -= def.prix;
+      c.sac[def.cle] = (c.sac[def.cle] ?? 0) + 1;
+      stock[def.cle]!--;
+      ctx.store.set("stock", stock);
+      ctx.broadcast("stock", stock);
+      return `${def.emoji} ${def.nom} sorti du coffre (${bd(def.prix)}). Il est dans ton sac.`;
+    });
+  });
+
+  ctx.onMessage("manger", z.object({ cle: z.string().max(40) }), (from, { cle: s }) => {
+    const def = snack(s);
+    if (!def) return;
+    operation(from, "partout", (c) => {
+      if ((c.sac[def.cle] ?? 0) < 1) return;
+      if (--c.sac[def.cle]! <= 0) delete c.sac[def.cle];
+      c.manges++;
+      ctx.broadcast("miam", { nom: nom(from), snack: def.nom, emoji: def.emoji });
+      return `${def.emoji} Miam. ${c.manges} snack${c.manges > 1 ? "s" : ""} mangé${c.manges > 1 ? "s" : ""} en tout.`;
+    });
+  });
+
+  ctx.onMessage("repas", z.object({}), (from) => {
+    operation(from, "guichet", (c) => {
+      const reste = digestion(c, Date.now());
+      if (reste > 0) return void repondre(from, false, `Le banquier digère encore ton dernier repas : reviens dans ${Math.ceil(reste / 60_000)} min.`);
+      const k = cours();
+      if (!k) return void repondre(from, false, "La marmite à gloubis n'est pas là : le banquier jeûne.");
+      const prix = prixRepas(k);
+      if (!payer(prix)) return void repondre(from, false, `Un repas coûte ${nombre(prix)} gloubis : la marmite n'en a pas assez.`);
+      c.centimes += REGLES.repas.gain;
+      c.repasA = Date.now();
+      dire(`Miam ! Merci ${nom(from)}, voilà tes ${REGLES.repas.gain / 100} B$.`);
+      return `Repas payé au banquier (${nombre(prix)} gloubis) : +${bd(REGLES.repas.gain)}. Tu as ${bd(c.centimes)}.`;
+    });
+  });
+
+  ctx.onMessage("pret", z.object({ montant: z.number().int() }), (from, { montant }) => {
+    if (!REGLES.prets.includes(montant)) return;
+    operation(from, "guichet", (c) => {
+      if (c.cheques.length >= REGLES.chequesMax) return void repondre(from, false, `Tu as déjà ${REGLES.chequesMax} chèques en cours : encaisses-en un d'abord.`);
+      if (cours() === undefined) return void repondre(from, false, "La marmite à gloubis n'est pas là : pas de prêt.");
+      ctx.emit("idle:rendre", { gloubis: montant });
+      c.cheques.push({ n: ++numeroCheque, montant });
+      ctx.store.set("cheques", numeroCheque);
+      dire(`${nom(from)} emprunte ${nombre(montant)} gloubis. Signez là. Et voilà votre chèque.`);
+      return `+${nombre(montant)} gloubis dans la marmite. Tu reçois le chèque n° ${numeroCheque} de -${nombre(montant)} gloubis.`;
+    });
+  });
+
+  ctx.onMessage("encaisser", z.object({ n: z.number().int() }), (from, { n }) => {
+    operation(from, "guichet", (c) => {
+      const i = c.cheques.findIndex((ch) => ch.n === n);
+      if (i < 0) return;
+      const { montant } = c.cheques[i]!;
+      if (!payer(montant)) return void repondre(from, false, `Chèque sans provision : il faut ${nombre(montant)} gloubis dans la marmite pour l'encaisser.`);
+      c.cheques.splice(i, 1);
+      return `Chèque n° ${n} encaissé : la marmite perd ${nombre(montant)} gloubis. Dette effacée !`;
+    });
+  });
+
+  // Réassort du coffre, et le banquier qui parle tout seul de temps en temps.
+  let depuisReassort = 0;
+  let depuisBonjour = 0;
+  ctx.on("tick", ({ dt }) => {
+    depuisReassort += dt;
+    depuisBonjour += dt;
+    if (depuisReassort >= REGLES.reassort) {
+      depuisReassort = 0;
+      let change = false;
+      for (const s of SNACKS) {
+        if ((stock[s.cle] ?? 0) < REGLES.stockMax) {
+          stock[s.cle] = (stock[s.cle] ?? 0) + 1;
+          change = true;
+        }
+      }
+      if (change) {
+        ctx.store.set("stock", stock);
+        ctx.broadcast("stock", stock);
+      }
+    }
+    if (depuisBonjour >= 45) {
+      depuisBonjour = 0;
+      const t = ctx.component("transform");
+      const quelquUn = ctx.world.query("player", "transform").some((id) => {
+        const p = t?.get(id);
+        return !!p && Math.hypot(p.x - GUICHET.x, p.z - GUICHET.z) < 10;
+      });
+      if (quelquUn) dire(DIT_BONJOUR[Math.floor(Math.random() * DIT_BONJOUR.length)]!);
+    }
+  });
+}
