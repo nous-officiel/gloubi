@@ -10,12 +10,19 @@
  *   limite les cadences).
  * - Les coureurs restent en troisième personne : clic pour capturer la souris, visée au centre
  *   de l'écran (comme le plugin combat, qui reste silencieux ici : le champ est hors du monde,
- *   il ne capture jamais la souris tout seul et ne tire pas).
- * - L'interface : un bandeau (phase, chrono, camp, score) ; les annonces passent par le chat ;
- *   les tirs des soldats et des mitrailleuses, l'explosion des bombes, font leur bruit.
+ *   il ne capture jamais la souris tout seul et ne tire pas). Les armes au fond de la tranchée
+ *   se ramassent ; touches 1, 2, 3 pour changer ; chaque tir laisse une traçante et un éclat de
+ *   bouche.
+ * - L'ambiance : casques Adrian (bleus) et Stahlhelm (gris) sur chaque tête au champ ; les tirs
+ *   des soldats et des mitrailleuses laissent des traçantes ; une bombe, c'est un flash, de la
+ *   terre qui gicle, un pan de fumée, une onde qui soulève la poussière et un souffle dans la
+ *   caméra.
+ * - L'interface : un bandeau (phase, chrono, camp, score, arme) ; les annonces passent par le
+ *   chat ; les tirs et les explosions font leur bruit.
  */
-import { Matrix, Vector3 } from "@babylonjs/core";
+import { Color3, MeshBuilder, type Mesh, Quaternion, StandardMaterial, TransformNode, Vector3, Matrix } from "@babylonjs/core";
 import type { ClientContext } from "@gloubi/client/context";
+import { ARMES } from "../combat/armes.js";
 import type {} from "../combat/types.js";
 import type {} from "../peeps/types.js";
 import type {} from "../physics/types.js";
@@ -76,7 +83,10 @@ export default function setup(ctx: ClientContext) {
       return;
     }
     const camp = ctx.component("camp").get(ctx.selfId)?.nom;
-    montrer(`⚔️ Traverse le no man's land, atteins la tranchée d'en face ! (${camp === "bleus" ? "uniforme français" : "uniforme allemand"})${score}\nClic pour capturer la souris, clic pour tirer.`);
+    const sac = ctx.component("sac").get(ctx.selfId);
+    const arme = sac ? ARMES[sac.arme] ?? ARMES[""]! : ARMES[""]!;
+    const muni = arme.sansMunitions ? "" : ` · ${sac!.munitions} munitions`;
+    montrer(`⚔️ Traverse le no man's land, atteins la tranchée d'en face ! (${camp === "bleus" ? "uniforme français" : "uniforme allemand"})${score}\n${arme.nom}${muni} — clic pour capturer la souris et tirer · 1, 2, 3 : changer d'arme`);
   });
 
   // --- Lancer --------------------------------------------------------------------------------------
@@ -211,16 +221,231 @@ export default function setup(ctx: ClientContext) {
     }
     if (coureur()) {
       viserEpaule();
-      if (tenu) tir.feu = true;
+      const now = performance.now();
+      const sac = ctx.component("sac").get(ctx.selfId);
+      if (tenu && sac && now >= prochainTir) {
+        const arme = ARMES[sac.arme] ?? ARMES[""]!;
+        prochainTir = now + Math.max(90, arme.cadence * 1000);
+        tir.feu = true;
+        tracerLocal(arme);
+      }
+    }
+  });
+  let prochainTir = 0;
+
+  // --- Les effets : traçantes, éclats de bouche, explosions ---------------------------------------------
+
+  const scene = ctx.scene;
+  const ephemeres: Array<{ meshes: Mesh[]; vie: number; fin: number; maj?: (k: number) => void }> = [];
+  const matEclat = new StandardMaterial("ms-éclat", scene);
+  matEclat.emissiveColor = new Color3(1, 0.9, 0.5);
+  matEclat.disableLighting = true;
+  const matFlash = new StandardMaterial("ms-flash", scene);
+  matFlash.emissiveColor = new Color3(1, 0.8, 0.3);
+  matFlash.disableLighting = true;
+  matFlash.alpha = 0.85;
+
+  const laisses = (meshes: Mesh[], vie: number, maj?: (k: number) => void) => {
+    for (const m of meshes) m.isPickable = false;
+    ephemeres.push({ meshes, vie, fin: performance.now() + vie, maj });
+  };
+
+  /** Une traçante, avec son éclat de bouche et son impact. */
+  function tracee(de: Vector3, vers: Vector3, touche: boolean) {
+    const dir = vers.subtract(de);
+    if (dir.lengthSquared() < 0.01) return;
+    dir.normalize();
+    const bouche = de.add(dir.scale(0.7)).add(new Vector3(dir.z, 0, -dir.x).scale(0.35));
+    const ligne = MeshBuilder.CreateLines("ms-trait", { points: [bouche, vers] }, scene);
+    ligne.color = new Color3(1, 0.95, 0.55);
+    const flash = MeshBuilder.CreateSphere("ms-bouche", { diameter: 0.3, segments: 5 }, scene);
+    flash.material = matFlash;
+    flash.position.copyFrom(bouche);
+    laisses([ligne, flash], 90);
+    if (touche) {
+      const eclat = MeshBuilder.CreateSphere("ms-impact", { diameter: 0.35, segments: 5 }, scene);
+      eclat.material = matEclat;
+      eclat.position.copyFrom(vers);
+      laisses([eclat], 120);
+    }
+  }
+
+  /** La traçante du tir d'un coureur : là où va cette balle (le serveur décide du reste). */
+  function tracerLocal(arme: (typeof ARMES)[string]) {
+    const p = ctx.pose(ctx.selfId);
+    if (!p) return;
+    const de = camera.target;
+    const q: { from: Vector3; to: Vector3; ignore: string[]; hit?: { x: number; y: number; z: number } } = {
+      from: de.clone(),
+      to: de.add(regard.scale(arme.portee || 5)),
+      ignore: sonGroupe(),
+    };
+    ctx.emit("physics:raycast", q as never);
+    const bout = q.hit ?? q.to;
+    tracee(new Vector3(p.x, p.y, p.z), new Vector3(bout.x, bout.y, bout.z), !!q.hit);
+  }
+
+  /** Une explosion : le flash, la terre qui gicle, la fumée, l'onde de poussière, le souffle. */
+  function explosion(x: number, y: number, z: number, r: number) {
+    const flash = MeshBuilder.CreateSphere("ms-boum-flash", { diameter: r, segments: 10 }, scene);
+    const mat = new StandardMaterial("ms-boum-flash-mat", scene);
+    mat.emissiveColor = new Color3(1, 0.75, 0.25);
+    mat.disableLighting = true;
+    mat.alpha = 0.9;
+    flash.material = mat;
+    flash.position.set(x, y, z);
+    const fumees: Mesh[] = [];
+    for (let i = 0; i < 4; i++) {
+      const f = MeshBuilder.CreateSphere("ms-boum-fumee", { diameter: r * (0.7 + Math.random() * 0.5), segments: 8 }, scene);
+      const mf = new StandardMaterial(`ms-boum-fumee-mat${i}`, scene);
+      mf.emissiveColor = new Color3(0.22, 0.21, 0.19);
+      mf.disableLighting = true;
+      mf.alpha = 0.65;
+      f.material = mf;
+      f.position.set(x + (Math.random() - 0.5) * r, y + 1 + Math.random() * 2, z + (Math.random() - 0.5) * r);
+      fumees.push(f);
+    }
+    const onde = MeshBuilder.CreateTorus("ms-boum-onde", { diameter: r, thickness: r * 0.12, tessellation: 32 }, scene);
+    const mo = new StandardMaterial("ms-boum-onde-mat", scene);
+    mo.emissiveColor = new Color3(0.45, 0.4, 0.32);
+    mo.disableLighting = true;
+    mo.alpha = 0.5;
+    onde.material = mo;
+    onde.position.set(x, ORIGINE.y + 0.1, z);
+    const terre: Array<{ m: Mesh; vx: number; vy: number; vz: number }> = [];
+    for (let i = 0; i < 7; i++) {
+      const t = MeshBuilder.CreateSphere("ms-boum-terre", { diameter: 0.3 + Math.random() * 0.5, segments: 5 }, scene);
+      const mt = new StandardMaterial(`ms-boum-terre-mat${i}`, scene);
+      mt.emissiveColor = new Color3(0.16, 0.13, 0.09);
+      mt.disableLighting = true;
+      t.material = mt;
+      t.position.set(x, y - 0.5, z);
+      const a = Math.random() * Math.PI * 2;
+      const v = 4 + Math.random() * 6;
+      terre.push({ m: t, vx: Math.sin(a) * v, vy: 7 + Math.random() * 7, vz: Math.cos(a) * v });
+    }
+    laisses([flash], 320, (k) => {
+      const e = r * (0.4 + 1.1 * Math.sqrt(k));
+      flash.scaling.set(e / r, (e / r) * 0.9, e / r);
+      mat.alpha = 0.9 * (1 - k);
+    });
+    laisses(fumees, 1900, (k) => {
+      fumees.forEach((f, i) => {
+        f.position.y += 0.014 + i * 0.002;
+        const e = 1 + k * 1.6;
+        f.scaling.set(e, e, e);
+        (f.material as StandardMaterial).alpha = 0.65 * (1 - k);
+      });
+    });
+    laisses([onde], 420, (k) => {
+      const e = r * (0.6 + 1.8 * k);
+      onde.scaling.set(e / r, 1, e / r);
+      mo.alpha = 0.5 * (1 - k);
+    });
+    laisses(
+      terre.map((t) => t.m),
+      800,
+      (k) => {
+        for (const t of terre) {
+          t.vy -= 0.5;
+          t.m.position.x += t.vx * 0.016;
+          t.m.position.y += t.vy * 0.016;
+          t.m.position.z += t.vz * 0.016;
+          if (t.m.position.y < ORIGINE.y) t.m.position.y = ORIGINE.y;
+          (t.m.material as StandardMaterial).alpha = 1 - k;
+        }
+      },
+    );
+    // Le souffle : la caméra tremble d'autant moins qu'on est loin.
+    const moi = ctx.pose(ctx.selfId);
+    if (moi) {
+      const d = Math.hypot(moi.x - x, moi.y - y, moi.z - z);
+      souffle = Math.min(1, souffle + Math.max(0, 1 - d / (r * 7)));
+    }
+  }
+
+  let souffle = 0;
+  ctx.onFrame(() => {
+    const now = performance.now();
+    for (let i = ephemeres.length - 1; i >= 0; i--) {
+      const e = ephemeres[i]!;
+      e.maj?.(Math.min(1, Math.max(0, 1 - (e.fin - now) / e.vie)));
+      if (now >= e.fin) {
+        for (const m of e.meshes) {
+          m.material?.dispose();
+          m.dispose();
+        }
+        ephemeres.splice(i, 1);
+      }
+    }
+    if (souffle > 0) {
+      souffle = Math.max(0, souffle - 0.03);
+      camera.target.addInPlaceFromFloats((Math.random() - 0.5) * souffle * 0.5, (Math.random() - 0.5) * souffle * 0.4, (Math.random() - 0.5) * souffle * 0.5);
     }
   });
 
-  // --- Les bruits de la bataille -----------------------------------------------------------------------
-
-  ctx.onMessage("tir-pnj", (m: { de: string }) => {
+  ctx.onMessage<{ de: string; x: number; y: number; z: number; hx: number; hy: number; hz: number; touche: boolean }>("tir-pnj", (m) => {
+    const p = ctx.pose(m.de);
+    if (p) tracee(new Vector3(p.x, p.y, p.z), new Vector3(m.hx, m.hy, m.hz), m.touche);
     ctx.emit("son:jouer", { son: "tir", sur: m.de, volume: 0.5 });
   });
-  ctx.onMessage("boum", () => {
+  ctx.onMessage<{ x: number; y: number; z: number; r: number }>("boum", (m) => {
     ctx.emit("son:jouer", { son: "explosion", volume: 0.9 });
+    explosion(m.x, m.y, m.z, m.r);
+  });
+
+  // --- Les casques : Adrian pour les Bleus, Stahlhelm pour les Gris -------------------------------------
+
+  const matAdrian = new StandardMaterial("ms-adrian", scene);
+  matAdrian.diffuseColor = new Color3(0.25, 0.3, 0.34);
+  matAdrian.specularColor = new Color3(0.1, 0.1, 0.1);
+  const matStahlhelm = new StandardMaterial("ms-stahlhelm", scene);
+  matStahlhelm.diffuseColor = new Color3(0.28, 0.29, 0.24);
+  matStahlhelm.specularColor = new Color3(0.1, 0.1, 0.1);
+
+  /** Un casque complet, orienté comme la tête qui le porte (le nœud suit ensuite la pose). */
+  function creerCasque(camp: string): TransformNode {
+    const noeud = new TransformNode(`ms-casque-${camp}-${casques.size}`, scene);
+    noeud.rotationQuaternion = new Quaternion();
+    const calotte = MeshBuilder.CreateSphere("ms-calotte", { diameter: 0.72, segments: 10 }, scene);
+    calotte.material = camp === "bleus" ? matAdrian : matStahlhelm;
+    calotte.scaling.set(1, 0.82, 1.12);
+    calotte.position.y = 0.12;
+    const bord = MeshBuilder.CreateTorus("ms-bord", { diameter: 0.76, thickness: 0.07, tessellation: 20 }, scene);
+    bord.material = calotte.material;
+    bord.scaling.set(1.05, 1, 1.18);
+    bord.position.y = -0.05;
+    calotte.parent = noeud;
+    bord.parent = noeud;
+    if (camp === "bleus") {
+      // La crête de l'Adrian.
+      const crete = MeshBuilder.CreateBox("ms-crete", { width: 0.07, height: 0.14, depth: 0.5 }, scene);
+      crete.material = matAdrian;
+      crete.position.y = 0.34;
+      crete.parent = noeud;
+    }
+    return noeud;
+  }
+
+  const casques = new Map<string, TransformNode>();
+  const poseCasque = { x: 0, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 1 };
+  ctx.onFrame(() => {
+    for (const [id, camp] of ctx.component("camp").entries()) {
+      const p = ctx.pose(id, poseCasque);
+      if (!p) continue;
+      let n = casques.get(id);
+      if (!n) {
+        n = creerCasque(camp.nom);
+        casques.set(id, n);
+      }
+      n.position.set(p.x, p.y + 0.28, p.z);
+      n.rotationQuaternion!.set(p.qx, p.qy, p.qz, p.qw).normalize();
+    }
+    for (const [id, n] of casques) {
+      if (!ctx.component("camp").get(id)) {
+        n.dispose(false, true);
+        casques.delete(id);
+      }
+    }
   });
 }

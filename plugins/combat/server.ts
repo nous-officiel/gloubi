@@ -52,6 +52,7 @@ const VITRINE: Record<string, { echelle: number; dy: number; couleur: string }> 
 };
 /** Les objets uniques sans modèle 3D : une forme. */
 const FORMES: Record<string, { kind: string; sx: number; sy: number; sz: number; color: string }> = {
+  fusil: { kind: "cylinder", sx: 0.13, sy: 1.5, sz: 0.13, color: "#5d4a33" },
   diapason: { kind: "cone", sx: 0.25, sy: 0.9, sz: 0.5, color: "#d9d9e6" },
   cape: { kind: "cone", sx: 0.9, sy: 1, sz: 0.25, color: "#b3122e" },
 };

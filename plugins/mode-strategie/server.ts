@@ -7,15 +7,22 @@
  *   part de sa propre tranchée. Le lanceur devient le **meneur** : il n'est pas un coureur, il
  *   flotte au-dessus du champ (pesanteur 0), voit tout du dessus (le client passe la caméra en vue
  *   de兹dessus) et doit **empêcher les coureurs d'atteindre la tranchée d'en face**.
- * - Les coureurs, en troisième personne, doivent **traverser le no man's land** sous les balles.
+ * - Les coureurs, en troisième personne, doivent **traverser le no man's land** sous les balles,
+ *   en ramassant les armes posées dans leur tranchée pour abattre les vagues d'en face.
  *   Arrivé dans la tranchée d'en face, un coureur est téléporté à la tribune : spectateur en vue
  *   libre de la fin de la partie. **La partie est finie quand tous les coureurs ont traversé** (ou
  *   au bout de DUREE : le front a tenu, le meneur gagne).
  * - Les outils du meneur (au curseur, côté client) : **salve de bombes** au clic (un cercle rouge
  *   marque le point d'impact BOMBE.delai secondes avant l'explosion, qui blesse et projette tout
- *   ce qui a des pv autour), **vagues de soldats** (touche J : ils traquent les coureurs), et
- *   **mitrailleuses** (touche K : elles tirent toutes seules sur le coureur le plus proche ; les
+ *   ce qui a des pv autour, et creuse un cratère), **vagues de soldats** (touche J : des
+ *   Stosstrupp casqués, fusil au poing, qui traquent les coureurs), et **mitrailleuses** (touche K :
+ *   trépied, bouclier et canon ; elles tirent toutes seules sur le coureur le plus proche ; les
  *   coureurs peuvent les détruire, elles portent `vie`).
+ * - Le terrain : de la boue striée, des cratères, des ceintures de barbelés, des arbres
+ *   déchiquetés, des ruines, des colonnes de fumée à l'horizon, et deux tranchées à passerelles,
+ *   marches de tir, sacs de sable crénelés, parois de planches et échelles.
+ * - L'arsenal au fond de chaque tranchée (ARSENAL) : fusils Lebel, mitraillette, pistolet,
+ *   munitions et soin — les coureurs tirent (touches 1, 2, 3 pour changer d'arme).
  * - Le champ est « hors du monde » (physics/planete.ts : une poche plate, on ne peut y arriver
  *   qu'en y étant téléporté). Le plugin combat y laisse tirer et blesser pendant la bataille
  *   (`combat:zone`), et un coureur mort reprend sa place dans sa tranchée (`combat:reapparition`).
@@ -31,10 +38,12 @@ import type {} from "../peeps/types.js";
 import type {} from "../physics/types.js";
 import type {} from "../render/types.js";
 import {
+  ARSENAL,
   BALLE,
   BLEUS,
   BOMBE,
   BOMBE_EVERY,
+  CICATRICES,
   DUREE,
   DECOMPTE,
   dansLeChamp,
@@ -162,6 +171,11 @@ export default function setup(ctx: ServerContext) {
     return id;
   }
 
+  /** Un élément couché (fils de fer, passerelles, troncs, canons) : direction `rot`, longueur `long`. */
+  function couche(x: number, y: number, z: number, long: number, ep: number, color: string, rot: number, o: { solide?: boolean | "invisible"; pente?: number } = {}): string {
+    return bloc(x, y, z, ep, long, ep, color, { kind: "cylinder", rot, pente: o.pente ?? Math.PI / 2, solide: o.solide });
+  }
+
   function lumiere(x: number, y: number, z: number) {
     bloc(x, y - 2, z, 0.12, 4, 0.12, "#3d3226", { kind: "cylinder" });
     const id = bloc(x, y, z, 0.3, 0.3, 0.3, "#ffd9a0", { kind: "sphere", glow: 1, solide: false });
@@ -174,19 +188,116 @@ export default function setup(ctx: ServerContext) {
     ctx.component("butin")?.add(id, { sorte, retour: 45, attente: 0 });
   }
 
-  /** Une tranchée : plancher, parapet de sacs de sable (avec des créneaux), dossier de planches. */
+  /** Un cratère d'obus : un bourrelet de terre, un fond sombre, parfois de la boue liquide. */
+  function crater(x: number, z: number, r: number): string[] {
+    const ids = [
+      bloc(x, 0.3, z, r * 2.3, 0.5, r * 2.3, "#5d4c33", { kind: "torus", solide: false }),
+      bloc(x, 0.04, z, r * 2, 0.1, r * 2, "#382e20", { kind: "ellipsoid", solide: false }),
+    ];
+    if (Math.random() < 0.35) ids.push(bloc(x + (Math.random() - 0.5) * r, 0.07, z + (Math.random() - 0.5) * r, r * 1.1, 0.12, r * 1.1, "#2e3a32", { kind: "ellipsoid", solide: false, glow: 0.05 }));
+    return ids;
+  }
+
+  /** Une ceinture de barbelés : piquets en X, trois fils de travers, et des rouleaux sur le flanc. */
+  function barbeles(z: number, de: number, a: number) {
+    for (let x = de; x <= a; x += 4.5) {
+      const wob = Math.sin(x * 0.35) * 0.8;
+      for (const s of [-1, 1]) {
+        bloc(x, 0.7, z + wob, 0.14, 1.6, 0.14, "#4d3a28", { kind: "cylinder", pente: s * 0.4, solide: false });
+      }
+    }
+    const mil = (de + a) / 2;
+    for (const [h, ep] of [[0.45, 0.045], [0.85, 0.045], [1.2, 0.055]] as const) {
+      couche(mil, h, z + Math.sin(mil * 0.35) * 0.4, a - de, ep, "#33302b", Math.PI / 2, { solide: false });
+    }
+    for (let x = de + 1; x < a; x += 2.6) {
+      bloc(x, 0.55, z + Math.sin(x * 0.35) * 0.8, 1.35, 0.045, 1.35, "#33302b", { kind: "torus", pente: Math.PI / 2 + (Math.random() - 0.5) * 0.3, solide: false });
+    }
+  }
+
+  /** Un arbre déchiqueté : un tronc penché, une pointe éclatée, des moignons de branches. */
+  function arbreMort(x: number, z: number) {
+    const h = 4.5 + Math.random() * 3.5;
+    const pen = (Math.random() - 0.5) * 0.3;
+    const rot = Math.random() * Math.PI * 2;
+    bloc(x, h / 2, z, 0.44, h, 0.44, "#4a3826", { kind: "cylinder", rot, pente: pen });
+    bloc(x, h + 0.5, z, 0.52, 1.1, 0.52, "#3d2e1f", { kind: "cone", rot, pente: -pen * 2, solide: false });
+    for (let i = 0; i < 2; i++) {
+      const rotB = Math.random() * Math.PI * 2;
+      const hb = h * (0.45 + Math.random() * 0.3);
+      couche(x + Math.sin(rotB) * 0.3, hb, z + Math.cos(rotB) * 0.3, 1 + Math.random() * 0.8, 0.13, "#3d2e1f", rotB, { solide: false, pente: Math.PI / 2 + (Math.random() - 0.5) * 0.7 });
+    }
+  }
+
+  /** Une souche et son pointe cassée, un tronc tombé en travers de la boue. */
+  function souche(x: number, z: number) {
+    bloc(x, 0.4, z, 0.55, 0.8, 0.55, "#4a3826", { kind: "cylinder", rot: Math.random() * 3 });
+    bloc(x, 1, z, 0.5, 0.6, 0.5, "#3d2e1f", { kind: "cone", solide: false, rot: Math.random() * 3 });
+  }
+
+  function troncCouche(x: number, z: number) {
+    const long = 5 + Math.random() * 3;
+    couche(x, 0.35, z, long, 0.5, "#4a3826", Math.random() * Math.PI * 2);
+    bloc(x + (Math.random() - 0.5) * long * 0.4, 0.3, z + (Math.random() - 0.5) * 1.5, 0.7, 0.6, 0.7, "#5d4c33", { kind: "ellipsoid", solide: false });
+  }
+
+  /** Un mur en ruine : des pans, un trou béant, des gravats au pied. */
+  function ruine(x: number, z: number) {
+    const rot = Math.random() * Math.PI;
+    const haut = 1.6 + Math.random() * 1.4;
+    const long = 5 + Math.random() * 4;
+    const dx = Math.sin(rot);
+    const dz = Math.cos(rot);
+    bloc(x - dx * long * 0.3, haut / 2, z - dz * long * 0.3, long * 0.45, haut, 0.55, "#8a8172", { rot: rot + Math.PI / 2 });
+    bloc(x + dx * long * 0.35, (haut / 2) * 0.7, z + dz * long * 0.35, long * 0.3, haut * 0.7, 0.55, "#7d7466", { rot: rot + Math.PI / 2 });
+    for (let i = 0; i < 5; i++) {
+      const d = (Math.random() - 0.5) * long;
+      bloc(x + dx * d + (Math.random() - 0.5), 0.25, z + dz * d + (Math.random() - 0.5), 0.4 + Math.random() * 0.6, 0.3 + Math.random() * 0.3, 0.4 + Math.random() * 0.6, "#6d655a", { solide: false, rot: Math.random() * 3 });
+    }
+  }
+
+  /** Une colonne de fumée à l'horizon : le bombardement continue ailleurs. */
+  function colonneFumee(x: number, z: number) {
+    for (let i = 0; i < 6; i++) {
+      const r = 2 + i * 1.3;
+      bloc(x + (Math.random() - 0.5) * i, 1.5 + i * 3.4, z + (Math.random() - 0.5) * i, r, r * 1.2, r, i % 2 ? "#4a4640" : "#5a564f", { kind: "ellipsoid", solide: false });
+    }
+  }
+
+  /** Une tranchée : passerelle de planches, marche de tir, parapet de sacs crénelé, parois gazonnées de planches, échelles. */
   function trancheeDecors(camp: CampT) {
     const z = camp.z;
     const versEnnemi = Math.sign(0 - z) || 1;
-    bloc(0, 0.02, z, LARG - 10, 0.08, 2.6, "#6d5335", { solide: false });
-    for (let x = -LARG / 2 + 4; x <= LARG / 2 - 4; x += 3.2) {
-      if (Math.random() < 0.3) continue; // un créneau : on peut monter tirer
-      const jz = jzDe(x, z);
-      bloc(x + (Math.random() - 0.5), 0.55, jz + versEnnemi * 1.4, 2.6, 1.1, 0.9, "#a08f66", { rot: (Math.random() - 0.5) * 0.3 });
-      if (Math.random() < 0.45) bloc(x + (Math.random() - 0.5), 0.3, jz - versEnnemi * 1.6, 2.6, 0.6, 0.35, "#7a5f3f", { rot: (Math.random() - 0.5) * 0.4 });
+    for (let x = -LARG / 2 + 4; x <= LARG / 2 - 4; x += 1.4) {
+      if (Math.random() < 0.12) continue;
+      bloc(x + (Math.random() - 0.5) * 0.2, 0.05, jzDe(x, z), 1.2, 0.08, 2.2, "#6d5335", { solide: false, rot: (Math.random() - 0.5) * 0.15 });
     }
-    for (let x = -LARG / 2 + 5; x <= LARG / 2 - 5; x += 6) {
-      bloc(x, 1, jzDe(x, z) - versEnnemi * 2.4, 0.22, 2.2, 0.22, "#4d3a28", { kind: "cylinder", rot: (Math.random() - 0.5) * 0.3 });
+    // La marche de tir, côté ennemi : on monte dessus pour tirer au-dessus du parapet.
+    bloc(0, 0.22, jzDe(0, z) + versEnnemi * 0.8, LARG - 10, 0.44, 1, "#6a5a40");
+    // Le parapet : des sacs de sable individuels, crénelés.
+    for (let x = -LARG / 2 + 4; x <= LARG / 2 - 4; x += 1.2) {
+      if (Math.random() < 0.25) continue; // un créneau : on peut monter tirer
+      const jz = jzDe(x, z) + versEnnemi * 1.5;
+      const deux = Math.random() < 0.5;
+      bloc(x + (Math.random() - 0.5) * 0.4, 0.28, jz + (Math.random() - 0.5) * 0.3, 1, 0.44, 0.6, "#a08f66", { rot: (Math.random() - 0.5) * 0.35, pente: (Math.random() - 0.5) * 0.12 });
+      if (deux) bloc(x + (Math.random() - 0.5) * 0.4, 0.68, jz + (Math.random() - 0.5) * 0.35, 0.95, 0.42, 0.55, "#96855e", { solide: false, rot: (Math.random() - 0.5) * 0.4 });
+    }
+    // Les parois doublées de planches, avec leurs poteaux.
+    for (let x = -LARG / 2 + 4; x <= LARG / 2 - 4; x += 1.8) {
+      bloc(x, 0.55, jzDe(x, z) + versEnnemi * 1.1, 0.55, 1.1, 0.09, "#5d4a33", { solide: false, rot: (Math.random() - 0.5) * 0.2 });
+      if (Math.random() < 0.5) bloc(x + 0.9, 0.7, jzDe(x, z) + versEnnemi * 1.3, 0.16, 1.5, 0.16, "#4d3a28", { kind: "cylinder", solide: false });
+    }
+    // Des échelles pour sortir vite (et une, cassée).
+    for (let x = -LARG / 2 + 8; x <= LARG / 2 - 8; x += 14) {
+      const jz = jzDe(x, z) - versEnnemi * 1.6;
+      const pen = -versEnnemi * 0.22;
+      const cassee = Math.random() < 0.25;
+      for (const s of [-0.32, 0.32]) {
+        bloc(x + s, 1, jz, 0.08, 2.3, 0.08, "#5d4a33", { kind: "cylinder", pente: pen, solide: false });
+      }
+      for (const h of cassee ? [0.6, 1.2] : [0.6, 1.2, 1.8]) {
+        bloc(x, h, jz + versEnnemi * h * 0.22, 0.75, 0.06, 0.06, "#5d4a33", { solide: false });
+      }
     }
     // Le drapeau du camp, au centre.
     bloc(0, 3.2, z, 0.14, 6.4, 0.14, "#3d3226", { kind: "cylinder" });
@@ -214,43 +325,42 @@ export default function setup(ctx: ServerContext) {
   function construireChamp() {
     if (construit) return;
     construit = true;
-    // Le sol de boue, un peu plus grand que le champ.
+    // Le sol de boue, strié de plaques plus sombres (la pluie, les pas).
     bloc(0, -0.5, 0, LARG + 30, 1, LONG + 30, "#6a5a40");
+    for (let i = 0; i < 40; i++) {
+      const x = (Math.random() - 0.5) * (LARG + 20);
+      const z = (Math.random() - 0.5) * (LONG + 20);
+      bloc(x, 0.03, z, 2 + Math.random() * 5, 0.08, 2 + Math.random() * 5, "#5d4c36", { kind: "ellipsoid", solide: false });
+    }
     // Les trous d'obus du no man's land (décor : on se cachera quand même dedans, à flanc).
-    for (let i = 0; i < 16; i++) {
-      const x = (Math.random() - 0.5) * (LARG - 12);
-      const z = (Math.random() - 0.5) * (LONG - 40);
-      bloc(x, 0.04, z, 2 + Math.random() * 3.5, 0.3, 2 + Math.random() * 3.5, "#4c3f2c", { kind: "ellipsoid", solide: false });
+    for (let i = 0; i < 18; i++) {
+      crater((Math.random() - 0.5) * (LARG - 8), (Math.random() - 0.5) * (LONG - 26), 1.5 + Math.random() * 2.5);
     }
-    // Les barbelés : trois lignes clairsemées (décor : on passe, mais on n'est pas des chars).
-    for (const z of [-13, 0, 13]) {
-      for (let x = -LARG / 2 + 3; x <= LARG / 2 - 3; x += 6) {
-        bloc(x, 0.6, z + Math.sin(x * 0.2) * 1.5, 0.1, 1.2, 0.1, "#3d3226", { kind: "cylinder", solide: false });
-      }
-      for (const h of [0.5, 0.95]) bloc(0, h, z, LARG - 6, 0.04, 0.04, "#2f2b26", { solide: false });
-    }
-    // Arbres morts et murs en ruine.
-    for (let i = 0; i < 7; i++) {
+    // Les ceintures de barbelés : trois lignes au centre, une devant chaque tranchée.
+    for (const z of [-14, 0, 14]) barbeles(z, -LARG / 2 + 3, LARG / 2 - 3);
+    barbeles(-20.5, -LARG / 2 + 2, LARG / 2 - 2);
+    barbeles(20.5, -LARG / 2 + 2, LARG / 2 - 2);
+    // Arbres déchiquetés, souches, troncs tombés.
+    for (let i = 0; i < 8; i++) arbreMort((Math.random() - 0.5) * (LARG - 12), (Math.random() - 0.5) * (LONG - 40));
+    for (let i = 0; i < 6; i++) souche((Math.random() - 0.5) * (LARG - 10), (Math.random() - 0.5) * (LONG - 34));
+    for (let i = 0; i < 4; i++) troncCouche((Math.random() - 0.5) * (LARG - 14), (Math.random() - 0.5) * (LONG - 44));
+    // Murs en ruine et gravats, colonnes de fumée à l'horizon.
+    for (let i = 0; i < 4; i++) ruine((Math.random() - 0.5) * (LARG - 16), (Math.random() - 0.5) * (LONG - 46));
+    colonneFumee(-(LARG / 2 + 11), -LONG / 4);
+    colonneFumee(LARG / 2 + 10, LONG / 3);
+    // Des caisses de ravitaillement et des obus non explosés, éparpillés.
+    for (let i = 0; i < 10; i++) {
       const x = (Math.random() - 0.5) * (LARG - 14);
-      const z = (Math.random() - 0.5) * (LONG - 44);
-      bloc(x, 1.6, z, 0.35, 5 + Math.random() * 3, 0.35, "#4d3a28", { kind: "cylinder", solide: false, pente: (Math.random() - 0.5) * 0.5 });
-    }
-    for (let i = 0; i < 4; i++) {
-      const x = (Math.random() - 0.5) * (LARG - 20);
-      const z = (Math.random() - 0.5) * (LONG - 50);
-      bloc(x, 1, z, 5 + Math.random() * 4, 2 + Math.random(), 0.5, "#8a8172", { rot: Math.random() * Math.PI });
+      const z = (Math.random() - 0.5) * (LONG - 40);
+      bloc(x, 0.35, z, 1 + Math.random() * 0.8, 0.7, 0.7, "#5d4a33", { rot: Math.random() * 3 });
+      if (Math.random() < 0.5) couche(x + 1.5, 0.14, z + 1, 1.1, 0.18, "#33302b", Math.random() * 3, { solide: false });
     }
     trancheeDecors(BLEUS);
     trancheeDecors(GRIS);
     tribuneDecors();
-    // De quoi s'équiper dans chaque tranchée.
+    // L'arsenal au fond de chaque tranchée : deux fusils, une mitraillette, un pistolet, des munitions, un soin.
     for (const camp of CAMPS) {
-      const z = camp.z;
-      butin(-6, z, "mitraillette");
-      butin(6, z, "pistolet");
-      butin(-12, z, "munitions");
-      butin(12, z, "munitions");
-      butin(0, z, "soin");
+      ARSENAL.forEach((sorte, i) => butin(-14 + i * 4, camp.z + (i % 2 ? 0.6 : -0.6), sorte));
     }
     // Quelques lampadaires de campagne : le champ est « hors du monde », le ciel n'y monte pas.
     for (const [x, z] of [[-LARG / 3, -LONG / 3], [LARG / 3, -LONG / 3], [-LARG / 3, LONG / 3], [LARG / 3, LONG / 3], [0, -22], [0, 22]] as const) {
@@ -276,8 +386,12 @@ export default function setup(ctx: ServerContext) {
     prochainTir: number;
     /** Le point du no man's land qu'il traque. */
     poste: { x: number; z: number };
+    /** La direction à laquelle il regarde (son casque et son fusil la suivent). */
+    yaw: number;
   }
   const soldats = new Map<string, Soldat>();
+  /** L'équipement suivi de chaque soldat : le casque, et le fusil qu'il tient devant lui. */
+  const tenues = new Map<string, { dome: string; brim: string; fusil: string }>();
 
   function soldat(x: number, z: number) {
     const id = ctx.world.create();
@@ -286,7 +400,29 @@ export default function setup(ctx: ServerContext) {
     ctx.component("body")?.add(id, { shape: "capsule", sx: 0.6, sy: 1.3, sz: 0.6, mass: 1.2, lockRotation: true });
     ctx.component("move")?.add(id, { x: 0, y: 0, z: 0, speed: 3 + Math.random() * 1.2 });
     ctx.component("vie")?.add(id, { pv: PV_SOLDAT, max: PV_SOLDAT, nom: "Stosstrupp" });
-    soldats.set(id, { decision: Math.random() * REFLEXION, prochainTir: 0, poste: { x, z } });
+    tenues.set(id, {
+      dome: bloc(0, 2.25, 0, 0.72, 0.5, 0.8, "#4c5044", { kind: "ellipsoid", solide: false }),
+      brim: bloc(0, 2.02, 0, 0.85, 0.09, 0.95, "#3d4037", { kind: "torus", solide: false }),
+      fusil: couche(0, 1.65, 0.55, 1.5, 0.09, "#3d2e1f", 0, { solide: false }),
+    });
+    soldats.set(id, { decision: Math.random() * REFLEXION, prochainTir: 0, poste: { x, z }, yaw: 0 });
+  }
+
+  /** Le casque et le fusil d'un soldat suivent sa position et sa direction. */
+  function suivreTenue(id: string, s: Soldat) {
+    const t = T().get(id);
+    const tenue = tenues.get(id);
+    if (!t || !tenue) return;
+    const q = Quaternion.RotationYawPitchRoll(s.yaw, 0, 0);
+    const pose = { x: t.x, y: t.y, z: t.z, qx: q.x, qy: q.y, qz: q.z, qw: q.w };
+    for (const [eid, dx, dy, dz] of [
+      [tenue.dome, 0, 0.75, 0],
+      [tenue.brim, 0, 0.52, 0],
+      [tenue.fusil, Math.sin(s.yaw) * 0.55, 0.15, Math.cos(s.yaw) * 0.55],
+    ] as const) {
+      const et = T().get(eid);
+      if (et) Object.assign(et, { x: pose.x + dx, y: pose.y + dy, z: pose.z + dz, qx: pose.qx, qy: pose.qy, qz: pose.qz, qw: pose.qw });
+    }
   }
 
   /** Le coureur le plus proche d'un point (les spectateurs et le meneur ne comptent pas). */
@@ -306,7 +442,7 @@ export default function setup(ctx: ServerContext) {
     const bout = rater
       ? { x: ct.x + (Math.random() - 0.5) * 5, y: ct.y, z: ct.z + (Math.random() - 0.5) * 5 }
       : { x: ct.x, y: ct.y, z: ct.z };
-    ctx.broadcast("tir-pnj", { de: id, x: de.x, y: de.y, z: de.z, hx: bout.x, hy: bout.y, hz: bout.z });
+    ctx.broadcast("tir-pnj", { de: id, x: de.x, y: de.y, z: de.z, hx: bout.x, hy: bout.y, hz: bout.z, touche: !rater });
     if (!rater) {
       const [bas, haut] = balle;
       ctx.emit("combat:degats", { id: cibleId, montant: bas! + Math.random() * (haut! - bas!), par: id, cause: "tir", arme: "fusil" });
@@ -317,6 +453,7 @@ export default function setup(ctx: ServerContext) {
   function animer(dt: number) {
     const moves = ctx.component("move");
     for (const [id, s] of soldats) {
+      suivreTenue(id, s);
       s.decision -= dt;
       if (s.decision > 0) continue;
       s.decision = REFLEXION;
@@ -326,10 +463,11 @@ export default function setup(ctx: ServerContext) {
       const vue = coureurProche(t);
       const de = { x: t.x, y: t.y + 1, z: t.z };
       if (vue && vue.d < TIR && vueLibre(de, { x: vue.p.x, y: vue.p.y + 0.8, z: vue.p.z }, [...groupe(id), ...groupe(vue.id)])) {
-        // Un coureur en vue : on s'arrête et on tire.
+        // Un coureur en vue : on s'arrête, on lui fait face et on tire.
         m.x = 0;
         m.y = 0;
         m.z = 0;
+        s.yaw = Math.atan2(vue.p.x - t.x, vue.p.z - t.z);
         if (temps >= s.prochainTir) s.prochainTir = tirerSur(id, de, vue.id, vue.p, BALLE, 1.3);
       } else {
         // Sinon on traque : vers le coureur le plus proche s'il est repéré, sinon vers son poste
@@ -352,6 +490,7 @@ export default function setup(ctx: ServerContext) {
         m.x = dx / n;
         m.y = 0;
         m.z = dz / n;
+        s.yaw = Math.atan2(dx, dz);
       }
     }
   }
@@ -369,6 +508,14 @@ export default function setup(ctx: ServerContext) {
     ctx.component("shape")?.add(id, { kind: "cylinder", sx: 0.7, sy: 0.9, sz: 0.7, color: "#2f2b26" });
     ctx.component("body")?.add(id, { shape: "cylinder", sx: 0.7, sy: 0.9, sz: 0.7, mass: 0 });
     ctx.component("vie")?.add(id, { pv: MITR_PV, max: MITR_PV, nom: "Mitrailleuse" });
+    // Le trépied, le canon pointé vers le no man's land, le bouclier et la caisse de munitions.
+    const rot = Math.atan2(-x, -z);
+    for (const s of [0, (2 * Math.PI) / 3, (4 * Math.PI) / 3]) {
+      couche(x + Math.sin(s) * 0.5, 0.45, z + Math.cos(s) * 0.5, 1.3, 0.09, "#4d3a28", s, { solide: false, pente: Math.PI / 2 - 0.7 });
+    }
+    couche(x + Math.sin(rot) * 0.8, 1.35, z + Math.cos(rot) * 0.8, 1.6, 0.14, "#2f2b26", rot, { solide: false, pente: Math.PI / 2 - 0.12 });
+    bloc(x - Math.sin(rot) * 0.45, 1.25, z - Math.cos(rot) * 0.45, 1.1, 0.9, 0.07, "#5d5648", { solide: false, rot });
+    bloc(x + (Math.random() - 0.5), 0.35, z + (Math.random() - 0.5), 0.8, 0.6, 0.5, "#5d4a33", { solide: false, rot: Math.random() * 3 });
     mitrailleuses.set(id, { prochainTir: 0 });
   }
 
@@ -396,6 +543,8 @@ export default function setup(ctx: ServerContext) {
   /** Les salves en attente : le point d'impact est marqué BOMBE.delai secondes avant d'exploser. */
   const bombes: Array<{ x: number; z: number; a: number; marque: string }> = [];
   let derniereBombe = -100;
+  /** Les cratères laissés sur le champ par les explosions (les plus vieux s'effacent). */
+  const cicatrices: string[] = [];
 
   function bombe(x: number, z: number) {
     const marque = ctx.world.create();
@@ -412,6 +561,8 @@ export default function setup(ctx: ServerContext) {
       ctx.world.destroy(b.marque);
       const p = { x: ORIGINE.x + b.x, y: ORIGINE.y + 1, z: ORIGINE.z + b.z };
       ctx.broadcast("boum", { x: p.x, y: p.y, z: p.z, r: BOMBE.rayon });
+      cicatrices.push(...crater(b.x, b.z, BOMBE.rayon * 0.55));
+      while (cicatrices.length > CICATRICES * 2) ctx.world.destroy(cicatrices.shift()!);
       for (const [vid] of ctx.component("vie")?.entries() ?? []) {
         if (arrives.has(vid)) continue;
         const vt = T().get(vid);
@@ -509,7 +660,9 @@ export default function setup(ctx: ServerContext) {
     meneur = "";
     total = 0;
     for (const id of soldats.keys()) ctx.world.destroy(id);
+    for (const t of tenues.values()) for (const eid of [t.dome, t.brim, t.fusil]) ctx.world.destroy(eid);
     soldats.clear();
+    tenues.clear();
     for (const id of mitrailleuses.keys()) ctx.world.destroy(id);
     mitrailleuses.clear();
     for (const b of bombes) ctx.world.destroy(b.marque);
@@ -609,8 +762,13 @@ export default function setup(ctx: ServerContext) {
     o.z = ORIGINE.z + p.z;
   });
 
-  // Un soldat ou une mitrailleuse est tombé : son plugin décide (ici : il disparaît).
+  // Un soldat ou une mitrailleuse est tombé : son plugin décide (ici : il disparaît, tenue comprise).
   ctx.on("combat:ko", ({ id }) => {
+    const tenue = tenues.get(id);
+    if (tenue) {
+      for (const eid of [tenue.dome, tenue.brim, tenue.fusil]) ctx.world.destroy(eid);
+      tenues.delete(id);
+    }
     if (soldats.delete(id) || mitrailleuses.delete(id)) ctx.world.destroy(id);
   });
 
