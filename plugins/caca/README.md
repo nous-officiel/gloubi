@@ -14,7 +14,8 @@ marché dedans (gardé en stockage : le compteur survit aux redémarrages).
 
 Un chat roux de 3 m se promène sur la Place. **Toutes les heures** (heure réelle : serveur éteint,
 il rattrape au redémarrage), il choisit un coin libre, s'accroupit et laisse une crotte. Les crottes
-restent (stockage) tant qu'on ne les nettoie pas : sans entretien, la Place se couvre (150 au plus).
+restent (stockage) tant qu'on ne les nettoie pas : sans entretien, la Place se couvre, sans limite : une
+fois pleine, il les fait les unes sur les autres.
 
 - **R** brosse la crotte la plus proche à moins de 2,2 m (de plus loin qu'on ne marche dedans) :
   trois coups, elle rétrécit, puis disparaît. Le compte de chaque joueur est gardé (`nettoyes:<compte>`).

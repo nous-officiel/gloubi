@@ -521,7 +521,7 @@ export const SUJETS: Sujet[] = [
       },
       {
         q: "Qui fait les crottes sur la Place ?",
-        r: "Gros Minet, le chat géant roux qui se promène sur la Place. Toutes les heures (l'heure réelle, même quand le serveur est éteint : il rattrape au redémarrage), il cherche un coin, s'accroupit, et PLOP. Les crottes restent tant que personne ne les nettoie : si on ne s'en occupe pas, la Place finit couverte (il s'arrête à 150). Le panneau en bas de l'écran dit combien il y en a et dans combien de minutes tombe la prochaine.",
+        r: "Gros Minet, le chat géant roux qui se promène sur la Place. Toutes les heures (l'heure réelle, même quand le serveur est éteint : il rattrape au redémarrage), il cherche un coin, s'accroupit, et PLOP. Les crottes restent tant que personne ne les nettoie : si on ne s'en occupe pas, la Place finit couverte, et il n'y a pas de limite : une fois pleine, il les fait les unes sur les autres. Le panneau en bas de l'écran dit combien il y en a et dans combien de minutes tombe la prochaine.",
       },
       {
         q: "Comment on nettoie ?",

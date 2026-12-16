@@ -129,10 +129,12 @@ export function installerChat(ctx: ServerContext) {
 
     // Les crottes d'avant, puis celles qu'il a faites pendant que le serveur dormait.
     for (const c of etat.crottes) poser(c.x, c.z, c.sale);
-    const r = rattrapage(etat.derniere, Date.now(), crottes.size);
+    const r = rattrapage(etat.derniere, Date.now());
+    const deja: Array<{ x: number; z: number }> = [...crottes.values()];
     for (let i = 0; i < r.n; i++) {
-      const p = emplacement(Math.random, [...crottes.values()]);
-      if (p) poser(p.x, p.z);
+      const p = emplacement(Math.random, deja);
+      deja.push(p);
+      poser(p.x, p.z);
     }
     etat.derniere = r.derniere;
     sauver();
@@ -148,11 +150,8 @@ export function installerChat(ctx: ServerContext) {
       if (Date.now() > etat.derniere + CHAT.periode * 1000) etat.derniere = Date.now(); // jamais de rafale
       sauver();
       resume();
-      const coin = crottes.size < CHAT.max ? emplacement(Math.random, [...crottes.values()]) : undefined;
-      if (coin) {
-        phase = { nom: "envie", vers: coin };
-        dire("envie");
-      }
+      phase = { nom: "envie", vers: emplacement(Math.random, [...crottes.values()]) };
+      dire("envie");
     }
 
     if (phase.nom === "assis") {
