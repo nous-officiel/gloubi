@@ -400,7 +400,7 @@ export const SUJETS: Sujet[] = [
       },
       {
         q: "Pourquoi il y a une manif devant la Bueno Bank ?",
-        r: "C'est le Grand Jeûne : quand le dernier snack sort du coffre, il est vide, et une manif démarre devant les marches. Huit manifestants tournent avec leurs pancartes (« COFFRE VIDE DEPUIS X JOURS », « RENDEZ-NOUS NOS BUENO »…) et scandent des slogans, une banderole rouge s'accroche aux colonnes, et le banquier déprime. X compte les jours depuis que le coffre s'est vidé dans le jeu. Tout s'arrête quand quelqu'un paie le réassort.",
+        r: "C'est le Grand Jeûne : le coffre est vide (il l'est depuis l'arrivée du Grand Jeûne, comme la vraie Bueno Bank, et il le redevient quand le dernier snack sort), alors une manif tourne devant les marches. Huit manifestants tournent avec leurs pancartes (« COFFRE VIDE DEPUIS X JOURS », « RENDEZ-NOUS NOS BUENO »…) et scandent des slogans, une banderole rouge s'accroche aux colonnes, et le banquier déprime. X compte les jours depuis que le coffre s'est vidé dans le jeu. Tout s'arrête quand quelqu'un paie le réassort.",
       },
       {
         q: "Comment signer la pétition de la Bueno Bank ?",

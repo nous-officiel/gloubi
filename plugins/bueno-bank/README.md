@@ -15,7 +15,8 @@ bâtiment, le banquier et le coffre-fort sont ici.
   - **Prêt** : 10, 50 ou 100 B$ versés tout de suite sur le compte du joueur, et un chèque de -X B$.
     L'encaisser retire X B$ de son compte (le remboursement). 3 chèques max.
   - **Sac** : les snacks achetés ; « Manger » l'annonce à tout le monde.
-- **Le Grand Jeûne** : quand le dernier snack sort du coffre, il est vide. Un cortège de 8 manifestants
+- **Le Grand Jeûne** : le coffre part vide (une fois, au premier démarrage de cette version : drapeau
+  `videAuDepart`), et redevient vide quand le dernier snack sort. Un cortège de 8 manifestants
   tourne devant les marches avec des pancartes (« COFFRE VIDE DEPUIS X JOURS », X compté depuis que le
   coffre s'est vidé dans le jeu), scande des slogans (bandeau en bas de l'écran, près de la banque),
   une banderole rouge s'accroche aux colonnes, le banquier déprime. Fin au réassort.

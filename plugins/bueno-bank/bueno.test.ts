@@ -50,7 +50,7 @@ describe("bueno-bank (le guichet)", () => {
   async function guichet(solde512: number, donnees: Record<string, unknown> = {}) {
     const { default: setup } = await import("./server.js");
     const handlers: Record<string, (from: string, p: unknown) => void> = {};
-    const data = new Map<string, unknown>(Object.entries(donnees));
+    const data = new Map<string, unknown>(Object.entries({ videAuDepart: true, ...donnees }));
     const ou = { x: GUICHET.x, z: GUICHET.z, compte: "c1" };
     const diffusions: Array<{ type: string; p: unknown }> = [];
     const ecritures: Array<{ lignes: Array<{ compte: string; debit: number; credit: number }> }> = [];
@@ -141,6 +141,15 @@ describe("bueno-bank (le guichet)", () => {
     expect(stockTotal(g.data.get("stock") as Record<string, number>)).toBe(SNACKS.length * REGLES.stockMax);
     g.handlers.reassort!("a", {}); // déjà plein
     expect(g.reponses.at(-1)!.ok).toBe(false);
+  });
+
+  it("au premier démarrage, le coffre part vide et le jeûne commence (une seule fois)", async () => {
+    const g = await guichet(0, { videAuDepart: false });
+    expect(stockTotal(g.data.get("stock") as Record<string, number>)).toBe(0);
+    expect(g.data.get("videDepuis")).toBeGreaterThan(0);
+    expect(g.data.get("videAuDepart")).toBe(true);
+    const h = await guichet(0); // déjà fait : le coffre (plein par défaut) reste plein
+    expect(h.data.get("videDepuis")).toBeUndefined();
   });
 
   it("le réassort est refusé si la banque de l'entreprise n'a pas de quoi", async () => {

@@ -256,6 +256,13 @@ export default function setup(ctx: ServerContext) {
   const stock: Record<string, number> = {};
   const stockLu = ctx.store.get<Record<string, number>>("stock") ?? {};
   for (const s of SNACKS) stock[s.cle] = Math.min(REGLES.stockMax, Math.max(0, Math.floor(stockLu[s.cle] ?? REGLES.stockMax)));
+  // Une fois, au premier démarrage avec le Grand Jeûne : le coffre part vide (comme la vraie Bueno Bank).
+  // Il ne se re-remplit ensuite qu'avec un réassort ; ce drapeau empêche de le revider à chaque démarrage.
+  if (!ctx.store.get<boolean>("videAuDepart")) {
+    for (const s of SNACKS) stock[s.cle] = 0;
+    ctx.store.set("stock", stock);
+    ctx.store.set("videAuDepart", true);
+  }
   let numeroCheque = ctx.store.get<number>("cheques") ?? 0;
 
   /** Solde du compte 512 (centimes), ou null si GloubiCompta n'est pas là. */
