@@ -137,7 +137,7 @@ export const SUJETS: Sujet[] = [
       },
       {
         q: "On a des objectifs ?",
-        r: "Oui, communs à tout le monde : touche O. Atteindre le sommet de la Tour du Vertige, poser le pied sur l'Île Céleste, remonter par le Rayon du phare, vaincre le Maestro, remplir la marmite et vendre un lot de gloubis, avoir de l'argent à la banque, passer un contrôle fiscal sans amende, tenir le standard, honorer un contrat spatial, remplir le bestiaire et capturer des bestioles. À 100 %, un bouton apparaît sur l'Île Céleste et relance la partie en plus dur (prestige).",
+        r: "Oui, communs à tout le monde : touche O. Atteindre le sommet de la Tour du Vertige, poser le pied sur l'Île Céleste, remonter par le Rayon du phare, vaincre le Maestro, remplir la marmite et vendre des gloubi coins, avoir de l'argent à la banque, passer un contrôle fiscal sans amende, tenir le standard, honorer un contrat spatial, remplir le bestiaire et capturer des bestioles. À 100 %, un bouton apparaît sur l'Île Céleste et relance la partie en plus dur (prestige).",
       },
       {
         q: "Comment changer de pseudo ?",
@@ -170,7 +170,7 @@ export const SUJETS: Sujet[] = [
     plugins: ["idle"],
     titre: "La marmite à gloubis",
     emoji: "🫕",
-    motsCles: "gloubi gloubis marmite clicker idle touiller cliquer machine machines amelioration cours marche vendre vente vidange prestige essence",
+    motsCles: "gloubi gloubis marmite clicker idle touiller cliquer machine machines amelioration cours marche vendre vente vidange prestige essence coin coins gloubicoin gloubicoins gc frapper monnaie monnaies euro euros",
     touches: [
       ["I", "ouvrir la marmite (de n'importe où)"],
       ["E (tenu) près de la marmite", "touiller"],
@@ -184,11 +184,19 @@ export const SUJETS: Sujet[] = [
       },
       {
         q: "À quoi servent les gloubis ?",
-        r: "À acheter des machines et des améliorations, et surtout à les vendre : onglet Marché, la compta les achète au cours du jour. La vente arrive en banque dans GloubiCompta (TVA comprise).",
+        r: "À acheter des machines et des améliorations, et à frapper des gloubi coins : onglet Marché, 100 gloubis = 1 gloubi coin (GC), par 1, 10 ou 100 GC. Les gloubis eux-mêmes ne se vendent pas : ce sont les gloubi coins qu'on vend contre des euros.",
       },
       {
-        q: "C'est quoi le cours du gloubi ?",
-        r: "Le nombre de gloubis qu'il faut pour faire 1 € HT. Il bouge tout le temps (la courbe est dans l'onglet Marché). Plus le cours est BAS, plus chaque gloubi rapporte : vends quand il descend.",
+        q: "C'est quoi un gloubi coin ?",
+        r: "La monnaie de la marmite : 100 gloubis = 1 gloubi coin (GC), toujours. Onglet Marché de la fenêtre I, on frappe 1, 10 ou 100 GC, puis on les vend à la compta par lots de 5, 50 ou 500 GC, au cours du moment. La vente arrive en euros à la banque de GloubiCompta (TVA 20 % en plus). Comme la marmite, les gloubi coins sont communs à tout le monde, et ils restent après une Grande Vidange.",
+      },
+      {
+        q: "C'est quoi le cours du gloubi coin ?",
+        r: "Ce que vaut 1 gloubi coin en euros HT. Il bouge tout le temps, autour de 0,18 € (entre 0,13 et 0,33 €) : la courbe est dans l'onglet Marché, et plus elle monte, plus chaque GC rapporte. Vends quand elle est haute.",
+      },
+      {
+        q: "Quelles sont les monnaies du jeu ?",
+        r: "Trois. L'euro : l'argent de l'entreprise, à la banque de GloubiCompta (compte 512), qui paie les salaires, les amendes, le comptable… Le gloubi coin : frappé avec 100 gloubis de la marmite, il se vend contre des euros. Le bueno dollar (B$) : il s'achète avec des euros à la Bueno Bank (1 B$ = 1 €), et sert à acheter des snacks.",
       },
       {
         q: "Et la Grande Vidange ?",
@@ -360,7 +368,7 @@ export const SUJETS: Sujet[] = [
     plugins: ["bueno-bank"],
     titre: "La Bueno Bank",
     emoji: "🍫",
-    motsCles: "bueno bank banque dollar dollars b$ buenodollar snack snacks coffre fort coffre-fort kitkat twix snickers lion pistaches cacahuete wasabi sriracha brownie crepe knoppers repas manger miam sac pret emprunter cheque encaisser rembourser",
+    motsCles: "bueno bank banque dollar dollars b$ buenodollar monnaie euro euros snack snacks coffre fort coffre-fort kitkat twix snickers lion pistaches cacahuete wasabi sriracha brownie crepe knoppers repas manger miam sac pret emprunter cheque encaisser rembourser",
     touches: [
       ["E", "parler au banquier de la Bueno Bank, ou ouvrir le coffre-fort"],
       ["Échap", "fermer le guichet"],
@@ -368,11 +376,11 @@ export const SUJETS: Sujet[] = [
     questions: [
       {
         q: "C'est quoi la Bueno Bank ?",
-        r: "Le grand bâtiment à colonnes au sud de la Place, là où était la Fosse à Balles. On y change des gloubis contre des bueno dollars (B$), et les B$ achètent des snacks rangés dans le coffre-fort. Approche-toi du banquier, derrière son guichet, et appuie sur E.",
+        r: "Le grand bâtiment à colonnes au sud de la Place, là où était la Fosse à Balles. On y change des euros contre des bueno dollars (B$), et les B$ achètent des snacks rangés dans le coffre-fort. Approche-toi du banquier, derrière son guichet, et appuie sur E.",
       },
       {
         q: "Comment avoir des bueno dollars ?",
-        r: "Au guichet, onglet B$ : 1 bueno dollar vaut 1 €, donc autant de gloubis que le cours du moment, pris dans la marmite commune. Paquets de 1, 5 ou 10 B$. Ou paie un repas au banquier : il te donne 7 B$.",
+        r: "Au guichet, onglet B$ : 1 bueno dollar vaut 1 €, payé par la banque de l'entreprise (le compte 512 de GloubiCompta). Paquets de 1, 5 ou 10 B$. Si la banque n'a pas assez d'euros, c'est refusé : vendez d'abord des gloubi coins. Ou paie un repas au banquier (5 €) : il te donne 7 B$. Ou emprunte (onglet Prêt).",
       },
       {
         q: "Combien coûte un snack ?",
@@ -380,11 +388,11 @@ export const SUJETS: Sujet[] = [
       },
       {
         q: "Comment payer un repas au banquier ?",
-        r: "Onglet Repas du guichet : le repas coûte 5 € de gloubis (pris dans la marmite) et le banquier te donne 7 B$. Ensuite il digère 30 minutes avant d'accepter un autre repas de ta part.",
+        r: "Onglet Repas du guichet : le repas coûte 5 €, payés par la banque de l'entreprise (GloubiCompta), et le banquier te donne 7 B$. Ensuite il digère 30 minutes avant d'accepter un autre repas de ta part.",
       },
       {
         q: "Comment faire un prêt à la Bueno Bank ?",
-        r: "Onglet Prêt : choisis 1 000, 10 000 ou 100 000 gloubis. Ils arrivent tout de suite dans la marmite, et tu reçois un chèque de -X gloubis. Encaisser ce chèque retire X gloubis de la marmite : c'est le remboursement (il faut assez de gloubis, sinon il est sans provision). 3 chèques en cours au plus.",
+        r: "Onglet Prêt : choisis 10, 50 ou 100 B$. Ils arrivent tout de suite sur ton compte, et tu reçois un chèque de -X B$. Encaisser ce chèque retire X B$ de ton compte : c'est le remboursement (il faut avoir les X B$, sinon il est sans provision). 3 chèques en cours au plus.",
       },
       {
         q: "Qu'est-ce que je fais de mes snacks ?",

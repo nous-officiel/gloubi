@@ -2,18 +2,20 @@
  * La Bueno Bank : un vrai bâtiment (colonnes, fronton, dôme) sur l'île au sud de la Place, là où
  * était la Fosse à Balles. Dedans, un banquier derrière son guichet et un coffre-fort plein de snacks.
  *
- * - Les gloubis de la marmite commune (plugin idle) s'y changent en bueno dollars : 1 B$ = 1 €.
+ * - Les euros de la banque de l'entreprise (compte 512 de GloubiCompta) s'y changent en bueno
+ *   dollars : 1 B$ = 1 €, passé en compta (6257 Réceptions / 512). Pas d'euros, pas de B$.
  * - Les B$ achètent les snacks du coffre (stock partagé, réassort toutes les 2 minutes).
- * - Payer un repas au banquier rapporte 7 B$ (il digère 30 minutes).
- * - Un prêt verse X gloubis dans la marmite, tout de suite, et le joueur reçoit un chèque de -X gloubis.
- *   Encaisser ce chèque retire X gloubis de la marmite : c'est le remboursement.
+ * - Payer un repas au banquier (5 €, pris à la banque) rapporte 7 B$ (il digère 30 minutes).
+ * - Un prêt donne X B$ au joueur, tout de suite, avec un chèque de -X B$.
+ *   Encaisser ce chèque retire X B$ de son compte : c'est le remboursement.
  *
  * Ce qui appartient à un joueur (B$, sac, chèques) est rangé sous son compte.
  */
-import type { ServerContext } from "@gloubi/server/context";
+import type { GameEvents, ServerContext } from "@gloubi/server/context";
 import { z } from "zod";
+import type {} from "../compta/types.js";
 import {
-  BANQUIER, BATIMENT, COFFRE, type CompteBueno, digestion, fusionner, GUICHET, lireCompte, nombre, ORIGINE,
+  BANQUIER, BATIMENT, COFFRE, type CompteBueno, digestion, eur, fusionner, GUICHET, lireCompte, ORIGINE,
   PORTEE_COFFRE, PORTEE_GUICHET, prixDollars, prixRepas, REGLES, SNACKS, snack, bd,
 } from "./regles.js";
 
@@ -21,7 +23,8 @@ import {
 export interface VueBueno {
   compte: CompteBueno;
   stock: Record<string, number>;
-  cours: number;
+  /** Solde de la banque de l'entreprise (compte 512), en centimes ; null si la compta n'est pas là. */
+  banque: number | null;
   /** Temps (ms) avant que le banquier ait de nouveau faim (pour ce joueur). */
   digestion: number;
 }
@@ -194,16 +197,36 @@ export default function setup(ctx: ServerContext) {
   for (const s of SNACKS) stock[s.cle] = Math.min(REGLES.stockMax, Math.max(0, Math.floor(stockLu[s.cle] ?? REGLES.stockMax)));
   let numeroCheque = ctx.store.get<number>("cheques") ?? 0;
 
-  const cours = () => {
-    const d: { cours?: number } = {};
-    ctx.emit("idle:cours", d);
-    return d.cours;
+  /** Solde du compte 512 (centimes), ou null si GloubiCompta n'est pas là. */
+  const banque = (): number | null => {
+    const d: GameEvents["compta:soldes"] = { comptes: ["512"], soldes: {} };
+    ctx.emit("compta:soldes", d);
+    return "512" in d.soldes ? d.soldes["512"]! : null;
   };
-  /** Fait payer `gloubis` à la marmite commune. */
-  const payer = (gloubis: number) => {
-    const d: { gloubis: number; ok?: boolean } = { gloubis };
-    ctx.emit("idle:payer", d);
-    return d.ok === true;
+  /**
+   * Paie `centimes` d'euros avec la banque de l'entreprise (6257 Réceptions / 512).
+   * Refusé si la banque n'a pas de quoi : renvoie le message d'erreur, ou undefined si c'est payé.
+   */
+  const payerEuros = (centimes: number, libelle: string): string | undefined => {
+    const solde = banque();
+    if (solde === null) return "Le logiciel de compta n'est pas là : la banque est fermée.";
+    if (solde < centimes) return `La banque de l'entreprise (compte 512) n'a que ${eur(solde)} : il faut ${eur(centimes)}. Vendez des gloubi coins !`;
+    const d: GameEvents["compta:enregistrer"] = {
+      saisie: {
+        journal: "OD",
+        date: new Date().toISOString().slice(0, 10),
+        libelle: libelle.slice(0, 120),
+        lignes: [
+          { compte: "6257", debit: centimes, credit: 0 },
+          { compte: "512", debit: 0, credit: centimes },
+        ],
+      },
+      auteur: "Bueno Bank",
+    };
+    ctx.emit("compta:enregistrer", d);
+    if (!d.resultat) return "Le logiciel de compta n'est pas là : la banque est fermée.";
+    if (!d.resultat.ok) return `La compta refuse le paiement : ${d.resultat.erreur}`;
+    return undefined;
   };
 
   const nom = (id: string) => ctx.component("player")?.get(id)?.name ?? "quelqu'un";
@@ -211,7 +234,7 @@ export default function setup(ctx: ServerContext) {
     const t = ctx.component("transform")?.get(id);
     return !!t && Math.hypot(t.x - p.x, t.z - p.z) <= portee + 1 && Math.abs(t.y - ORIGINE.y) < 4;
   };
-  const vue = (c: CompteBueno): VueBueno => ({ compte: c, stock, cours: cours() ?? 0, digestion: digestion(c, Date.now()) });
+  const vue = (c: CompteBueno): VueBueno => ({ compte: c, stock, banque: banque(), digestion: digestion(c, Date.now()) });
   const envoyer = (id: string, c: CompteBueno) => ctx.sendTo(id, "vue", vue(c));
   const repondre = (id: string, ok: boolean, texte: string) => ctx.sendTo(id, "reponse", { ok, texte });
   const dire = (texte: string) => ctx.broadcast("dit", { texte });
@@ -247,12 +270,11 @@ export default function setup(ctx: ServerContext) {
   ctx.onMessage("dollars", z.object({ n: z.number().int() }), (from, { n }) => {
     if (!REGLES.paquets.includes(n)) return;
     operation(from, "guichet", (c) => {
-      const k = cours();
-      if (!k) return void repondre(from, false, "La marmite à gloubis n'est pas là : pas de change aujourd'hui.");
-      const prix = prixDollars(n, k);
-      if (!payer(prix)) return void repondre(from, false, `Il faut ${nombre(prix)} gloubis dans la marmite pour ${n} B$.`);
+      const prix = prixDollars(n);
+      const refus = payerEuros(prix, `Bueno Bank : ${n} bueno dollar${n > 1 ? "s" : ""} pour ${nom(from)}`);
+      if (refus) return void repondre(from, false, refus);
       c.centimes += n * 100;
-      return `${n} B$ contre ${nombre(prix)} gloubis de la marmite. Tu as ${bd(c.centimes)}.`;
+      return `${n} B$ contre ${eur(prix)} de la banque de l'entreprise. Tu as ${bd(c.centimes)}.`;
     });
   });
 
@@ -287,27 +309,25 @@ export default function setup(ctx: ServerContext) {
     operation(from, "guichet", (c) => {
       const reste = digestion(c, Date.now());
       if (reste > 0) return void repondre(from, false, `Le banquier digère encore ton dernier repas : reviens dans ${Math.ceil(reste / 60_000)} min.`);
-      const k = cours();
-      if (!k) return void repondre(from, false, "La marmite à gloubis n'est pas là : le banquier jeûne.");
-      const prix = prixRepas(k);
-      if (!payer(prix)) return void repondre(from, false, `Un repas coûte ${nombre(prix)} gloubis : la marmite n'en a pas assez.`);
+      const prix = prixRepas();
+      const refus = payerEuros(prix, `Bueno Bank : repas du banquier offert par ${nom(from)}`);
+      if (refus) return void repondre(from, false, refus);
       c.centimes += REGLES.repas.gain;
       c.repasA = Date.now();
       dire(`Miam ! Merci ${nom(from)}, voilà tes ${REGLES.repas.gain / 100} B$.`);
-      return `Repas payé au banquier (${nombre(prix)} gloubis) : +${bd(REGLES.repas.gain)}. Tu as ${bd(c.centimes)}.`;
+      return `Repas payé au banquier (${eur(prix)}) : +${bd(REGLES.repas.gain)}. Tu as ${bd(c.centimes)}.`;
     });
   });
 
-  ctx.onMessage("pret", z.object({ montant: z.number().int() }), (from, { montant }) => {
-    if (!REGLES.prets.includes(montant)) return;
+  ctx.onMessage("pret", z.object({ dollars: z.number().int() }), (from, { dollars }) => {
+    if (!REGLES.prets.includes(dollars)) return;
     operation(from, "guichet", (c) => {
       if (c.cheques.length >= REGLES.chequesMax) return void repondre(from, false, `Tu as déjà ${REGLES.chequesMax} chèques en cours : encaisses-en un d'abord.`);
-      if (cours() === undefined) return void repondre(from, false, "La marmite à gloubis n'est pas là : pas de prêt.");
-      ctx.emit("idle:rendre", { gloubis: montant });
-      c.cheques.push({ n: ++numeroCheque, montant });
+      c.centimes += dollars * 100;
+      c.cheques.push({ n: ++numeroCheque, dollars });
       ctx.store.set("cheques", numeroCheque);
-      dire(`${nom(from)} emprunte ${nombre(montant)} gloubis. Signez là. Et voilà votre chèque.`);
-      return `+${nombre(montant)} gloubis dans la marmite. Tu reçois le chèque n° ${numeroCheque} de -${nombre(montant)} gloubis.`;
+      dire(`${nom(from)} emprunte ${dollars} B$. Signez là. Et voilà votre chèque.`);
+      return `+${dollars} B$ sur ton compte (${bd(c.centimes)}). Tu reçois le chèque n° ${numeroCheque} de -${dollars} B$.`;
     });
   });
 
@@ -315,10 +335,11 @@ export default function setup(ctx: ServerContext) {
     operation(from, "guichet", (c) => {
       const i = c.cheques.findIndex((ch) => ch.n === n);
       if (i < 0) return;
-      const { montant } = c.cheques[i]!;
-      if (!payer(montant)) return void repondre(from, false, `Chèque sans provision : il faut ${nombre(montant)} gloubis dans la marmite pour l'encaisser.`);
+      const { dollars } = c.cheques[i]!;
+      if (c.centimes < dollars * 100) return void repondre(from, false, `Chèque sans provision : il faut ${dollars} B$ sur ton compte pour l'encaisser (tu as ${bd(c.centimes)}).`);
+      c.centimes -= dollars * 100;
       c.cheques.splice(i, 1);
-      return `Chèque n° ${n} encaissé : la marmite perd ${nombre(montant)} gloubis. Dette effacée !`;
+      return `Chèque n° ${n} encaissé : -${dollars} B$. Dette effacée ! Il te reste ${bd(c.centimes)}.`;
     });
   });
 

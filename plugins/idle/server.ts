@@ -6,8 +6,9 @@ import type { GameEvents, ServerContext } from "@gloubi/server/context";
 import { z } from "zod";
 import type {} from "../progression/types.js";
 import {
-  advance, bougerCours, buy, buyCapacity, buyUpgrade, capacity, click, COURS_PERIODE_S, essenceGain, FRENZY_MAX, FRENZY_WINDOW_MS,
-  fmt, freshState, levelOf, loadState, LOTS, MACHINES, OFFLINE_CAP_S, prixHT, saisieVente, TAUX_TVA, vidange, view,
+  advance, bougerCours, buy, buyCapacity, buyUpgrade, capacity, click, COURS_PERIODE_S, essenceGain, FRAPPES, frapper, FRENZY_MAX,
+  FRENZY_WINDOW_MS, fmt, freshState, GLOUBIS_PAR_COIN, levelOf, loadState, LOTS, MACHINES, OFFLINE_CAP_S, prixHT, saisieVente, TAUX_TVA,
+  vidange, view,
 } from "./game.js";
 import { distXZ, ILE, MARMITE, PASSERELLE, STIR_RADIUS_SERVER } from "./lieu.js";
 
@@ -24,8 +25,10 @@ declare module "@gloubi/shared" {
   interface GameEvents {
     /** Un joueur a acheté des machines dans Gloubi Idle (serveur). */
     "idle:achat": { id: string; name: string; machine: string; count: number };
-    /** Un joueur a vendu un lot de gloubis, passé en compta (montant HT en centimes). */
+    /** Un joueur a vendu un lot de gloubi coins (`lot`, en GC), passé en compta (montant HT en centimes). */
     "idle:vente": { id: string; name: string; lot: number; ht: number };
+    /** Un joueur a frappé des gloubi coins avec les gloubis de la marmite (serveur). */
+    "idle:frappe": { id: string; name: string; coins: number };
     /** La marmite a changé de niveau (serveur). */
     "idle:niveau": { level: number };
     /** Les joueurs ont voté la Grande Vidange (prestige) : `essence` = total après la vidange. */
@@ -42,11 +45,6 @@ declare module "@gloubi/shared" {
     "idle:rendre": { gloubis: number };
     /** Serveur : le cours du moment (gloubis pour 1 €), rempli par Gloubi Idle. */
     "idle:cours": { cours?: number };
-    /**
-     * Serveur : un autre plugin fait payer des gloubis de la marmite commune (ex. `bueno-bank`
-     * vend des bueno dollars). Tout ou rien : `ok` vaut true si les `gloubis` ont été retirés.
-     */
-    "idle:payer": { gloubis: number; ok?: boolean };
   }
 }
 
@@ -78,8 +76,8 @@ export default function setup(ctx: ServerContext) {
     });
     d.objectifs.push({
       id: "idle:vendre",
-      titre: "Vendre un lot de gloubis",
-      detail: "Onglet Marché de Gloubi Idle : la vente passe dans GloubiCompta.",
+      titre: "Vendre des gloubi coins",
+      detail: "Onglet Marché de Gloubi Idle : frappe des gloubi coins (100 gloubis = 1 GC), puis vends-les : la vente passe dans GloubiCompta.",
       dessin: "M14 50 L44 18 L84 18 L84 56 L52 88 Z M66 30 A5 5 0 1 1 65.99 30 M34 58 L58 34 M42 66 L66 42",
     });
   });
@@ -262,21 +260,13 @@ export default function setup(ctx: ServerContext) {
     if (!(d.voulu > 0) || dispo < 1) return void Object.assign(d, { gloubis: 0, ht: 0, tva: 0, cours: state.cours });
     const htVoulu = Math.round(d.voulu / (1 + TAUX_TVA));
     const gloubis = Math.min(dispo, Math.max(1, Math.ceil((htVoulu * state.cours) / 100)));
-    const ht = prixHT(gloubis, state.cours);
+    const ht = prixHT(gloubis / GLOUBIS_PAR_COIN, state.cours);
     state.gloubis -= gloubis;
     Object.assign(d, { gloubis, ht, tva: Math.round(ht * TAUX_TVA), cours: state.cours });
     sync();
     save();
   });
   ctx.on("idle:cours", (d) => void (d.cours = state.cours));
-  ctx.on("idle:payer", (d) => {
-    d.ok = false;
-    if (!(d.gloubis > 0) || state.gloubis < d.gloubis) return;
-    state.gloubis -= d.gloubis;
-    d.ok = true;
-    sync();
-    save();
-  });
   ctx.on("idle:rendre", ({ gloubis }) => {
     if (!(gloubis > 0)) return;
     state.gloubis += gloubis; // même au-delà de la capacité : on rend ce qu'on a pris
@@ -284,18 +274,31 @@ export default function setup(ctx: ServerContext) {
     save();
   });
 
-  // Vendre un lot de gloubis au cours du moment : une vraie vente dans GloubiCompta (plugin compta).
+  // Frapper des gloubi coins : 100 gloubis de la marmite = 1 GC, taux fixe.
+  ctx.onMessage("frapper", z.object({ coins: z.number().int() }), (from, { coins }) => {
+    if (!FRAPPES.includes(coins)) return;
+    const name = nameOf(from);
+    if (!frapper(state, coins, name)) {
+      return ctx.sendTo(from, "sell-error", { text: `Il faut ${fmt(coins * GLOUBIS_PAR_COIN)} gloubis pour frapper ${fmt(coins)} gloubi coin${coins > 1 ? "s" : ""}.` });
+    }
+    ctx.broadcast("frappe", { name, coins });
+    ctx.emit("idle:frappe", { id: from, name, coins });
+    sync();
+    save();
+  });
+
+  // Vendre un lot de gloubi coins au cours du moment : une vraie vente dans GloubiCompta (plugin compta).
   ctx.onMessage("sell", z.object({ lot: z.number().int() }), (from, { lot }) => {
     if (!LOTS.includes(lot)) return;
     const name = nameOf(from);
-    if (state.gloubis < lot) return ctx.sendTo(from, "sell-error", { text: `Il faut ${fmt(lot)} gloubis pour vendre ce lot.` });
+    if (state.coins < lot) return ctx.sendTo(from, "sell-error", { text: `Il faut ${fmt(lot)} gloubi coins pour vendre ce lot : frappe-les d'abord.` });
     const today = new Date().toISOString().slice(0, 10);
     const { ht, tva, saisie } = saisieVente(lot, state.cours, name, today);
     const d: GameEvents["compta:enregistrer"] = { saisie, auteur: "Gloubi Idle" };
     ctx.emit("compta:enregistrer", d);
     if (!d.resultat) return ctx.sendTo(from, "sell-error", { text: "Le logiciel de compta n'est pas là : vente impossible." });
     if (!d.resultat.ok) return ctx.sendTo(from, "sell-error", { text: `La compta refuse la vente : ${d.resultat.erreur}` });
-    state.gloubis -= lot;
+    state.coins -= lot;
     ctx.broadcast("sold", { name, lot, ttc: ht + tva });
     ctx.emit("idle:vente", { id: from, name, lot, ht });
     ctx.emit("progression:avance", { id: "idle:vendre", valeur: 1, par: name });

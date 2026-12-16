@@ -3,7 +3,8 @@
  * client.ts ; fonctions pures, testables sans serveur.
  *
  * Les bueno dollars (B$) se comptent en centimes de B$ (entiers) : un Mini Twix coûte 40, un Bueno 100.
- * L'argent, ce sont les gloubis de la marmite commune (plugin idle) : 1 B$ vaut 1 €, donc `cours` gloubis.
+ * Ils s'achètent avec des euros, ceux de la banque de l'entreprise (compte 512 de GloubiCompta) :
+ * 1 B$ = 1 €. Les gloubis n'entrent pas en jeu ici (eux deviennent des gloubi coins, plugin idle).
  */
 
 /** Les snacks du coffre-fort, aux prix de la vraie Bueno Bank (en centimes de B$). */
@@ -30,12 +31,12 @@ export type CleSnack = (typeof SNACKS)[number]["cle"];
 export const snack = (cle: string) => SNACKS.find((s) => s.cle === cle);
 
 export const REGLES = {
-  /** Paquets de bueno dollars au guichet. */
+  /** Paquets de bueno dollars au guichet, payés en euros (1 B$ = 1 €). */
   paquets: [1, 5, 10],
-  /** Un repas payé au banquier : son prix en € (en gloubis au cours), ce qu'il rapporte, et sa digestion. */
+  /** Un repas payé au banquier : son prix en € (pris à la banque), ce qu'il rapporte (centimes de B$), et sa digestion. */
   repas: { euros: 5, gain: 700, attenteMs: 30 * 60_000 },
-  /** Montants de prêt (gloubis), et chèques en cours au plus par joueur. */
-  prets: [1_000, 10_000, 100_000],
+  /** Montants de prêt (en B$), et chèques en cours au plus par joueur. */
+  prets: [10, 50, 100],
   chequesMax: 3,
   /** Le coffre : stock de chaque snack, et un de plus toutes les `reassort` secondes. */
   stockMax: 10,
@@ -48,13 +49,16 @@ export interface CompteBueno {
   centimes: number;
   /** Snacks dans le sac : clé -> nombre. */
   sac: Record<string, number>;
-  /** Chèques de -X gloubis reçus avec un prêt. */
-  cheques: Array<{ n: number; montant: number }>;
+  /** Chèques de -X B$ reçus avec un prêt (`dollars` = X, en B$ entiers). */
+  cheques: Array<{ n: number; dollars: number }>;
   /** Dernier repas payé au banquier (ms). */
   repasA: number;
   /** Snacks mangés en tout. */
   manges: number;
 }
+
+/** Cours moyen du gloubi quand les chèques étaient en gloubis (pour relire les vieux chèques). */
+const ANCIEN_COURS = 550;
 
 export const compteNeuf = (): CompteBueno => ({ centimes: 0, sac: {}, cheques: [], repasA: 0, manges: 0 });
 
@@ -67,7 +71,14 @@ export function lireCompte(brut: unknown): CompteBueno {
   c.repasA = entier(r.repasA);
   c.manges = entier(r.manges);
   if (r.sac && typeof r.sac === "object") for (const [k, v] of Object.entries(r.sac)) if (snack(k) && entier(v) > 0) c.sac[k] = entier(v);
-  if (Array.isArray(r.cheques)) for (const ch of r.cheques) if (ch && entier(ch.montant) > 0) c.cheques.push({ n: entier(ch.n), montant: entier(ch.montant) });
+  if (Array.isArray(r.cheques)) {
+    for (const ch of r.cheques as Array<{ n?: unknown; dollars?: unknown; montant?: unknown }>) {
+      if (!ch) continue;
+      // Les premiers chèques étaient en gloubis (`montant`) : convertis au cours moyen (550 gloubis pour 1 €).
+      const dollars = entier(ch.dollars) || (entier(ch.montant) > 0 ? Math.max(1, Math.round(entier(ch.montant) / ANCIEN_COURS)) : 0);
+      if (dollars > 0) c.cheques.push({ n: entier(ch.n), dollars });
+    }
+  }
   return c;
 }
 
@@ -78,15 +89,17 @@ export function fusionner(a: CompteBueno, b: CompteBueno): CompteBueno {
   return { centimes: a.centimes + b.centimes, sac, cheques: [...b.cheques, ...a.cheques], repasA: Math.max(a.repasA, b.repasA), manges: a.manges + b.manges };
 }
 
-/** Prix en gloubis de `n` bueno dollars au cours donné (gloubis pour 1 €). */
-export const prixDollars = (n: number, cours: number) => Math.ceil(n * cours);
-/** Prix en gloubis du repas du banquier. */
-export const prixRepas = (cours: number) => Math.ceil(REGLES.repas.euros * cours);
+/** Prix en centimes d'€ de `n` bueno dollars (1 B$ = 1 €). */
+export const prixDollars = (n: number) => n * 100;
+/** Prix en centimes d'€ du repas du banquier. */
+export const prixRepas = () => REGLES.repas.euros * 100;
 /** Temps (ms) avant que le banquier ait de nouveau faim, 0 s'il a faim. */
 export const digestion = (c: CompteBueno, maintenant: number) => Math.max(0, c.repasA + REGLES.repas.attenteMs - maintenant);
 
 /** « 2,70 B$ » */
 export const bd = (centimes: number) => `${(centimes / 100).toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} B$`;
+/** « 1 234,50 € » */
+export const eur = (centimes: number) => `${(centimes / 100).toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
 /** « 10 000 » */
 export const nombre = (n: number) => Math.round(n).toLocaleString("fr-FR");
 
