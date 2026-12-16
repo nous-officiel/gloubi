@@ -46,7 +46,7 @@ export const PORTEE = 2.6;
 
 export const SUJETS: Sujet[] = [
   {
-    cle: "gloubinder", titre: "GloubiOS — Ton téléphone", emoji: "📱", plugins: ["gloubinder"],
+    cle: "gloubios", titre: "GloubiOS — Ton téléphone", emoji: "📱", plugins: ["gloubios"],
     motsCles: "Gloubinder amour rencontres smartphone portable appairage qr code scanner swipe match célibataire GlouP*rn abribus Vanessa Store GloubiFlan GloubiPif GloubiZik musique instruments piano trompette poule calcul réglages vibrations",
     touches: [
       ["U", "gérer le téléphone et le son de GloubiZik"],

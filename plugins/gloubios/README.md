@@ -57,7 +57,7 @@ reviens au PC et génère un QR neuf. Ne partage jamais une capture du QR actif.
 ## Fonctionnement
 
 Le PC passe par les messages habituels du plugin. Le mobile charge uniquement
-gloubios.html et ses ressources, puis appelle POST /api/plugins/gloubinder.
+gloubios.html et ses ressources, puis appelle POST /api/plugins/gloubios.
 Pas de room supplémentaire, de compte mobile ou de données persistées côté serveur.
 Le premier scan échange le secret du fragment d’URL contre un secret limité à ce
 plugin (30 minutes, sessionStorage de l’onglet). Un rechargement du PC nécessite

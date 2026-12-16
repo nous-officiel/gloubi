@@ -73,7 +73,7 @@ describe("guide", () => {
     for (const [recherches, extrait] of cas) {
       for (const saisie of recherches) {
         const premier = chercher(saisie)[0];
-        expect(premier?.sujet.cle, saisie).toBe("gloubinder");
+        expect(premier?.sujet.cle, saisie).toBe("gloubios");
         expect(premier?.q, saisie).toContain(extrait);
       }
     }
