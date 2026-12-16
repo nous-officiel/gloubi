@@ -136,7 +136,7 @@ export default function setup(ctx: ClientContext) {
   ctx.engine.onResizeObservable.add(() => void (largeurCss = 0));
   const largeurCanevas = () => (largeurCss ||= ctx.canvas.clientWidth);
   ctx.onFrame((dtMs) => {
-    if (finAnnonce && performance.now() > finAnnonce) annonce.hidden = !!(finAnnonce = 0);
+    if (finAnnonce && performance.now() > finAnnonce) annonce.hidden = !(finAnnonce = 0);
 
     // État du prêt / de la saisie.
     let ag: { restant: number; echeance: number; dans: number; impayes: number; saisie: number; refus: number } | undefined;

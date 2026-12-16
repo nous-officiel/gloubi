@@ -99,8 +99,8 @@ export default function setup(ctx: ClientContext) {
   const largeurCanevas = () => (largeurCss ||= ctx.canvas.clientWidth);
   ctx.onFrame(() => {
     const t = performance.now();
-    if (finBulletin && t > finBulletin) bulletin.hidden = !!(finBulletin = 0);
-    if (finAnnonce && t > finAnnonce) annonce.hidden = !!(finAnnonce = 0);
+    if (finBulletin && t > finBulletin) bulletin.hidden = !(finBulletin = 0);
+    if (finAnnonce && t > finAnnonce) annonce.hidden = !(finAnnonce = 0);
 
     const salaries = ctx.component("salarie");
     const moi = salaries.get(ctx.selfId);

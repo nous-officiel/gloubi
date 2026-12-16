@@ -64,7 +64,7 @@ export default function setup(ctx: ClientContext) {
   });
 
   ctx.onFrame(() => {
-    if (finAnnonce && performance.now() > finAnnonce) annonce.hidden = !!(finAnnonce = 0);
+    if (finAnnonce && performance.now() > finAnnonce) annonce.hidden = !(finAnnonce = 0);
     const salaries = ctx.component("salarie");
     const moi = salaries.get(ctx.selfId);
     const ici = ctx.pose(ctx.selfId) ?? ctx.component("transform").get(ctx.selfId);

@@ -154,7 +154,7 @@ export default function setup(ctx: ClientContext) {
   ctx.engine.onResizeObservable.add(() => void (largeurCss = 0));
   const largeurCanevas = () => (largeurCss ||= ctx.canvas.clientWidth);
   ctx.onFrame(() => {
-    if (finAnnonce && performance.now() > finAnnonce) annonce.hidden = !!(finAnnonce = 0);
+    if (finAnnonce && performance.now() > finAnnonce) annonce.hidden = !(finAnnonce = 0);
 
     let etat: { etat: string; grevistes: number } | undefined;
     for (const [, e] of ctx.component("negociation").entries()) etat = e;
