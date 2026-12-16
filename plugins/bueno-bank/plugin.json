@@ -1,6 +1,6 @@
 {
   "name": "bueno-bank",
-  "description": "La Bueno Bank, sur l'île au sud de la Place : on y change des euros (la banque de l'entreprise, compte 512) contre des bueno dollars (B$, 1 B$ = 1 €), on achète des snacks dans le coffre-fort, on paie un repas au banquier (5 €, +7 B$) ou on fait un prêt (X B$ tout de suite, et un chèque de -X B$).",
+  "description": "La Bueno Bank, sur l'île au sud de la Place : on y change des euros (la banque de l'entreprise, compte 512) contre des bueno dollars (B$, 1 B$ = 1 €), on achète des snacks dans le coffre-fort, on paie un repas au banquier (5 €, +7 B$) ou on fait un prêt (X B$ tout de suite, et un chèque de -X B$). Coffre vide : le Grand Jeûne (manif devant la banque, « COFFRE VIDE DEPUIS X JOURS ») jusqu'à un réassort payé en euros ; pétition à signer et à imprimer au pupitre.",
   "dependsOn": [
     "render",
     "archipel",

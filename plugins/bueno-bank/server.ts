@@ -4,7 +4,12 @@
  *
  * - Les euros de la banque de l'entreprise (compte 512 de GloubiCompta) s'y changent en bueno
  *   dollars : 1 B$ = 1 €, passé en compta (6257 Réceptions / 512). Pas d'euros, pas de B$.
- * - Les B$ achètent les snacks du coffre (stock partagé, réassort toutes les 2 minutes).
+ * - Les B$ achètent les snacks du coffre (stock partagé). Il ne se remplit pas tout seul : quelqu'un
+ *   doit payer le réassort au guichet, en euros (607 Achats de marchandises / 512).
+ * - Coffre vide : le Grand Jeûne. Un cortège manifeste devant la banque (pancartes « COFFRE VIDE
+ *   DEPUIS X JOURS », X compté depuis que le coffre s'est vidé dans le jeu), une banderole l'affiche
+ *   sur les colonnes, jusqu'au réassort.
+ * - Une pétition se signe au pupitre sous le portique (une signature par compte), et s'imprime.
  * - Payer un repas au banquier (5 €, pris à la banque) rapporte 7 B$ (il digère 30 minutes).
  * - Un prêt donne X B$ au joueur, tout de suite, avec un chèque de -X B$.
  *   Encaisser ce chèque retire X B$ de son compte : c'est le remboursement.
@@ -14,9 +19,11 @@
 import type { GameEvents, ServerContext } from "@gloubi/server/context";
 import { z } from "zod";
 import type {} from "../compta/types.js";
+import "./types.js";
 import {
-  BANQUIER, BATIMENT, COFFRE, type CompteBueno, digestion, eur, fusionner, GUICHET, lireCompte, ORIGINE,
-  PORTEE_COFFRE, PORTEE_GUICHET, prixDollars, prixRepas, REGLES, SNACKS, snack, bd,
+  BANQUIER, BATIMENT, CHANTS_JEUNE, COFFRE, type CompteBueno, depuisTexte, digestion, eur, fusionner, GUICHET, joursVide,
+  lireCompte, MANIF, ORIGINE, PETITION, PORTEE_COFFRE, PORTEE_GUICHET, PORTEE_PUPITRE, prixDollars, prixReassort, prixRepas,
+  PUPITRE, REGLES, type Signature, SLOGANS_JEUNE, SNACKS, snack, stockTotal, bd,
 } from "./regles.js";
 
 /** Ce que le client reçoit : son compte, et l'état de la banque. */
@@ -27,6 +34,19 @@ export interface VueBueno {
   banque: number | null;
   /** Temps (ms) avant que le banquier ait de nouveau faim (pour ce joueur). */
   digestion: number;
+}
+
+/** La pétition, telle que le client la reçoit. */
+export interface VuePetition {
+  signatures: Signature[];
+  /** Ce joueur a-t-il signé ? Son mot, s'il en a laissé un. */
+  signe: boolean;
+  mot: string;
+  /** Moment où le coffre s'est vidé (ms), 0 s'il est plein. */
+  videDepuis: number;
+}
+interface SignatureStockee extends Signature {
+  compte: string;
 }
 
 interface Piece {
@@ -51,6 +71,28 @@ const DIT_BONJOUR = [
   "Un petit prêt ? Un petit Bueno ? Approchez du guichet.",
   "Le coffre est plein. Enfin, presque.",
 ];
+const DIT_JEUNE = [
+  "Le coffre est vide. Je… je n'ai plus rien à vous vendre.",
+  "Vous entendez ces gens dehors ? Ils ont faim. Moi aussi.",
+  "Un réassort, quelqu'un ? Onglet Coffre. C'est payé en euros.",
+  "Je garde un coffre-fort vide. C'est ça, ma vie maintenant.",
+  "Signez la pétition, au pupitre sous le portique. Ça ne peut pas faire de mal.",
+];
+
+/** Pièces d'un manifestant, relatives au corps, dans son repère (+z = devant). */
+const PIECES = [
+  { dx: 0, dy: 0.9, dz: 0, shape: { kind: "sphere", sx: 0.5, sy: 0.5, sz: 0.5, color: "#e8c39e" } }, // tête
+  { dx: 0.35, dy: 1.0, dz: 0.1, shape: { kind: "box", sx: 0.06, sy: 1.5, sz: 0.06, color: "#7a5230" } }, // manche
+  { dx: 0.35, dy: 1.85, dz: 0.1, shape: { kind: "box", sx: 1.1, sy: 0.6, sz: 0.05, color: "#fff7e8" }, pancarte: true }, // panneau
+];
+const COULEURS_MANIF = ["#f4a23c", "#5b3a24", "#d62828", "#c9a227", "#2c5aa0", "#3a7d44"];
+const HAUTEUR = 0.6;
+interface Manifestant {
+  racine: string;
+  pieces: string[];
+  theta: number;
+  slogan: number;
+}
 
 export default function setup(ctx: ServerContext) {
   // ---------------------------------------------------------------- le bâtiment
@@ -174,6 +216,16 @@ export default function setup(ctx: ServerContext) {
       deco({ x: s * 7.6, y: 1.1, z: P / 2 + portique + 0.6, kind: "ellipsoid", sx: 1.2, sy: 1.1, sz: 1.2, color: "#3a7d44" });
     }
 
+    // Le pupitre de la pétition, sous le portique, à gauche de la porte : un registre ouvert et une plume.
+    const px = PUPITRE.x - ORIGINE.x;
+    const pz = PUPITRE.z - ORIGINE.z;
+    poser({ x: px, y: 0.24 + 0.5, z: pz, sx: 0.8, sy: 1.0, sz: 0.5, color: CHOCO });
+    deco({ x: px, y: 1.3, z: pz, sx: 1.0, sy: 0.08, sz: 0.7, color: "#8a5a33" });
+    deco({ x: px - 0.2, y: 1.35, z: pz + 0.05, sx: 0.4, sy: 0.02, sz: 0.5, color: "#fffdf6" }); // le registre
+    deco({ x: px + 0.2, y: 1.35, z: pz + 0.05, sx: 0.4, sy: 0.02, sz: 0.5, color: "#f6eedb" });
+    deco({ x: px + 0.35, y: 1.5, z: pz - 0.1, sx: 0.03, sy: 0.35, sz: 0.03, color: "#ffffff" }); // la plume
+    deco({ x: px - 0.38, y: 1.4, z: pz - 0.15, kind: "cylinder", sx: 0.12, sy: 0.12, color: "#111111" }); // l'encrier
+
     // Le banquier : costume chocolat, cravate orange Bueno, lunettes dorées.
     const bx = BANQUIER.x - ORIGINE.x;
     const bz = BANQUIER.z - ORIGINE.z;
@@ -185,7 +237,16 @@ export default function setup(ctx: ServerContext) {
     deco({ x: bx, y: 1.4, z: bz + 0.45, sx: 0.4, sy: 0.12, sz: 0.04, color: "#ffffff" }); // col
   }
 
-  ctx.on("world:ready", () => batiment());
+  const jeuneC = ctx.defineComponent("buenoJeune", { depuis: "float64", signatures: "uint32" });
+  const pancartes = ctx.defineComponent("pancarteBueno", { slogan: "string" });
+  let jeune: string | undefined;
+
+  ctx.on("world:ready", () => {
+    batiment();
+    jeune = ctx.world.create();
+    jeuneC.add(jeune, { depuis: videDepuis, signatures: petition.length });
+    if (videDepuis) recruter();
+  });
 
   // ---------------------------------------------------------------- l'argent
   const cle = (compte: string) => `compte:${compte}`;
@@ -207,7 +268,7 @@ export default function setup(ctx: ServerContext) {
    * Paie `centimes` d'euros avec la banque de l'entreprise (6257 Réceptions / 512).
    * Refusé si la banque n'a pas de quoi : renvoie le message d'erreur, ou undefined si c'est payé.
    */
-  const payerEuros = (centimes: number, libelle: string): string | undefined => {
+  const payerEuros = (centimes: number, libelle: string, charge = "6257"): string | undefined => {
     const solde = banque();
     if (solde === null) return "Le logiciel de compta n'est pas là : la banque est fermée.";
     if (solde < centimes) return `La banque de l'entreprise (compte 512) n'a que ${eur(solde)} : il faut ${eur(centimes)}. Vendez des gloubi coins !`;
@@ -217,7 +278,7 @@ export default function setup(ctx: ServerContext) {
         date: new Date().toISOString().slice(0, 10),
         libelle: libelle.slice(0, 120),
         lignes: [
-          { compte: "6257", debit: centimes, credit: 0 },
+          { compte: charge, debit: centimes, credit: 0 },
           { compte: "512", debit: 0, credit: centimes },
         ],
       },
@@ -282,13 +343,14 @@ export default function setup(ctx: ServerContext) {
     const def = snack(s);
     if (!def) return;
     operation(from, "coffre", (c) => {
-      if ((stock[def.cle] ?? 0) < 1) return void repondre(from, false, `Plus de ${def.nom} dans le coffre. Réassort dans un moment.`);
+      if ((stock[def.cle] ?? 0) < 1) return void repondre(from, false, `Plus de ${def.nom} dans le coffre. Il faut payer un réassort (en bas de cet onglet).`);
       if (c.centimes < def.prix) return void repondre(from, false, `${def.nom} coûte ${bd(def.prix)} : tu n'as que ${bd(c.centimes)}.`);
       c.centimes -= def.prix;
       c.sac[def.cle] = (c.sac[def.cle] ?? 0) + 1;
       stock[def.cle]!--;
       ctx.store.set("stock", stock);
       ctx.broadcast("stock", stock);
+      verifierJeune(from);
       return `${def.emoji} ${def.nom} sorti du coffre (${bd(def.prix)}). Il est dans ton sac.`;
     });
   });
@@ -343,24 +405,185 @@ export default function setup(ctx: ServerContext) {
     });
   });
 
-  // Réassort du coffre, et le banquier qui parle tout seul de temps en temps.
-  let depuisReassort = 0;
+  // ---------------------------------------------------------------- le réassort (payé en euros)
+  ctx.onMessage("reassort", z.object({}), (from) => {
+    operation(from, "coffre", () => {
+      const prix = prixReassort(stock);
+      if (prix <= 0) return void repondre(from, false, "Le coffre est déjà plein.");
+      const refus = payerEuros(prix, `Bueno Bank : réassort du coffre par ${nom(from)}`, "607");
+      if (refus) return void repondre(from, false, refus);
+      const depuis = videDepuis;
+      for (const s of SNACKS) stock[s.cle] = REGLES.stockMax;
+      ctx.store.set("stock", stock);
+      ctx.broadcast("stock", stock);
+      if (depuis) {
+        const j = joursVide(depuis, Date.now());
+        finJeune();
+        annoncer(
+          `🍫 ${nom(from)} a rempli le coffre de la Bueno Bank (${eur(prix)}) ! Fin du Grand Jeûne après ${j <= 0 ? "moins d'un jour" : `${j} jour${j > 1 ? "s" : ""}`}. ${petition.length} signature${petition.length > 1 ? "s" : ""} sur la pétition.`,
+          "fin",
+        );
+      } else dire(`Merci ${nom(from)} ! Le coffre est de nouveau plein.`);
+      return `Réassort payé (${eur(prix)}, pris à la banque de l'entreprise) : le coffre est plein.`;
+    });
+  });
+
+  // ---------------------------------------------------------------- le Grand Jeûne
+  let videDepuis = ctx.store.get<number>("videDepuis") ?? 0;
+  let cortege: Manifestant[] = [];
+  const annoncer = (texte: string, type: "debut" | "fin") => ctx.broadcast("annonce", { texte, type });
+  const majJeune = () => {
+    const e = jeune ? jeuneC.get(jeune) : undefined;
+    if (e) Object.assign(e, { depuis: videDepuis, signatures: petition.length });
+  };
+  const slogan = (i: number) => SLOGANS_JEUNE[i % SLOGANS_JEUNE.length]!.replace("{jours}", depuisTexte(joursVide(videDepuis, Date.now())));
+
+  const placer = (m: Manifestant) => {
+    const t = ctx.component("transform")!;
+    const { centre, rx, rz } = MANIF;
+    const x = centre.x + rx * Math.cos(m.theta);
+    const z = centre.z + rz * Math.sin(m.theta);
+    const angle = Math.atan2(-rx * Math.sin(m.theta), rz * Math.cos(m.theta)); // sens de la marche
+    const [s, c] = [Math.sin(angle / 2), Math.cos(angle / 2)];
+    const y = ORIGINE.y + HAUTEUR + Math.abs(Math.sin(m.theta * 9)) * 0.12; // on piétine
+    const r = t.get(m.racine);
+    if (r) Object.assign(r, { x, y, z, qx: 0, qy: s, qz: 0, qw: c });
+    const [sin, cos] = [Math.sin(angle), Math.cos(angle)];
+    PIECES.forEach((p, i) => {
+      const e = t.get(m.pieces[i]!);
+      if (e) Object.assign(e, { x: x + p.dx * cos + p.dz * sin, y: y + p.dy, z: z - p.dx * sin + p.dz * cos, qx: 0, qy: s, qz: 0, qw: c });
+    });
+  };
+  function recruter() {
+    const t = ctx.component("transform");
+    if (!t || cortege.length) return;
+    const shapes = ctx.component("shape");
+    const n = MANIF.manifestants;
+    for (let i = 0; i < n; i++) {
+      const creer = (shape: Record<string, unknown>) => {
+        const id = ctx.world.create();
+        t.add(id, { x: MANIF.centre.x, y: ORIGINE.y + HAUTEUR, z: MANIF.centre.z });
+        shapes?.add(id, shape as never);
+        return id;
+      };
+      const racine = creer({ kind: "cylinder", sx: 0.7, sy: 1.2, sz: 0.7, color: COULEURS_MANIF[i % COULEURS_MANIF.length] });
+      const pieces = PIECES.map((p) => {
+        const id = creer(p.shape);
+        if (p.pancarte) pancartes.add(id, { slogan: slogan(i) });
+        return id;
+      });
+      const m = { racine, pieces, theta: (-i * 2 * Math.PI) / n, slogan: i };
+      cortege.push(m);
+      placer(m);
+    }
+  }
+  const disperser = () => {
+    for (const m of cortege) for (const id of [m.racine, ...m.pieces]) ctx.world.destroy(id);
+    cortege = [];
+  };
+  /** Le coffre vient de se vider ? Le Grand Jeûne commence. */
+  function verifierJeune(par?: string) {
+    if (videDepuis || stockTotal(stock) > 0) return;
+    videDepuis = Date.now();
+    ctx.store.set("videDepuis", videDepuis);
+    majJeune();
+    recruter();
+    annoncer(
+      `📣 Le coffre de la Bueno Bank est VIDE${par ? ` (${nom(par)} a pris le dernier snack)` : ""} ! Grand Jeûne : manif devant la banque. Pétition au pupitre sous le portique, réassort au coffre.`,
+      "debut",
+    );
+  }
+  function finJeune() {
+    videDepuis = 0;
+    ctx.store.delete("videDepuis");
+    majJeune();
+    disperser();
+  }
+  // Un coffre resté vide d'une partie à l'autre (ou vidé avant cette version) : le jeûne continue.
+  if (!videDepuis && stockTotal(stock) === 0) {
+    videDepuis = Date.now();
+    ctx.store.set("videDepuis", videDepuis);
+  }
+
+  // ---------------------------------------------------------------- la pétition
+  const petition: SignatureStockee[] = (ctx.store.get<SignatureStockee[]>("petition") ?? []).filter(
+    (s) => s && typeof s.compte === "string" && typeof s.nom === "string",
+  );
+  const propre = (t: string, max: number) => t.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
+  const vuePetition = (compte: string): VuePetition => {
+    const moi = petition.find((s) => s.compte === compte);
+    return { signatures: petition.map(({ nom, mot, a }) => ({ nom, mot, a })), signe: !!moi, mot: moi?.mot ?? "", videDepuis };
+  };
+  const envoyerPetition = (id: string) => {
+    const compte = ctx.compte(id);
+    if (compte) ctx.sendTo(id, "petition", vuePetition(compte));
+  };
+  const enregistrerPetition = () => {
+    ctx.store.set("petition", petition);
+    majJeune();
+  };
+
+  ctx.onMessage("petition", z.object({}), (from) => envoyerPetition(from));
+  ctx.onMessage("signer", z.object({ mot: z.string().max(400) }), (from, { mot }) => {
+    const compte = ctx.compte(from);
+    if (!compte) return;
+    if (!pres(from, PUPITRE, PORTEE_PUPITRE)) return repondre(from, false, "Approche-toi du pupitre de la pétition.");
+    const deja = petition.find((s) => s.compte === compte);
+    const texte = propre(mot, PETITION.motMax);
+    if (deja) {
+      Object.assign(deja, { nom: propre(nom(from), PETITION.nomMax), mot: texte });
+      repondre(from, true, "Ta signature est mise à jour.");
+    } else {
+      if (petition.length >= PETITION.max) return repondre(from, false, "Le registre est plein !");
+      petition.push({ compte, nom: propre(nom(from), PETITION.nomMax), mot: texte, a: Date.now() });
+      repondre(from, true, `Signé ! Tu es le ${petition.length}${petition.length === 1 ? "er" : "e"} signataire.`);
+      ctx.broadcast("signe", { nom: nom(from), n: petition.length });
+    }
+    enregistrerPetition();
+    envoyerPetition(from);
+  });
+  ctx.onMessage("retirer", z.object({}), (from) => {
+    const compte = ctx.compte(from);
+    const i = compte ? petition.findIndex((s) => s.compte === compte) : -1;
+    if (i < 0) return;
+    petition.splice(i, 1);
+    enregistrerPetition();
+    repondre(from, true, "Signature retirée.");
+    envoyerPetition(from);
+  });
+  ctx.on("compte:fusion", ({ de, vers }) => {
+    const a = petition.findIndex((s) => s.compte === de);
+    if (a < 0) return;
+    if (petition.some((s) => s.compte === vers)) petition.splice(a, 1);
+    else petition[a]!.compte = vers;
+    enregistrerPetition();
+  });
+
+  // ---------------------------------------------------------------- à chaque tick
   let depuisBonjour = 0;
+  let depuisChant = 0;
+  let depuisSlogans = 0;
   ctx.on("tick", ({ dt }) => {
-    depuisReassort += dt;
     depuisBonjour += dt;
-    if (depuisReassort >= REGLES.reassort) {
-      depuisReassort = 0;
-      let change = false;
-      for (const s of SNACKS) {
-        if ((stock[s.cle] ?? 0) < REGLES.stockMax) {
-          stock[s.cle] = (stock[s.cle] ?? 0) + 1;
-          change = true;
-        }
+    if (cortege.length) {
+      const dtheta = (MANIF.vitesse * dt) / ((MANIF.rx + MANIF.rz) / 2);
+      for (const m of cortege) {
+        m.theta += dtheta;
+        placer(m);
       }
-      if (change) {
-        ctx.store.set("stock", stock);
-        ctx.broadcast("stock", stock);
+      depuisChant += dt;
+      if (depuisChant >= MANIF.chant) {
+        depuisChant = 0;
+        ctx.broadcast("chant", { texte: CHANTS_JEUNE[Math.floor(Math.random() * CHANTS_JEUNE.length)]! });
+      }
+      // Le compteur de jours des pancartes avance (vérifié une fois par minute).
+      depuisSlogans += dt;
+      if (depuisSlogans >= 60) {
+        depuisSlogans = 0;
+        for (const m of cortege) {
+          const p = pancartes.get(m.pieces[PIECES.findIndex((x) => x.pancarte)]!);
+          if (p) p.slogan = slogan(m.slogan);
+        }
       }
     }
     if (depuisBonjour >= 45) {
@@ -370,7 +593,8 @@ export default function setup(ctx: ServerContext) {
         const p = t?.get(id);
         return !!p && Math.hypot(p.x - GUICHET.x, p.z - GUICHET.z) < 10;
       });
-      if (quelquUn) dire(DIT_BONJOUR[Math.floor(Math.random() * DIT_BONJOUR.length)]!);
+      const phrases = videDepuis ? DIT_JEUNE : DIT_BONJOUR;
+      if (quelquUn) dire(phrases[Math.floor(Math.random() * phrases.length)]!);
     }
   });
 }

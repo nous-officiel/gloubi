@@ -38,9 +38,9 @@ export const REGLES = {
   /** Montants de prêt (en B$), et chèques en cours au plus par joueur. */
   prets: [10, 50, 100],
   chequesMax: 3,
-  /** Le coffre : stock de chaque snack, et un de plus toutes les `reassort` secondes. */
+  /** Le coffre : stock de chaque snack quand il est plein. */
   stockMax: 10,
-  reassort: 120,
+  // Plus de réassort automatique : le coffre se vide, et quelqu'un doit payer le réassort (en €).
 };
 
 /** Ce que la banque sait d'un joueur (rangé sous son compte). */
@@ -115,3 +115,71 @@ export const BANQUIER = { x: ORIGINE.x, z: ORIGINE.z - 1.6 };
 export const COFFRE = { x: ORIGINE.x + 5, z: ORIGINE.z - 5.1 };
 export const PORTEE_GUICHET = 2.6;
 export const PORTEE_COFFRE = 2.2;
+
+// ---------------------------------------------------------------- le Grand Jeûne (coffre vide) et la pétition
+
+/** Nombre de snacks dans le coffre, tous confondus. */
+export const stockTotal = (stock: Record<string, number>) => SNACKS.reduce((n, s) => n + Math.max(0, stock[s.cle] ?? 0), 0);
+/** Prix en centimes d'€ du réassort complet du coffre (chaque snack manquant à son prix, 1 B$ = 1 €). */
+export const prixReassort = (stock: Record<string, number>) =>
+  SNACKS.reduce((t, s) => t + Math.max(0, REGLES.stockMax - (stock[s.cle] ?? 0)) * s.prix, 0);
+/** Jours pleins passés depuis que le coffre s'est vidé (0 le premier jour). */
+export const joursVide = (depuis: number, maintenant: number) => Math.max(0, Math.floor((maintenant - depuis) / 86_400_000));
+/** « DEPUIS AUJOURD'HUI », « DEPUIS 1 JOUR », « DEPUIS 12 JOURS ». */
+export const depuisTexte = (jours: number) => (jours <= 0 ? "DEPUIS AUJOURD'HUI" : `DEPUIS ${jours} JOUR${jours > 1 ? "S" : ""}`);
+
+/** La manif du Grand Jeûne : un cortège qui tourne en ovale devant les marches de la banque. */
+export const MANIF = {
+  manifestants: 8,
+  /** Vitesse du cortège (unités/s). */
+  vitesse: 1.1,
+  centre: { x: ORIGINE.x, z: ORIGINE.z + 11.6 },
+  rx: 4.6,
+  rz: 1.3,
+  /** Secondes entre deux slogans scandés. */
+  chant: 9,
+};
+
+/** Les pancartes. `{jours}` devient « DEPUIS 3 JOURS ». */
+export const SLOGANS_JEUNE = [
+  "COFFRE VIDE {jours}",
+  "RENDEZ-NOUS NOS BUENO",
+  "PAS DE KITKAT, PAS DE TAF",
+  "UN COFFRE VIDE, UN PEUPLE AFFAMÉ",
+  "LIBÉREZ LES SNICKERS",
+  "QUI A MANGÉ LE STOCK ?",
+  "RÉASSORT MAINTENANT !",
+  "LA FAIM JUSTIFIE LES MOYENS",
+];
+/** Ce que le cortège scande. */
+export const CHANTS_JEUNE = [
+  "Des Bueno ! Des Bueno ! Pour les collègues de bureau !",
+  "Ce qu'on veut ? Des snacks ! Quand ? Maintenant !",
+  "Un coffre vide, c'est une honte ! Remplissez-le, qu'on remonte !",
+  "So-so-so, solidarité avec les estomacs vides !",
+  "KitKat, Twix, Lion, Snickers : rendez-nous nos petits plaisirs !",
+  "Signez, signez, la pétition ! Remplissez, remplissez, le coffre-fort !",
+];
+
+/** Le pupitre de la pétition, sous le portique, à gauche de la porte. */
+export const PUPITRE = { x: ORIGINE.x - 4.8, z: ORIGINE.z + 7 };
+export const PORTEE_PUPITRE = 2;
+
+/** La pétition : son texte (à adapter), la longueur d'un mot laissé avec sa signature, et le plafond. */
+export const PETITION = {
+  titre: "Pétition pour la réouverture de la Bueno Bank",
+  texte:
+    "Nous, soussignés, gloubiens et collègues, constatons que le coffre de la Bueno Bank est vide. " +
+    "Plus un Bueno, plus un KitKat, plus une cacahuète au wasabi. Nous demandons solennellement " +
+    "son réapprovisionnement, et nous continuerons de manifester tant qu'il restera vide.",
+  motMax: 140,
+  nomMax: 40,
+  max: 1000,
+};
+/** Une signature, telle que les joueurs la voient (sans la clé de compte). */
+export interface Signature {
+  nom: string;
+  mot: string;
+  /** Moment de la signature (ms). */
+  a: number;
+}
