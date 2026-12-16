@@ -1,7 +1,7 @@
 /**
  * Gloubi Idle côté client : touche I pour ouvrir/fermer la fenêtre du clicker, Échap pour fermer.
  * En haut : la marmite (gloubis / capacité, chaleur, niveau) et le gros bouton pour touiller.
- * En bas, des onglets : Machines, Améliorations, Marché (ventes à la compta), Vidange (prestige).
+ * En bas, des onglets : Machines, Améliorations, Marché (gloubi coins, ventes à la compta), Vidange (prestige).
  * Le serveur décide de tout ; ici on affiche et on envoie des intentions.
  */
 import type { ClientContext } from "@gloubi/client/context";
@@ -9,7 +9,9 @@ import type { IdleView } from "./game.js";
 import type {} from "../son/types.js";
 import { distXZ, MARMITE, STIR_RADIUS } from "./lieu.js";
 import { createScene3d } from "./scene3d.js";
-import { CAPACITY_GROWTH, COURS_MAX, COURS_MIN, COURS_MOYEN, ESSENCE_BONUS, euros, fmt, LEVEL_GROWTH, LOTS, prixHT } from "./game.js";
+import {
+  CAPACITY_GROWTH, COURS_MAX, COURS_MIN, COURS_MOYEN, ESSENCE_BONUS, euros, fmt, FRAPPES, GLOUBIS_PAR_COIN, LEVEL_GROWTH, LOTS, prixHT, valeurCoin,
+} from "./game.js";
 
 const isTyping = () => document.activeElement instanceof HTMLInputElement || document.activeElement instanceof HTMLTextAreaElement;
 
@@ -107,7 +109,7 @@ export default function setup(ctx: ClientContext) {
     for (const [k, p] of Object.entries(pages)) p.style.display = k === key ? "flex" : "none";
     for (const [k, b] of Object.entries(tabButtons)) b.style.background = k === key ? "#b06cff" : "#3a2160";
   };
-  for (const [key, label] of [["machines", "⚙️ Machines"], ["upgrades", "✨ Améliorations"], ["market", "💶 Marché"], ["prestige", "🌀 Vidange"]]) {
+  for (const [key, label] of [["machines", "⚙️ Machines"], ["upgrades", "✨ Améliorations"], ["market", "🪙 Marché"], ["prestige", "🌀 Vidange"]]) {
     const b = el("button", "flex:1;padding:5px 2px;border-radius:6px;border:1px solid #6a4a99;color:#fff;font:11px sans-serif;cursor:pointer", label);
     b.addEventListener("click", () => showTab(key!));
     tabButtons[key!] = b;
@@ -135,20 +137,30 @@ export default function setup(ctx: ClientContext) {
   pages.upgrades!.appendChild(upgradesEmpty);
 
   // ---------- onglet Marché
-  const coursText = el("div", "font-weight:bold");
+  const coinsText = el("div", "font-weight:bold;color:#ffd84d");
+  const frappeInfo = el("div", "opacity:.7;font-size:11px", `Frappe des gloubi coins avec les gloubis de la marmite : ${GLOUBIS_PAR_COIN} gloubis = 1 GC, toujours.`);
+  const frappeRow = el("div", "display:flex;gap:4px");
+  const frappeButtons = FRAPPES.map((coins) => {
+    const b = el("button", "flex:1;padding:6px 4px;border-radius:6px;border:1px solid #c79a3a;background:#4a3415;color:#fff;font:12px sans-serif;cursor:pointer");
+    b.title = `Frapper ${fmt(coins)} gloubi coin${coins > 1 ? "s" : ""} avec ${fmt(coins * GLOUBIS_PAR_COIN)} gloubis`;
+    b.addEventListener("click", () => ctx.send("frapper", { coins }));
+    frappeRow.appendChild(b);
+    return { coins, b };
+  });
+  const coursText = el("div", "font-weight:bold;margin-top:4px");
   const canvas = el("canvas", "width:100%;height:70px;border-radius:6px;background:rgba(0,0,0,.25)");
   canvas.width = 360;
   canvas.height = 70;
-  const marketInfo = el("div", "opacity:.7;font-size:11px", "Plus le cours est BAS, plus chaque gloubi rapporte. Vente HT + TVA 20 %, encaissée en banque dans GloubiCompta.");
+  const marketInfo = el("div", "opacity:.7;font-size:11px", "Les gloubi coins se vendent en euros au cours du moment. Plus la courbe est HAUTE, plus chaque GC rapporte. Vente HT + TVA 20 %, encaissée en banque dans GloubiCompta.");
   const sellRow = el("div", "display:flex;gap:4px");
   const sellButtons = LOTS.map((lot) => {
     const b = el("button", "flex:1;padding:6px 4px;border-radius:6px;border:1px solid #4a8a5a;background:#1f4a2c;color:#fff;font:12px sans-serif;cursor:pointer");
-    b.title = `Vendre ${fmt(lot)} gloubis : une ligne de vente dans GloubiCompta`;
+    b.title = `Vendre ${fmt(lot)} gloubi coins : une ligne de vente dans GloubiCompta`;
     b.addEventListener("click", () => ctx.send("sell", { lot }));
     sellRow.appendChild(b);
     return { lot, b };
   });
-  pages.market!.append(coursText, canvas, marketInfo, sellRow);
+  pages.market!.append(coinsText, frappeInfo, frappeRow, coursText, canvas, marketInfo, sellRow);
 
   // ---------- onglet Vidange
   const prestigeText = el("div", "font-size:12px");
@@ -298,10 +310,15 @@ export default function setup(ctx: ClientContext) {
       const owned = v.upgrades.filter((u) => u.owned).length;
       upgradesEmpty.textContent = shown ? `${owned} amélioration(s) déjà achetée(s).` : `Rien de neuf pour l'instant : monte de niveau. (${owned} déjà achetée(s))`;
     } else if (currentTab === "market") {
-      coursText.textContent = `Cours du gloubi : ${v.cours} gloubis = 1 € HT`;
+      coinsText.textContent = `🪙 ${fmt(v.coins)} gloubi coin${v.coins > 1 ? "s" : ""}`;
+      for (const { coins, b } of frappeButtons) {
+        b.textContent = `${fmt(coins * GLOUBIS_PAR_COIN)} → ${fmt(coins)} GC`;
+        b.style.opacity = gloubis >= coins * GLOUBIS_PAR_COIN ? "1" : ".4";
+      }
+      coursText.textContent = `Cours du gloubi coin : 1 GC = ${valeurCoin(v.cours)} HT`;
       for (const { lot, b } of sellButtons) {
-        b.textContent = `${fmt(lot)} → ${euros(prixHT(lot, v.cours))}`;
-        b.style.opacity = gloubis >= lot ? "1" : ".4";
+        b.textContent = `${fmt(lot)} GC → ${euros(prixHT(lot, v.cours))}`;
+        b.style.opacity = v.coins >= lot ? "1" : ".4";
       }
     } else if (currentTab === "prestige") {
       prestigeText.textContent =
@@ -341,8 +358,12 @@ export default function setup(ctx: ClientContext) {
     sonDe(name, "achat", 0.6);
   });
   ctx.onMessage<{ name: string; lot: number; ttc: number }>("sold", ({ name, lot, ttc }) => {
-    showPop(`${name} vend ${fmt(lot)} gloubis : ${euros(ttc)} TTC en compta`);
+    showPop(`${name} vend ${fmt(lot)} gloubi coins : ${euros(ttc)} TTC en compta`);
     sonDe(name, "vente", 0.7);
+  });
+  ctx.onMessage<{ name: string; coins: number }>("frappe", ({ name, coins }) => {
+    showPop(`${name} frappe ${fmt(coins)} gloubi coin${coins > 1 ? "s" : ""}`);
+    sonDe(name, "achat", 0.5);
   });
   ctx.onMessage<{ text: string }>("sell-error", ({ text }) => {
     showPop(text);

@@ -211,7 +211,7 @@ describe("idle (serveur)", () => {
     return { ctx, handlers, data };
   }
 
-  it("vend un lot de gloubis à la compta, au cours du moment", () => {
+  it("frappe des gloubi coins (100 gloubis = 1 GC) et les vend à la compta, au cours du moment", () => {
     const { ctx, handlers, data } = fakeCtxWith({ gloubis: 600, cours: 500 }, ["a"]);
     const passees: Array<{ lignes: Array<{ debit: number }> }> = [];
     ctx.emit.mockImplementation((ev: string, d: { saisie: never; resultat?: unknown }) => {
@@ -220,12 +220,26 @@ describe("idle (serveur)", () => {
         d.resultat = { ok: true, id: "VE-1" };
       }
     });
-    handlers.sell!("a", { lot: 500 });
+    const etat = () => data.get("state-v2") as { gloubis: number; coins: number };
+    handlers.sell!("a", { lot: 5 }); // pas encore de coins : on ne vend pas de gloubis
+    expect(passees).toHaveLength(0);
+    expect(ctx.sendTo).toHaveBeenLastCalledWith("a", "sell-error", expect.anything());
+    handlers.frapper!("a", { coins: 1 });
+    expect(etat().coins).toBe(1);
+    expect(etat().gloubis).toBeCloseTo(500, 0);
+    handlers.frapper!("a", { coins: 10 }); // 1 000 gloubis : pas assez
+    expect(etat().coins).toBe(1);
+    handlers.frapper!("a", { coins: 3 }); // quantité inconnue : rien
+    expect(etat().coins).toBe(1);
+    for (let i = 0; i < 4; i++) handlers.frapper!("a", { coins: 1 });
+    expect(etat().coins).toBe(5);
+    handlers.sell!("a", { lot: 5 });
     expect(passees).toHaveLength(1);
-    expect(passees[0]!.lignes[0]!.debit).toBe(120); // 1 € HT + 20 % de TVA
-    expect(ctx.broadcast).toHaveBeenCalledWith("sold", { name: "Zorg", lot: 500, ttc: 120 });
-    expect((data.get("state-v2") as { gloubis: number }).gloubis).toBeCloseTo(100, 0);
-    handlers.sell!("a", { lot: 500 }); // plus assez
+    expect(passees[0]!.lignes[0]!.debit).toBe(120); // 5 GC à 500 gloubis/€ = 1 € HT + 20 % de TVA
+    expect(ctx.broadcast).toHaveBeenCalledWith("sold", { name: "Zorg", lot: 5, ttc: 120 });
+    expect(etat().coins).toBe(0);
+    expect(etat().gloubis).toBeCloseTo(100, 0);
+    handlers.sell!("a", { lot: 5 }); // plus assez
     expect(ctx.sendTo).toHaveBeenLastCalledWith("a", "sell-error", expect.anything());
     handlers.sell!("a", { lot: 42 }); // lot inconnu : rien
     expect(passees).toHaveLength(1);
@@ -247,21 +261,29 @@ describe("idle (serveur)", () => {
     expect(stock()).toBeCloseTo(500, 0);
   });
 
-  it("garde les gloubis si la compta refuse ou est absente", () => {
-    const { ctx, handlers } = fakeCtxWith({ gloubis: 600 }, ["a"]);
-    handlers.sell!("a", { lot: 500 }); // personne ne répond
+  it("garde les gloubi coins si la compta refuse ou est absente", () => {
+    const { ctx, handlers, data } = fakeCtxWith({ coins: 10 }, ["a"]);
+    handlers.sell!("a", { lot: 5 }); // personne ne répond
     expect(ctx.sendTo).toHaveBeenLastCalledWith("a", "sell-error", { text: expect.stringContaining("pas là") });
     ctx.emit.mockImplementation((_ev: string, d: { resultat?: unknown }) => void (d.resultat = { ok: false, erreur: "exercice clôturé" }));
-    handlers.sell!("a", { lot: 500 });
+    handlers.sell!("a", { lot: 5 });
     expect(ctx.sendTo).toHaveBeenLastCalledWith("a", "sell-error", { text: expect.stringContaining("exercice clôturé") });
     expect(ctx.broadcast).not.toHaveBeenCalledWith("sold", expect.anything());
+    expect((data.get("state-v2") as { coins: number } | undefined)?.coins ?? 10).toBe(10);
+  });
+
+  it("garde les gloubi coins à la Grande Vidange", () => {
+    const s = loadState({ gloubis: 5_000, total: 2_000_000, coins: 42 }, 0);
+    vidange(s, 0);
+    expect(s.coins).toBe(42);
+    expect(s.gloubis).toBe(0);
   });
 });
 
 describe("idle (écriture de vente)", () => {
   it("est équilibrée : 512 au débit, 701 + 44571 au crédit", () => {
-    const { saisie, ht, tva } = saisieVente(5_000, 500, "Zorg", "2026-12-09");
-    expect(ht).toBe(1_000); // 5 000 gloubis à 500/€ = 10 € HT
+    const { saisie, ht, tva } = saisieVente(50, 500, "Zorg", "2026-12-09");
+    expect(ht).toBe(1_000); // 50 GC (5 000 gloubis) à 500 gloubis/€ = 10 € HT
     expect(tva).toBe(200);
     const d = saisie.lignes.reduce((t, l) => t + l.debit, 0);
     const c = saisie.lignes.reduce((t, l) => t + l.credit, 0);

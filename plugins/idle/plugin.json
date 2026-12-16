@@ -1,6 +1,6 @@
 {
   "name": "idle",
-  "description": "Gloubi Idle : un clicker commun. Appuie sur I pour ouvrir la marmite, touille pour gagner des gloubis et achète des machines qui en produisent toutes seules.",
+  "description": "Gloubi Idle : un clicker commun. Appuie sur I pour ouvrir la marmite, touille pour gagner des gloubis et achète des machines qui en produisent toutes seules. Onglet Marché : 100 gloubis = 1 gloubi coin, et les gloubi coins se vendent contre des euros à la compta, au cours du moment.",
   "dependsOn": [],
   "priority": 0
 }

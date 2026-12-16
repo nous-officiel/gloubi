@@ -34,7 +34,7 @@ partie pour tout le monde avec **un niveau de prestige de plus**, et tout devien
 | boss (une par espèce) | Vaincre le Maestro Baguette |
 | archipel | Sommet de la Tour du Vertige ; poser le pied sur l'Île Céleste |
 | ile-sauvage | Remonter par le Rayon du phare |
-| idle | 1 000 000 gloubis produits (×10 par prestige) ; vendre un lot à la compta |
+| idle | 1 000 000 gloubis produits (×10 par prestige) ; vendre des gloubi coins à la compta |
 | standard-telephonique | Patcher 15 appels (× (1 + prestige)) |
 | compta | 1 000 € au compte 512 (× (1 + prestige)) |
 | controleur-fiscal | Un contrôle fiscal sans amende |

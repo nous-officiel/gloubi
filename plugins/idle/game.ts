@@ -106,7 +106,15 @@ export interface IdleState {
   vidanges: number;
   /** Contributions par joueur (nom → gloubis apportés par clic, achats et ventes). */
   fans: Record<string, number>;
-  /** Cours du gloubi : combien de gloubis pour 1 € HT, et son historique récent. */
+  /**
+   * Gloubi coins frappés avec les gloubis de la marmite (100 gloubis = 1 GC), communs à tous.
+   * Ce sont eux qu'on vend contre des euros, pas les gloubis.
+   */
+  coins: number;
+  /**
+   * Cours du gloubi coin, exprimé en gloubis pour 1 € HT (comme avant les coins) : 550 veut dire
+   * qu'1 € vaut 5,5 GC, donc 1 GC = 100/550 € ≈ 0,18 €. Et son historique récent.
+   */
   cours: number;
   coursHist: number[];
   /** Dernière mise à jour, en ms (Date.now()). */
@@ -116,7 +124,7 @@ export interface IdleState {
 export function freshState(now: number): IdleState {
   return {
     gloubis: 0, total: 0, lifetime: 0, owned: {}, upgrades: [], cuve: 0, heat: 1, essence: 0, vidanges: 0,
-    fans: {}, cours: COURS_MOYEN, coursHist: [COURS_MOYEN], at: now,
+    fans: {}, coins: 0, cours: COURS_MOYEN, coursHist: [COURS_MOYEN], at: now,
   };
 }
 
@@ -138,6 +146,7 @@ export function loadState(raw: unknown, now: number): IdleState {
   s.essence = Math.floor(num(r.essence));
   s.vidanges = Math.floor(num(r.vidanges));
   for (const [name, v] of Object.entries(r.fans ?? {})) s.fans[name] = num(v);
+  s.coins = Math.floor(num(r.coins));
   s.cours = Math.min(COURS_MAX, Math.max(COURS_MIN, num(r.cours, COURS_MOYEN)));
   s.coursHist = Array.isArray(r.coursHist) ? r.coursHist.filter((v) => typeof v === "number").slice(-COURS_HIST) : [s.cours];
   s.at = num(r.at) || now;
@@ -299,10 +308,10 @@ export function essenceGain(s: IdleState): number {
   return Math.floor(Math.cbrt(s.total / 1_000_000));
 }
 
-/** Vide la marmite : on garde l'essence, les fans et le cours ; le reste repart de zéro. */
+/** Vide la marmite : on garde l'essence, les fans, les gloubi coins et le cours ; le reste repart de zéro. */
 export function vidange(s: IdleState, now: number): number {
   const gain = essenceGain(s);
-  const keep = { essence: s.essence + gain, vidanges: s.vidanges + 1, lifetime: s.lifetime, fans: s.fans, cours: s.cours, coursHist: s.coursHist };
+  const keep = { essence: s.essence + gain, vidanges: s.vidanges + 1, lifetime: s.lifetime, fans: s.fans, coins: s.coins, cours: s.cours, coursHist: s.coursHist };
   Object.assign(s, freshState(now), keep);
   return gain;
 }
@@ -324,20 +333,43 @@ export function bougerCours(s: IdleState, hasard: () => number = Math.random): v
   s.coursHist.splice(0, s.coursHist.length - COURS_HIST);
 }
 
+// ---------------------------------------------------------------- gloubi coins
+
+/** Gloubis qu'il faut pour frapper 1 gloubi coin (taux fixe). */
+export const GLOUBIS_PAR_COIN = 100;
+/** Ce qu'on peut frapper d'un coup, en gloubi coins (100, 1 000 et 10 000 gloubis). */
+export const FRAPPES = [1, 10, 100];
+
+/** Change des gloubis de la marmite en gloubi coins (taux fixe). Faux s'il n'y a pas assez de gloubis. */
+export function frapper(s: IdleState, coins: number, who: string): boolean {
+  const gloubis = coins * GLOUBIS_PAR_COIN;
+  if (!(coins > 0) || s.gloubis < gloubis) return false;
+  s.gloubis -= gloubis;
+  s.coins += coins;
+  s.fans[who] = (s.fans[who] ?? 0) + gloubis;
+  return true;
+}
+
+/** Valeur d'1 gloubi coin en centimes d'€ HT au cours donné (gloubis pour 1 €). */
+export const centimesParCoin = (cours: number) => (GLOUBIS_PAR_COIN * 100) / cours;
+
 // ---------------------------------------------------------------- ventes à la compta
 
-/** Lots de gloubis qu'on peut vendre d'un coup. */
-export const LOTS = [500, 5_000, 50_000];
+/** Lots de gloubi coins qu'on peut vendre d'un coup à la compta. */
+export const LOTS = [5, 50, 500];
 
-/** Prix HT d'un lot au cours donné (gloubis pour 1 €), en centimes entiers. */
-export function prixHT(lot: number, cours: number): number {
-  return Math.round((lot * 100) / cours);
+/** Prix HT d'un lot de gloubi coins au cours donné (gloubis pour 1 €), en centimes entiers. */
+export function prixHT(coins: number, cours: number): number {
+  return Math.round(coins * centimesParCoin(cours));
 }
 export const TAUX_TVA = 0.2;
 
+/** « 0,18 € » : la valeur d'un gloubi coin, pour l'affichage. */
+export const valeurCoin = (cours: number) => euros(Math.round(centimesParCoin(cours)));
+
 /** Écriture de vente au comptant : 512 Banque / 701 Ventes de produits finis / 44571 TVA collectée. */
-export function saisieVente(lot: number, cours: number, vendeur: string, date: string) {
-  const ht = prixHT(lot, cours);
+export function saisieVente(coins: number, cours: number, vendeur: string, date: string) {
+  const ht = prixHT(coins, cours);
   const tva = Math.round(ht * TAUX_TVA);
   return {
     ht,
@@ -345,7 +377,7 @@ export function saisieVente(lot: number, cours: number, vendeur: string, date: s
     saisie: {
       journal: "VE",
       date,
-      libelle: `Vente de ${lot.toLocaleString("fr-FR")} gloubis à ${cours}/€ (${vendeur})`.slice(0, 120),
+      libelle: `Vente de ${coins.toLocaleString("fr-FR")} gloubi coins à ${valeurCoin(cours)} HT (${vendeur})`.slice(0, 120),
       lignes: [
         { compte: "512", debit: ht + tva, credit: 0 },
         { compte: "701", debit: 0, credit: ht },
@@ -393,6 +425,8 @@ export interface IdleView {
   vidanges: number;
   votes: number;
   votesNeeded: number;
+  /** Gloubi coins de la marmite. */
+  coins: number;
   cours: number;
   coursHist: number[];
   machines: { key: string; label: string; rate: number; owned: number; price: number; level: number }[];
@@ -417,6 +451,7 @@ export function view(s: IdleState, extra: { frenzy: number; votes: number; votes
     essenceGain: essenceGain(s),
     vidanges: s.vidanges,
     cuve: s.cuve,
+    coins: s.coins,
     cours: s.cours,
     coursHist: s.coursHist,
     ...extra,

@@ -5,7 +5,7 @@
  */
 import { DynamicTexture, Matrix, MeshBuilder, StandardMaterial, Vector3 } from "@babylonjs/core";
 import type { ClientContext } from "@gloubi/client/context";
-import { BANQUIER, BATIMENT, bd, COFFRE, GUICHET, nombre, ORIGINE, PORTEE_COFFRE, PORTEE_GUICHET, prixDollars, prixRepas, REGLES, SNACKS } from "./regles.js";
+import { BANQUIER, BATIMENT, bd, COFFRE, eur, GUICHET, ORIGINE, PORTEE_COFFRE, PORTEE_GUICHET, prixDollars, prixRepas, REGLES, SNACKS } from "./regles.js";
 import type { VueBueno } from "./server.js";
 
 const CSS = `
@@ -126,14 +126,15 @@ export default function setup(ctx: ClientContext) {
 
   function remplir() {
     if (!vue) return void corps.replaceChildren(el("div", "petit", "Le banquier cherche ton dossier…"));
-    const { compte, stock, cours } = vue;
+    const { compte, stock, banque } = vue;
+    const caisse = banque === null ? "La compta n'est pas là : la banque est fermée." : `Banque de l'entreprise (compte 512) : ${eur(banque)}.`;
     solde.textContent = bd(compte.centimes);
     for (const [cle, b] of boutonsOnglets) b.className = cle === onglet ? "on" : "";
     const enfants: HTMLElement[] = [];
     if (onglet === "dollars") {
-      enfants.push(el("div", "petit", `1 bueno dollar = 1 € = ${nombre(cours)} gloubis au cours du moment. Les gloubis sont pris dans la marmite commune.`));
+      enfants.push(el("div", "petit", `1 bueno dollar = 1 €, payé par la banque de l'entreprise (GloubiCompta). ${caisse}`));
       for (const n of REGLES.paquets) {
-        enfants.push(ligne(el("span", "nom", `${n} B$`), el("span", "prix", `${nombre(prixDollars(n, cours))} gl.`), bouton("Acheter", () => ctx.send("dollars", { n }), cours > 0)));
+        enfants.push(ligne(el("span", "nom", `${n} B$`), el("span", "prix", eur(prixDollars(n))), bouton("Acheter", () => ctx.send("dollars", { n }), banque !== null && banque >= prixDollars(n))));
       }
     } else if (onglet === "coffre") {
       enfants.push(el("div", "petit", `Le vieux coffre-fort du fond. Réassort : un de chaque toutes les ${REGLES.reassort / 60} minutes (${REGLES.stockMax} max).`));
@@ -145,19 +146,19 @@ export default function setup(ctx: ClientContext) {
       const reste = Math.max(0, vue.digestion - (performance.now() - recuA));
       enfants.push(
         el("div", "", `Offre un repas au banquier : il te donne ${bd(REGLES.repas.gain)}.`),
-        el("div", "petit", `Le repas coûte ${REGLES.repas.euros} € de gloubis, soit ${nombre(prixRepas(cours))} gloubis de la marmite. Ensuite il digère ${REGLES.repas.attenteMs / 60_000} minutes.`),
-        ligne(el("span", "nom", reste > 0 ? `😴 Il digère encore ${Math.ceil(reste / 60_000)} min` : "🍽️ Il a faim"), bouton("Payer le repas", () => ctx.send("repas", {}), reste <= 0 && cours > 0)),
+        el("div", "petit", `Le repas coûte ${eur(prixRepas())}, payés par la banque de l'entreprise. Ensuite il digère ${REGLES.repas.attenteMs / 60_000} minutes. ${caisse}`),
+        ligne(el("span", "nom", reste > 0 ? `😴 Il digère encore ${Math.ceil(reste / 60_000)} min` : "🍽️ Il a faim"), bouton("Payer le repas", () => ctx.send("repas", {}), reste <= 0 && banque !== null && banque >= prixRepas())),
       );
     } else if (onglet === "pret") {
-      enfants.push(el("div", "petit", `Les gloubis vont tout de suite dans la marmite. En échange, tu reçois un chèque de -X gloubis. L'encaisser retire X gloubis de la marmite : c'est le remboursement. ${REGLES.chequesMax} chèques en cours au plus.`));
-      for (const m of REGLES.prets) enfants.push(ligne(el("span", "nom", `Emprunter ${nombre(m)} gloubis`), bouton("Signer", () => ctx.send("pret", { montant: m }), compte.cheques.length < REGLES.chequesMax)));
+      enfants.push(el("div", "petit", `Les B$ arrivent tout de suite sur ton compte. En échange, tu reçois un chèque de -X B$. L'encaisser retire X B$ de ton compte : c'est le remboursement. ${REGLES.chequesMax} chèques en cours au plus.`));
+      for (const m of REGLES.prets) enfants.push(ligne(el("span", "nom", `Emprunter ${m} B$`), bouton("Signer", () => ctx.send("pret", { dollars: m }), compte.cheques.length < REGLES.chequesMax)));
       if (compte.cheques.length) enfants.push(el("div", "", "Tes chèques :"));
       for (const ch of compte.cheques) {
         const c = el("div", "cheque");
         const txt = el("span", "nom");
-        txt.append(`Bueno Bank · chèque n° ${ch.n} · `, el("b", "", `-${nombre(ch.montant)} gloubis`));
+        txt.append(`Bueno Bank · chèque n° ${ch.n} · `, el("b", "", `-${ch.dollars} B$`));
         txt.style.flex = "1";
-        c.append(txt, bouton("Encaisser", () => ctx.send("encaisser", { n: ch.n })));
+        c.append(txt, bouton("Encaisser", () => ctx.send("encaisser", { n: ch.n }), compte.centimes >= ch.dollars * 100));
         enfants.push(c);
       }
     } else {
