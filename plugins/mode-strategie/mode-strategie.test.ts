@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BLEUS, BALLE, DUREE, GRIS, bilan, dansLeChamp, ennemi, horloge, ORIGINE, repartir, tranchee } from "./regles.js";
+import { BLEUS, BOMBE, DUREE, GRIS, MITR_MAX, ORIGINE, TRIBUNE, VAGUE_N, dansLeChamp, ennemi, estArrive, horloge, repartir, tranchee, tribune } from "./regles.js";
 
 describe("mode-strategie (règles)", () => {
   it("répartit les joueurs en deux camps équilibrés, chacun son camp", () => {
@@ -23,6 +23,8 @@ describe("mode-strategie (règles)", () => {
     }
     expect(BLEUS.z).toBeLessThan(0);
     expect(GRIS.z).toBeGreaterThan(0);
+    expect(ennemi(BLEUS)).toBe(GRIS);
+    expect(ennemi(GRIS)).toBe(BLEUS);
   });
 
   it("reconnaît le champ, et pas ce qui est autour ni en l'air", () => {
@@ -33,20 +35,33 @@ describe("mode-strategie (règles)", () => {
     expect(dansLeChamp(0, 3, 0)).toBe(false); // la Place, très loin du champ
   });
 
-  it("déclare le vainqueur d'après les pertes", () => {
-    expect(bilan({ bleus: 3, gris: 7 })).toBe("bleus");
-    expect(bilan({ bleus: 9, gris: 2 })).toBe("gris");
-    expect(bilan({ bleus: 4, gris: 4 })).toBe("");
-    expect(ennemi(BLEUS)).toBe(GRIS);
-    expect(ennemi(GRIS)).toBe(BLEUS);
+  it("un coureur est arrivé quand il touche le fond de la tranchée d'en face", () => {
+    // Un Bleu qui atteint la tranchée grise.
+    expect(estArrive(ORIGINE.x, ORIGINE.y + 1.5, ORIGINE.z + GRIS.z, BLEUS)).toBe(true);
+    expect(estArrive(ORIGINE.x - 30, ORIGINE.y + 1.5, ORIGINE.z + GRIS.z + 1, BLEUS)).toBe(true);
+    // Pas encore : au milieu, dans sa propre tranchée, ou trop haut (en tribune).
+    expect(estArrive(ORIGINE.x, ORIGINE.y + 1.5, ORIGINE.z, BLEUS)).toBe(false);
+    expect(estArrive(ORIGINE.x, ORIGINE.y + 1.5, ORIGINE.z + BLEUS.z, BLEUS)).toBe(false);
+    expect(estArrive(ORIGINE.x, ORIGINE.y + 30, ORIGINE.z + GRIS.z, BLEUS)).toBe(false);
+    // Un Gris, lui, vise la tranchée bleue.
+    expect(estArrive(ORIGINE.x, ORIGINE.y + 1.5, ORIGINE.z + BLEUS.z, GRIS)).toBe(true);
+    expect(estArrive(ORIGINE.x, ORIGINE.y + 1.5, ORIGINE.z + GRIS.z, GRIS)).toBe(false);
   });
 
-  it("affiche le chrono en m:ss et une balle de fusil blesse sans tuer d'un coup", () => {
+  it("la tribune est hors du champ (les balles n'y entrent pas) mais domine la zone", () => {
+    expect(TRIBUNE.y).toBeGreaterThan(20);
+    expect(Math.abs(TRIBUNE.x)).toBeGreaterThan(36);
+    expect(dansLeChamp(ORIGINE.x + TRIBUNE.x, ORIGINE.y + TRIBUNE.y, ORIGINE.z + TRIBUNE.z)).toBe(false);
+    const p = tribune();
+    expect(Math.abs(p.x - TRIBUNE.x)).toBeLessThanOrEqual(2);
+  });
+
+  it("outils du meneur et chrono : des chiffres jouables", () => {
     expect(horloge(DUREE)).toBe("3:00");
-    expect(horloge(4.2)).toBe("0:05");
     expect(horloge(-3)).toBe("0:00");
-    const [bas, haut] = BALLE;
-    expect(bas!).toBeGreaterThan(0);
-    expect(haut!).toBeLessThan(60);
+    expect(BOMBE.rayon).toBeGreaterThan(2);
+    expect(BOMBE.delai).toBeGreaterThan(1); // le temps de voir le cercle rouge et de fuir
+    expect(VAGUE_N).toBeGreaterThan(0);
+    expect(MITR_MAX).toBeGreaterThan(0);
   });
 });
