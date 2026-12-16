@@ -14,8 +14,6 @@ export const CHAT = {
   periode: 3600,
   /** Au premier démarrage, le premier caca arrive au bout de ce délai (s). */
   premier: 120,
-  /** Au-delà, il n'en fait plus (la Place est couverte, et le jeu doit rester fluide). */
-  max: 150,
   /** Les crottes tombent dans ce rayon autour du centre de la Place (elle en fait 24). */
   zone: 20,
   /** Vitesse de marche (m/s). */
@@ -38,23 +36,26 @@ export interface Crotte {
   sale: number;
 }
 
-/** Combien de cacas le chat doit, depuis `derniere` (ms), et la nouvelle date du dernier. */
-export function rattrapage(derniere: number, maintenant: number, deja: number): { n: number; derniere: number } {
-  const dus = Math.max(0, Math.floor((maintenant - derniere) / (CHAT.periode * 1000)));
-  const n = Math.min(dus, Math.max(0, CHAT.max - deja));
-  // Les cacas qu'il n'a pas pu faire (Place pleine) sont perdus : on repart de maintenant.
-  return { n, derniere: dus > n ? maintenant : derniere + dus * CHAT.periode * 1000 };
+/** Combien de cacas le chat doit, depuis `derniere` (ms), et la nouvelle date du dernier. Pas de limite. */
+export function rattrapage(derniere: number, maintenant: number): { n: number; derniere: number } {
+  const n = Math.max(0, Math.floor((maintenant - derniere) / (CHAT.periode * 1000)));
+  return { n, derniere: derniere + n * CHAT.periode * 1000 };
 }
 
-/** Un point libre de la Place pour une crotte, ou undefined. `hasard` : nombres dans [0, 1). */
-export function emplacement(hasard: () => number, existantes: ReadonlyArray<{ x: number; z: number }>): { x: number; z: number } | undefined {
+/**
+ * Un point de la Place pour une crotte : libre si possible. Quand il n'y a plus de place, il la
+ * fait quand même, sur les autres (il n'y a pas de maximum). `hasard` : nombres dans [0, 1).
+ */
+export function emplacement(hasard: () => number, existantes: ReadonlyArray<{ x: number; z: number }>): { x: number; z: number } {
+  let p = { x: 0, z: 0 };
   for (let essai = 0; essai < 40; essai++) {
     const r = CHAT.zone * Math.sqrt(hasard());
     const a = hasard() * Math.PI * 2;
-    const p = { x: Math.cos(a) * r, z: Math.sin(a) * r };
+    p = { x: Math.cos(a) * r, z: Math.sin(a) * r };
     if (libre(p.x, p.z, existantes)) return p;
   }
-  return undefined;
+  // Pleine : n'importe où, sauf dans le gros caca.
+  return Math.hypot(p.x - CACA.x, p.z - CACA.z) < RAYON + 1.2 ? { x: -p.x, z: -p.z } : p;
 }
 
 /** Ni dans le gros caca, ni sur une autre crotte, ni hors de la zone. */

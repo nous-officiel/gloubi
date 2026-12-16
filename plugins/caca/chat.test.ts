@@ -68,18 +68,26 @@ function monde(donnees = new Map<string, unknown>()) {
 }
 
 describe("le gros chat", () => {
-  it("rattrape les cacas faits serveur éteint, sans dépasser le maximum", () => {
-    expect(rattrapage(0, HEURE * 0.9, 0)).toEqual({ n: 0, derniere: 0 });
-    expect(rattrapage(0, HEURE * 3.5, 0)).toEqual({ n: 3, derniere: HEURE * 3 });
-    // La Place presque pleine : il n'en fait que ce qui rentre, et repart de maintenant.
-    expect(rattrapage(0, HEURE * 10, CHAT.max - 2)).toEqual({ n: 2, derniere: HEURE * 10 });
+  it("rattrape les cacas faits serveur éteint, sans limite", () => {
+    expect(rattrapage(0, HEURE * 0.9)).toEqual({ n: 0, derniere: 0 });
+    expect(rattrapage(0, HEURE * 3.5)).toEqual({ n: 3, derniere: HEURE * 3 });
+    expect(rattrapage(0, HEURE * 500.2)).toEqual({ n: 500, derniere: HEURE * 500 });
+  });
+
+  it("une fois la Place pleine, il les fait les unes sur les autres", () => {
+    const poses: Array<{ x: number; z: number }> = [];
+    for (let i = 0; i < 1500; i++) poses.push(emplacement(Math.random, poses));
+    expect(poses).toHaveLength(1500);
+    for (const p of poses) {
+      expect(Math.hypot(p.x, p.z)).toBeLessThanOrEqual(CHAT.zone + 1e-9);
+      expect(Math.hypot(p.x - CACA.x, p.z - CACA.z)).toBeGreaterThan(RAYON);
+    }
   });
 
   it("dépose ses crottes sur la Place, pas dans le gros caca ni les unes sur les autres", () => {
     const poses: Array<{ x: number; z: number }> = [];
     for (let i = 0; i < 60; i++) {
-      const p = emplacement(Math.random, poses)!;
-      expect(p).toBeDefined();
+      const p = emplacement(Math.random, poses);
       expect(Math.hypot(p.x, p.z)).toBeLessThanOrEqual(CHAT.zone);
       expect(Math.hypot(p.x - CACA.x, p.z - CACA.z)).toBeGreaterThan(RAYON + 1);
       poses.push(p);

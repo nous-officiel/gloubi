@@ -33,10 +33,12 @@ export function installerChat(ctx: ClientContext, o: Outils) {
   const chats = ctx.component("chatGeant");
   const transforms = ctx.component("transform");
 
-  // Une mouche par crotte.
+  // Une mouche par crotte, pour les MOUCHES premières : au-delà, la Place en est déjà noire, et
+  // chaque mouche coûte une image de plus à dessiner.
+  const MOUCHES = 60;
   const mouches = new Map<string, Mouche>();
   crottes.onAdd((_c, id) => {
-    if (!mouches.has(id)) mouches.set(id, o.mouche(0.35 + Math.random() * 0.25, 0.4 + Math.random() * 0.4));
+    if (!mouches.has(id) && mouches.size < MOUCHES) mouches.set(id, o.mouche(0.35 + Math.random() * 0.25, 0.4 + Math.random() * 0.4));
   });
   crottes.onRemove((_c, id) => {
     mouches.get(id)?.mesh.dispose();
@@ -143,7 +145,7 @@ export function installerChat(ctx: ClientContext, o: Outils) {
       const texte =
         proche !== undefined
           ? `🧹 R : nettoyer la crotte (encore ${proche} coup${proche > 1 ? "s" : ""} de brosse sur ${SALE})`
-          : `🐈 ${CHAT.nom} · 💩 ${c.crottes} crotte${c.crottes > 1 ? "s" : ""} sur la Place${c.crottes >= CHAT.max ? " (couverte !)" : ""} · prochain caca dans ${min} min`;
+          : `🐈 ${CHAT.nom} · 💩 ${c.crottes} crotte${c.crottes > 1 ? "s" : ""} sur la Place · prochain caca dans ${min} min`;
       if (panneau.textContent !== texte) panneau.textContent = texte;
       panneau.hidden = false;
     },
