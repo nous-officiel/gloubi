@@ -1,7 +1,7 @@
 /**
  * La grande bataille, côté client : la vue, les commandes et l'interface.
  *
- * - Touche B : lancer (ou proposer) une bataille. L'état (phase, chrono, meneur, coureurs,
+ * - Touche Y : lancer (ou proposer) une bataille. L'état (phase, chrono, meneur, coureurs,
  *   arrivés) arrive dans le composant `partie` ; mon camp, dans le composant `camp`.
  * - Le meneur (partie.lanceur) voit la bataille du dessus : on demande au plugin camera
  *   (camera:reglage) une caméra haute et presque verticale. Ses ordres partent au curseur :
@@ -82,7 +82,7 @@ export default function setup(ctx: ClientContext) {
   // --- Lancer --------------------------------------------------------------------------------------
 
   addEventListener("keydown", (e) => {
-    if (e.code !== "KeyB" || e.repeat || isTyping()) return;
+    if (isTyping() || e.code !== "KeyY" || e.repeat) return;
     if (etat()?.phase !== "place") return;
     ctx.send("lancer", {});
   });
