@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ILES } from "../archipel/lieux.js";
 import {
   BANQUIER, BATIMENT, bd, COFFRE, depuisTexte, fusionner, GUICHET, joursVide, lireCompte, MANIF, ORIGINE, prixDollars, prixReassort, prixRepas,
-  PUPITRE, REGLES, SNACKS, stockTotal,
+  PUPITRE, QUETE, REGLES, SNACKS, stockTotal,
 } from "./regles.js";
 
 describe("bueno-bank", () => {
@@ -24,7 +24,7 @@ describe("bueno-bank", () => {
   it("relit un compte abîmé sans planter, et fusionne deux comptes", () => {
     expect(lireCompte(null).centimes).toBe(0);
     const c = lireCompte({ centimes: 250.7, sac: { bueno: 2, inconnu: 3, twix: -1 }, cheques: [{ n: 1, dollars: 50 }, { n: 2 }], manges: "x" });
-    expect(c).toEqual({ centimes: 250, sac: { bueno: 2 }, cheques: [{ n: 1, dollars: 50 }], repasA: 0, manges: 0 });
+    expect(c).toEqual({ centimes: 250, sac: { bueno: 2 }, cheques: [{ n: 1, dollars: 50 }], repasA: 0, manges: 0, perdus: {}, rendus: 0 });
     // Les vieux chèques en gloubis deviennent des chèques en B$ (au cours moyen de 550 gloubis pour 1 €).
     expect(lireCompte({ cheques: [{ n: 3, montant: 100_000 }, { n: 4, montant: 1_000 }] }).cheques).toEqual([{ n: 3, dollars: 182 }, { n: 4, dollars: 2 }]);
     const f = fusionner(c, lireCompte({ centimes: 100, sac: { bueno: 1 }, manges: 3 }));
@@ -159,6 +159,26 @@ describe("bueno-bank (le guichet)", () => {
     g.handlers.reassort!("a", {});
     expect(g.reponses.at(-1)!.ok).toBe(false);
     expect(g.data.get("videDepuis")).toBeGreaterThan(0);
+  });
+
+  it("la quête : les snacks perdus rendus au banquier remplissent le coffre à l'objectif", async () => {
+    const vide = Object.fromEntries(SNACKS.map((s) => [s.cle, 0]));
+    const g = await guichet(0, { stock: vide, "compte:c1": { perdus: { bueno: QUETE.objectif - 2, twix: 1 } } });
+    g.handlers.rendre!("a", {});
+    expect(g.reponses.at(-1)!.ok).toBe(true);
+    expect((g.data.get("quete") as { n: number }).n).toBe(QUETE.objectif - 1);
+    expect(g.compte().perdus).toEqual({});
+    expect(g.data.get("videDepuis")).toBeGreaterThan(0); // pas encore assez
+    g.handlers.rendre!("a", {}); // poches vides
+    expect(g.reponses.at(-1)!.ok).toBe(false);
+    const c = g.compte();
+    g.data.set("compte:c1", { ...c, perdus: { kitkat: 2 } });
+    g.handlers.rendre!("a", {});
+    expect(g.data.get("videDepuis")).toBeUndefined();
+    expect(stockTotal(g.data.get("stock") as Record<string, number>)).toBe(SNACKS.length * REGLES.stockMax);
+    expect((g.data.get("quete") as { n: number }).n).toBe(0);
+    expect(g.compte().rendus).toBe(QUETE.objectif + 1);
+    expect(g.ecritures).toHaveLength(0); // ça ne coûte pas d'euros
   });
 
   it("la pétition : une signature par compte, au pupitre", async () => {

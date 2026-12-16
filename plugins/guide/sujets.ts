@@ -368,9 +368,9 @@ export const SUJETS: Sujet[] = [
     plugins: ["bueno-bank"],
     titre: "La Bueno Bank",
     emoji: "🍫",
-    motsCles: "bueno bank banque dollar dollars b$ buenodollar monnaie euro euros snack snacks coffre fort coffre-fort kitkat twix snickers lion pistaches cacahuete wasabi sriracha brownie crepe knoppers repas manger miam sac pret emprunter cheque encaisser rembourser vide jeune manif manifestation manifestants cortege pancarte pancartes banderole reassort reapprovisionner remplir petition signer signature imprimer pupitre faim",
+    motsCles: "bueno bank banque dollar dollars b$ buenodollar monnaie euro euros snack snacks coffre fort coffre-fort kitkat twix snickers lion pistaches cacahuete wasabi sriracha brownie crepe knoppers repas manger miam sac pret emprunter cheque encaisser rembourser vide jeune manif manifestation manifestants cortege pancarte pancartes banderole reassort reapprovisionner remplir petition signer signature imprimer pupitre faim quete perdu perdus retrouver ramasser chercher rendre",
     touches: [
-      ["E", "parler au banquier de la Bueno Bank, ouvrir le coffre-fort, ou signer la pétition au pupitre"],
+      ["E", "parler au banquier de la Bueno Bank (onglet Quête : rendre les snacks perdus), ouvrir le coffre-fort, ou signer la pétition au pupitre"],
       ["Échap", "fermer le guichet"],
     ],
     questions: [
@@ -384,7 +384,7 @@ export const SUJETS: Sujet[] = [
       },
       {
         q: "Combien coûte un snack ?",
-        r: "Bueno 1 B$. Délice, KitKat, Lion, Country, Twix et barre Nature Valley 0,60. Snickers 0,70. Knoppers NutBar 0,80. Crêpe Wahou et brownie 0,50. Petit Écolier, Prince et Mini Twix 0,40. Pistaches 2,70. Cacahuètes au wasabi ou au sriracha 2,90. Le coffre en garde 10 de chaque quand il est plein, et ne se remplit pas tout seul : il faut payer un réassort (demande-moi « réassort »).",
+        r: "Bueno 1 B$. Délice, KitKat, Lion, Country, Twix et barre Nature Valley 0,60. Snickers 0,70. Knoppers NutBar 0,80. Crêpe Wahou et brownie 0,50. Petit Écolier, Prince et Mini Twix 0,40. Pistaches 2,70. Cacahuètes au wasabi ou au sriracha 2,90. Le coffre en garde 10 de chaque quand il est plein, et ne se remplit pas tout seul : il faut retrouver les snacks perdus du banquier (demande-moi « quête ») ou payer un réassort.",
       },
       {
         q: "Comment payer un repas au banquier ?",
@@ -395,12 +395,20 @@ export const SUJETS: Sujet[] = [
         r: "Onglet Prêt : choisis 10, 50 ou 100 B$. Ils arrivent tout de suite sur ton compte, et tu reçois un chèque de -X B$. Encaisser ce chèque retire X B$ de ton compte : c'est le remboursement (il faut avoir les X B$, sinon il est sans provision). 3 chèques en cours au plus.",
       },
       {
-        q: "Comment remplir le coffre (réassort) ?",
-        r: "Le coffre ne se remplit plus tout seul. En bas de l'onglet Coffre du guichet, « Payer le réassort » le remplit entièrement (10 de chaque) : chaque snack manquant coûte son prix en euros (1 B$ = 1 €), payés par la banque de l'entreprise et passés en compta en achats de marchandises (607 / 512). Depuis un coffre vide, il coûte 168 €. Refusé si la banque n'a pas de quoi.",
+        q: "Comment remplir le coffre ?",
+        r: "Le coffre ne se remplit plus tout seul. La façon normale : la quête des snacks perdus (demande-moi « snacks perdus »). Sinon, en bas de l'onglet Coffre du guichet, « Payer le réassort » le remplit entièrement (10 de chaque) : chaque snack manquant coûte son prix en euros (1 B$ = 1 €), payés par la banque de l'entreprise et passés en compta en achats de marchandises (607 / 512). Depuis un coffre vide, il coûte 168 €. Refusé si la banque n'a pas de quoi.",
+      },
+      {
+        q: "Où trouver les snacks perdus du banquier ?",
+        r: "Pendant le Grand Jeûne, le banquier a perdu ses snacks un peu partout dans le monde : quelques-uns sur les îles de l'archipel, et la plupart en bas, sur l'Île Sauvage (saute de la Place pour y tomber). Il y en a 14 à la fois, posés au hasard sur le sol ; ils brillent, et leur nom s'affiche quand tu es à moins de 28 m. Passe dessus pour les ramasser. Un snack ramassé réapparaît ailleurs 25 secondes plus tard.",
+      },
+      {
+        q: "Comment rendre les snacks perdus au banquier ?",
+        r: "Au guichet de la Bueno Bank (E près du banquier), onglet Quête : « Rendre » lui donne tous ceux de tes poches. Tout le monde compte ensemble : à 30 snacks rendus, le coffre est rempli (10 de chaque), le Grand Jeûne s'arrête et les trois meilleurs chercheurs sont remerciés. La banderole affiche où en est la quête. Les snacks qui restent dans tes poches se gardent pour le prochain jeûne.",
       },
       {
         q: "Pourquoi il y a une manif devant la Bueno Bank ?",
-        r: "C'est le Grand Jeûne : le coffre est vide (il l'est depuis l'arrivée du Grand Jeûne, comme la vraie Bueno Bank, et il le redevient quand le dernier snack sort), alors une manif tourne devant les marches. Huit manifestants tournent avec leurs pancartes (« COFFRE VIDE DEPUIS X JOURS », « RENDEZ-NOUS NOS BUENO »…) et scandent des slogans, une banderole rouge s'accroche aux colonnes, et le banquier déprime. X compte les jours depuis que le coffre s'est vidé dans le jeu. Tout s'arrête quand quelqu'un paie le réassort.",
+        r: "C'est le Grand Jeûne : le coffre est vide (il l'est depuis l'arrivée du Grand Jeûne, comme la vraie Bueno Bank, et il le redevient quand le dernier snack sort), alors une manif tourne devant les marches. Huit manifestants tournent avec leurs pancartes (« COFFRE VIDE DEPUIS X JOURS », « RENDEZ-NOUS NOS BUENO »…) et scandent des slogans, une banderole rouge s'accroche aux colonnes, et le banquier déprime. X compte les jours depuis que le coffre s'est vidé dans le jeu. Tout s'arrête quand le coffre est rempli : en rendant 30 snacks perdus au banquier, ou en payant le réassort.",
       },
       {
         q: "Comment signer la pétition de la Bueno Bank ?",

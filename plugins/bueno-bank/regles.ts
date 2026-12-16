@@ -55,12 +55,16 @@ export interface CompteBueno {
   repasA: number;
   /** Snacks mangés en tout. */
   manges: number;
+  /** Snacks perdus du banquier, ramassés dans le monde et pas encore rendus : clé -> nombre. */
+  perdus: Record<string, number>;
+  /** Snacks perdus rendus au banquier, en tout. */
+  rendus: number;
 }
 
 /** Cours moyen du gloubi quand les chèques étaient en gloubis (pour relire les vieux chèques). */
 const ANCIEN_COURS = 550;
 
-export const compteNeuf = (): CompteBueno => ({ centimes: 0, sac: {}, cheques: [], repasA: 0, manges: 0 });
+export const compteNeuf = (): CompteBueno => ({ centimes: 0, sac: {}, cheques: [], repasA: 0, manges: 0, perdus: {}, rendus: 0 });
 
 export function lireCompte(brut: unknown): CompteBueno {
   const c = compteNeuf();
@@ -70,7 +74,9 @@ export function lireCompte(brut: unknown): CompteBueno {
   c.centimes = entier(r.centimes);
   c.repasA = entier(r.repasA);
   c.manges = entier(r.manges);
+  c.rendus = entier(r.rendus);
   if (r.sac && typeof r.sac === "object") for (const [k, v] of Object.entries(r.sac)) if (snack(k) && entier(v) > 0) c.sac[k] = entier(v);
+  if (r.perdus && typeof r.perdus === "object") for (const [k, v] of Object.entries(r.perdus)) if (snack(k) && entier(v) > 0) c.perdus[k] = entier(v);
   if (Array.isArray(r.cheques)) {
     for (const ch of r.cheques as Array<{ n?: unknown; dollars?: unknown; montant?: unknown }>) {
       if (!ch) continue;
@@ -86,7 +92,12 @@ export function lireCompte(brut: unknown): CompteBueno {
 export function fusionner(a: CompteBueno, b: CompteBueno): CompteBueno {
   const sac = { ...b.sac };
   for (const [k, v] of Object.entries(a.sac)) sac[k] = (sac[k] ?? 0) + v;
-  return { centimes: a.centimes + b.centimes, sac, cheques: [...b.cheques, ...a.cheques], repasA: Math.max(a.repasA, b.repasA), manges: a.manges + b.manges };
+  const perdus = { ...b.perdus };
+  for (const [k, v] of Object.entries(a.perdus)) perdus[k] = (perdus[k] ?? 0) + v;
+  return {
+    centimes: a.centimes + b.centimes, sac, cheques: [...b.cheques, ...a.cheques], repasA: Math.max(a.repasA, b.repasA),
+    manges: a.manges + b.manges, perdus, rendus: a.rendus + b.rendus,
+  };
 }
 
 /** Prix en centimes d'€ de `n` bueno dollars (1 B$ = 1 €). */
@@ -183,3 +194,26 @@ export interface Signature {
   /** Moment de la signature (ms). */
   a: number;
 }
+
+// ---------------------------------------------------------------- la quête des snacks perdus
+
+/**
+ * Le banquier a perdu ses snacks un peu partout dans le monde. Pendant le Grand Jeûne, des snacks
+ * apparaissent au hasard (sur les îles de l'archipel et surtout sur l'Île Sauvage, en bas) ; on les
+ * ramasse en passant dessus, puis on les rend au banquier (onglet Quête). Quand `objectif` snacks
+ * ont été rendus (par tout le monde), le coffre est rempli et le jeûne s'arrête.
+ */
+export const QUETE = {
+  objectif: 30,
+  /** Snacks posés dans le monde en même temps. */
+  enJeu: 14,
+  /** Dont au plus ceux-ci sur l'archipel (le reste sur l'Île Sauvage). */
+  archipel: 3,
+  /** Distance (m) à laquelle on ramasse un snack en passant. */
+  ramasse: 1.8,
+  /** Secondes avant qu'un snack ramassé réapparaisse ailleurs. */
+  reapparition: 25,
+};
+
+/** Combien de snacks perdus le joueur a dans les poches. */
+export const totalPerdus = (c: CompteBueno) => Object.values(c.perdus).reduce((a, b) => a + b, 0);
