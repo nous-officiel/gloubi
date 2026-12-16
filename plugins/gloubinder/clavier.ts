@@ -7,7 +7,7 @@ export function clavier(zone: HTMLElement, jouer: (n: Note) => Promise<string>) 
     <section class="instruments"></section>
     <div class="scene-zik"><strong>♪</strong><span role="status">Le son sort de ton personnage sur le PC.</span></div>
     <section class="touches"></section>
-    <small>Sur le PC, clique dans le jeu pour activer le son. J pour régler les instruments.</small>`;
+    <small>Sur le PC, clique dans le jeu pour activer le son. U pour régler les instruments.</small>`;
   const choix = zone.querySelector(".instruments")!;
   const info = zone.querySelector('[role="status"]')!;
   const affiche = zone.querySelector("strong")!;

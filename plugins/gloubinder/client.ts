@@ -8,7 +8,7 @@ import { longueurCode, profils } from "./profils.js";
 export default function setup(ctx: ClientContext) {
   const panel = document.createElement("section");
   panel.style.cssText = "position:absolute;inset:0;margin:auto;z-index:60;width:min(350px,86vw);height:fit-content;max-height:90vh;overflow:auto;background:#fff6ef;color:#301530;border-radius:26px;text-align:center;padding:18px;font:16px system-ui;box-shadow:0 12px 70px #24062488";
-  panel.innerHTML = '<strong style="font-size:26px;color:#bb1749">📱 GloubiOS</strong><p></p><a><img alt="QR privé GloubiOS" style="width:288px;image-rendering:pixelated;max-width:100%"></a><div style="font:bold 20px monospace;letter-spacing:1px"></div><p></p><button>Fermer (J)</button> <button>Déconnecter</button> <button>Nouveau QR</button>';
+  panel.innerHTML = '<strong style="font-size:26px;color:#bb1749">📱 GloubiOS</strong><p></p><a><img alt="QR privé GloubiOS" style="width:288px;image-rendering:pixelated;max-width:100%"></a><div style="font:bold 20px monospace;letter-spacing:1px"></div><p></p><button>Fermer (U)</button> <button>Déconnecter</button> <button>Nouveau QR</button>';
   const [titre, aide] = panel.querySelectorAll("p");
   const lien = panel.querySelector("a")!;
   const code = panel.querySelector("div")!;
@@ -59,13 +59,7 @@ export default function setup(ctx: ClientContext) {
   fin!.onclick = () => ctx.send("fin", {});
   window.addEventListener("keydown", e => {
     if (e.defaultPrevented || e.repeat || e.altKey || e.ctrlKey || e.metaKey || document.activeElement?.matches("input,textarea,[contenteditable=true]")) return;
-    // Le meneur du mode stratégie a déjà un raccourci J pendant la partie.
-    if (e.code === "KeyJ") {
-      for (const [, partie] of ctx.component("partie").entries()) {
-        if (partie.phase === "bataille" && partie.lanceur === ctx.selfId) return;
-      }
-    }
-    if ((e.code === "KeyE" && arret.proche()) || e.code === "KeyJ" || (!panel.hidden && e.key === "Escape")) basculer();
+    if ((e.code === "KeyE" && arret.proche()) || e.code === "KeyU" || (!panel.hidden && e.key === "Escape")) basculer();
   });
   ctx.onMessage<{ secret: string; duree: number }>("qr", ({ secret, duree }) => {
     const url = new URL("/gloubios.html", location.origin);
@@ -91,12 +85,12 @@ export default function setup(ctx: ClientContext) {
     aide!.textContent = "Téléphone connecté pour 30 min. Retrouve tes applis sur l’accueil de GloubiOS.";
     if (nouveau) {
       panel.hidden = true;
-      dire("📱 GloubiOS connecté · J pour déconnecter");
+      dire("📱 GloubiOS connecté · U pour déconnecter");
     }
   });
   ctx.onMessage("ferme", () => {
     effacer();
-    if (lie || !panel.hidden) dire("GloubiOS déconnecté · J pour un nouveau QR");
+    if (lie || !panel.hidden) dire("GloubiOS déconnecté · U pour un nouveau QR");
     lie = false;
     panel.hidden = true;
   });

@@ -85,7 +85,7 @@ export function abribus(ctx: ClientContext, demander: () => void) {
       ligne(proche ? "E · OUVRIR" : "APPROCHE-TOI", 855, 46, "#35142a");
     }
     ligne("GLOUBIOS · RELIER MON TÉLÉPHONE", 1010, 38, "#fffa7e");
-    ligne("E / J · Afficher le QR privé en grand", 1070, 29);
+    ligne("E / U · Afficher le QR privé en grand", 1070, 29);
     texture.update();
   }
   peindre();

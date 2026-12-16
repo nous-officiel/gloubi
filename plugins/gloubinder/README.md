@@ -1,6 +1,6 @@
 # GloubiOS
 
-Appuie sur **J** pour relier ton téléphone à ta partie. Pendant une bataille, le mode stratégie garde la priorité sur **J** pour son meneur.
+Appuie sur **U** pour relier ton téléphone à ta partie.
 
 Sur la Place, approche de l’abribus 404 (x = 7, z = −13). Ses six pubs changent toutes les 40 secondes. Appuie sur **E** pour agrandir le QR, puis scanne le QR privé sous trois minutes. Pour tester
 sans téléphone, clique sur le QR. Si le QR perd son code pendant la connexion,
@@ -23,7 +23,7 @@ localStorage du navigateur. GloubiFlan et GloubiPif fonctionnent localement.
 
 Installe GloubiZik et choisis Gloubiano, Gloubipette, Gloubifion ou Gloubipoule.
 Les huit touches vont de do à do. Clique dans le jeu sur le PC pour activer le son.
-Le bouton **Couper GloubiZik** du panneau **J** masque les notes et coupe les
+Le bouton **Couper GloubiZik** du panneau **U** masque les notes et coupe les
 instruments sur ce navigateur sans couper les autres sons.
 
 Chaque frappe envoie uniquement un numéro de touche et d’instrument avec la clé
@@ -38,7 +38,7 @@ L’application de rencontres approuvée par absolument personne.
 
 Si tu veux jouer, ouvre Gloubinder, passe à gauche ou matche à droite.
 Choisis une réponse. Le portrait tourne six secondes autour de ton personnage,
-les autres joueurs voient le portrait et toi seul reçois la chute. J permet de
+les autres joueurs voient le portrait et toi seul reçois la chute. U permet de
 revoir l’état de la liaison et de déconnecter le téléphone.
 
 ## Tester à deux écrans

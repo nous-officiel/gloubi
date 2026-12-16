@@ -48,16 +48,16 @@ export const SUJETS: Sujet[] = [
   {
     cle: "gloubinder", titre: "GloubiOS", emoji: "📱", plugins: ["gloubinder"],
     motsCles: "Gloubinder amour rencontres téléphone smartphone portable flirter qr code swipe match célibataire GloubiOS GlouP*rn abribus Vanessa Store GloubiFlan GloubiPif GloubiZik musique instruments piano trompette poule son calcul réglages",
-    touches: [["J", "Gérer le téléphone et le son de GloubiZik"], ["E", "Agrandir le QR près de l’abribus"]],
+    touches: [["U", "Gérer le téléphone et le son de GloubiZik"], ["E", "Agrandir le QR près de l’abribus"]],
     questions: [{
       q: "Comment relier mon téléphone à GloubiOS ?",
-      r: "Appuie sur J ou sur E près de l’abribus 404. Si tu diriges la partie en mode stratégie, J reste réservé à ce mode pendant la bataille. Scanne ton QR privé dans les trois minutes et touche le lien. Si le téléphone te demande un code, recopie les 12 caractères sous le QR. Tu arrives directement à l’accueil. Pour déconnecter le téléphone, utilise J ou les réglages de GloubiOS.",
+      r: "Appuie sur U ou sur E près de l’abribus 404. Scanne ton QR privé dans les trois minutes et touche le lien. Si le téléphone te demande un code, recopie les 12 caractères sous le QR. Tu arrives directement à l’accueil. Pour déconnecter le téléphone, utilise U ou les réglages de GloubiOS.",
     }, {
       q: "Et les pubs Gloubinder sur la Place ?",
       r: "Gloubinder est une appli de GloubiOS. Touche son icône si tu cherches l’amour. Glisse à gauche pour passer ou à droite pour matcher. Choisis une réponse pour faire apparaître ton rendez-vous près de toi pendant quelques secondes. Les profils sont fictifs, les témoins bien réels !",
     }, {
       q: "Comment jouer de la musique ensemble ?",
-      r: "Installe GloubiZik dans le Store. Choisis Gloubiano, Gloubipette, Gloubifion ou Gloubipoule et touche les huit notes. Ton personnage joue sur le PC et les voisins à moins de 40 m voient et entendent les notes. Trois touches à la fois, puis huit notes par seconde. Clique dans le jeu pour activer le son. Pour retrouver le calme, appuie sur J puis Couper GloubiZik.",
+      r: "Installe GloubiZik dans le Store. Choisis Gloubiano, Gloubipette, Gloubifion ou Gloubipoule et touche les huit notes. Ton personnage joue sur le PC et les voisins à moins de 40 m voient et entendent les notes. Trois touches à la fois, puis huit notes par seconde. Clique dans le jeu pour activer le son. Pour retrouver le calme, appuie sur U puis Couper GloubiZik.",
     }, {
       q: "Comment ajouter des applis ?",
       r: "Dans le Store, touche Installer. GloubiFlan te défie de démouler un flan en trois secondes et GloubiPif transforme ton frigo en parfumerie. Leurs icônes restent sur l’accueil dans ce navigateur. C’est gratuit et entièrement fictif.",

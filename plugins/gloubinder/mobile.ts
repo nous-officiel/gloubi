@@ -62,7 +62,7 @@ function appairer(message: string) {
       <input id="code" placeholder="AB12 CD34 EF56" autocomplete="off" spellcheck="false"
         autocapitalize="characters" maxlength="16" required>
       <button>Me connecter</button>
-      <small>Sur le PC, appuie sur J et garde le QR affiché. Le code expire après 3 minutes.</small>
+      <small>Sur le PC, appuie sur U et garde le QR affiché. Le code expire après 3 minutes.</small>
     </form>`);
   const form = page.querySelector("form")!;
   const info = form.querySelector("p")!;
@@ -140,7 +140,7 @@ async function envoyer(action: string, choix?: number) {
     });
     if (res.status === 403) {
       return appairer(action === "lier"
-        ? "Code refusé, expiré ou déjà utilisé. Si le PC indique « connecté », déconnecte-le avec J puis redemande un QR."
+        ? "Code refusé, expiré ou déjà utilisé. Si le PC indique « connecté », déconnecte-le avec U puis redemande un QR."
         : "La liaison avec le PC a pris fin.");
     }
     if (res.status === 404) return appairer("GloubiOS est indisponible sur ce serveur.");
