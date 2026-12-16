@@ -386,6 +386,34 @@ export const SUJETS: Sujet[] = [
     ],
   },
   {
+    cle: "strategie",
+    plugins: ["mode-strategie"],
+    titre: "La grande bataille (mode stratégie)",
+    emoji: "⚔️",
+    requiert: "partie",
+    motsCles: "bataille guerre strategie vue dessus tranchee tranchees 14 18 1914 1918 soldat soldats pnj camp camps bleu bleus gris uniforme francais allemand poilu feldgrau barbele obus front lancer partie monde premier",
+    touches: [
+      ["B", "lancer la grande bataille (celui qui lance la voit du dessus)"],
+      ["ZQSD / flèches", "déplacer ton soldat dans la bataille"],
+      ["Clic gauche", "tirer (curseur pour celui qui voit du dessus, viseur sinon)"],
+      ["Souris glissée", "tourner la vue autour du champ (vue du dessus)"],
+    ],
+    questions: [
+      {
+        q: "Comment on lance une bataille ?",
+        r: "Appuie sur B : après 8 secondes, tous les joueurs présents sont téléportés dans le champ de bataille, répartis par hasard entre les Bleus et les Gris, et mélangés aux soldats pnj. Celui qui a lancé la bataille la voit du dessus, comme une stratégie ; les autres jouent en troisième personne, comme d'habitude.",
+      },
+      {
+        q: "Comment on joue à la bataille ?",
+        r: "Chacun porte l'uniforme de son camp : bleu horizon pour les Bleus (les Français), feldgrau pour les Gris (les Allemands). Dans les tranchées attendent des fusils, des munitions et des soins à ramasser. Les soldats pnj des deux camps sortent de leurs tranchées, avancent et tirent sur ce qu'ils voient ; quand ils tombent, d'autres arrivent par vagues. Celui qui voit du dessus déplace son soldat au clavier et vise avec le curseur ; les autres visent au centre de l'écran, comme sur l'Île Sauvage.",
+      },
+      {
+        q: "Comment on gagne la bataille ?",
+        r: "Elle dure 3 minutes. Chaque soldat ou joueur abattu compte une perte pour son camp ; à la fin, le camp qui a perdu le moins de monde gagne (sinon match nul). Tout le monde revient alors sur la Place et reprend ses habits, mais le champ reste en place : B relance une bataille quand tu veux. Si le lanceur part en pleine bataille, un autre joueur prend la vue du dessus.",
+      },
+    ],
+  },
+  {
     cle: "bestioles",
     plugins: ["bestioles"],
     titre: "Les bestioles à capturer",

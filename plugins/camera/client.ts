@@ -130,7 +130,7 @@ export default function setup(ctx: ClientContext) {
     }
     Matrix.RotationAlignToRef(Vector3.UpReadOnly, camera.upVector, versMonde);
 
-    const r = { epaule: 0, fov: 0.8, sensibilite: 1 } as { epaule: number; distance?: number; fov: number; sensibilite: number };
+    const r = { epaule: 0, fov: 0.8, sensibilite: 1 } as { epaule: number; distance?: number; beta?: number; fov: number; sensibilite: number };
     ctx.emit("camera:reglage", r);
     const voulu = Math.max(0, Math.min(1, r.epaule));
     // En passant à l'épaule, on remet la caméra presque à l'horizontale (une fois : la souris décide ensuite).
@@ -139,6 +139,9 @@ export default function setup(ctx: ClientContext) {
       redresse -= dt;
       camera.beta += (1.42 - camera.beta) * Math.min(1, dt * 6);
     }
+    // Un plugin impose l'angle vertical (vue de dessus du mode stratégie…) : on y va en douceur,
+    // et la souris reprend la main dès qu'il cesse (les angles qu'elle donne sont réappliqués).
+    if (r.beta !== undefined) camera.beta += (Math.min(camera.upperBetaLimit!, Math.max(camera.lowerBetaLimit!, r.beta)) - camera.beta) * Math.min(1, dt * 8);
     epaule += (voulu - epaule) * Math.min(1, dt * 8);
     sensibilite = r.sensibilite;
     camera.fov += (r.fov - camera.fov) * Math.min(1, dt * 10);
