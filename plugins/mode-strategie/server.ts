@@ -1,22 +1,24 @@
 /**
- * La grande bataille : un mode de jeu façon 14-18, vu du dessus par celui qui le lance.
+ * La grande bataille : un meneur de jeu contre tous les autres, façon 14-18.
  *
  * - Un joueur appuie sur B (message « lancer ») : compte à rebours, puis tous les joueurs présents
- *   sont téléportés dans le champ de bataille, répartis en deux camps (les Bleus — uniforme
- *   français bleu horizon — et les Gris — feldgrau allemand —, teinte aussi du pantin du peep) et
- *   mélangés à des soldats pnj. Le lanceur garde l'œil au-dessus du champ (le client passe la
- *   caméra en vue de dessus) : c'est lui qui voit la partie comme une stratégie. Les autres
- *   joueurs jouent en troisième personne, comme d'habitude. Si le lanceur part, un autre joueur
- *   prend la vue du dessus.
- * - Le champ est « hors du monde » (physics/planete.ts : une poche plate, pesanteur -Y, on ne
- *   peut y arriver qu'en y étant téléporté). Le plugin combat y laisse tirer et blesser pendant
- *   la bataille (`combat:zone`), et un joueur mort reprend sa place dans sa tranchée
- *   (`combat:reapparition`). Les soldats portent `vie` : à 0 pv, `combat:ko` prévient ici.
- * - Les soldats pnj sortent de leurs tranchées, avancent en zigzag vers la ligne d'en face,
- *   s'arrêtent pour tirer sur ce qu'ils voient (ligne de vue vérifiée par rayon), et reviennent
- *   par vagues quand ils tombent. Chaque soldat ou joueur abattu compte une perte pour son camp.
- * - Au bout de DUREE : le camp qui a perdu le moins de monde gagne, tout le monde revient sur la
- *   Place, les soldats disparaissent ; le champ reste en place pour la prochaine bataille.
+ *   sont téléportés dans le champ de bataille. Chacun tire un camp au hasard (les Bleus — uniforme
+ *   français bleu horizon — ou les Gris — feldgrau allemand —, teinte aussi du pantin du peep) et
+ *   part de sa propre tranchée. Le lanceur devient le **meneur** : il n'est pas un coureur, il
+ *   flotte au-dessus du champ (pesanteur 0), voit tout du dessus (le client passe la caméra en vue
+ *   de兹dessus) et doit **empêcher les coureurs d'atteindre la tranchée d'en face**.
+ * - Les coureurs, en troisième personne, doivent **traverser le no man's land** sous les balles.
+ *   Arrivé dans la tranchée d'en face, un coureur est téléporté à la tribune : spectateur en vue
+ *   libre de la fin de la partie. **La partie est finie quand tous les coureurs ont traversé** (ou
+ *   au bout de DUREE : le front a tenu, le meneur gagne).
+ * - Les outils du meneur (au curseur, côté client) : **salve de bombes** au clic (un cercle rouge
+ *   marque le point d'impact BOMBE.delai secondes avant l'explosion, qui blesse et projette tout
+ *   ce qui a des pv autour), **vagues de soldats** (touche J : ils traquent les coureurs), et
+ *   **mitrailleuses** (touche K : elles tirent toutes seules sur le coureur le plus proche ; les
+ *   coureurs peuvent les détruire, elles portent `vie`).
+ * - Le champ est « hors du monde » (physics/planete.ts : une poche plate, on ne peut y arriver
+ *   qu'en y étant téléporté). Le plugin combat y laisse tirer et blesser pendant la bataille
+ *   (`combat:zone`), et un coureur mort reprend sa place dans sa tranchée (`combat:reapparition`).
  *
  * Les règles et mesures sont dans regles.ts (fonctions pures, testées sans serveur).
  */
@@ -31,25 +33,34 @@ import type {} from "../render/types.js";
 import {
   BALLE,
   BLEUS,
-  CAMPS,
+  BOMBE,
+  BOMBE_EVERY,
   DUREE,
   DECOMPTE,
   dansLeChamp,
   GRIS,
+  HAUTEUR_MENEUR,
   LONG,
   LARG,
+  MITR_BALLE,
+  MITR_EVERY,
+  MITR_MAX,
+  MITR_PORT,
+  MITR_PV,
   ORIGINE,
   PV_SOLDAT,
   RATAGE,
   REFLEXION,
   repartir,
-  SOLDATS_PAR_CAMP,
+  SOLDATS_MAX,
   TIR,
   tranchee,
-  VAGUE,
-  bilan,
-  ennemi,
-  type Camp,
+  tribune,
+  VAGUE_EVERY,
+  VAGUE_N,
+  VUE,
+  estArrive,
+  type Camp as CampT,
 } from "./regles.js";
 import "./types.js";
 
@@ -59,33 +70,42 @@ interface Vec {
   z: number;
 }
 
-const campDe = (nom: string): Camp => (nom === BLEUS.nom ? BLEUS : GRIS);
+const campDe = (nom: string): CampT => (nom === BLEUS.nom ? BLEUS : GRIS);
+const local = (x: number, z: number) => ({ x: x - ORIGINE.x, z: z - ORIGINE.z });
+const auChamp = (v: { x: number; z: number }) => ({ x: Math.max(-LARG / 2 + 2, Math.min(LARG / 2 - 2, v.x)), z: Math.max(-LONG / 2 + 2, Math.min(LONG / 2 - 2, v.z)) });
 
 export default function setup(ctx: ServerContext) {
+  const CAMPS = [BLEUS, GRIS];
   const T = () => ctx.component("transform")!;
-  const parties = ctx.defineComponent("partie", { phase: "string", chrono: "float32", lanceur: "string" });
+  const parties = ctx.defineComponent("partie", { phase: "string", chrono: "float32", lanceur: "string", coureurs: "int8", arrives: "int8" });
   const campsC = ctx.defineComponent("camp", { nom: "string" });
   ctx.on("world:ready", () => {
     const id = ctx.world.create();
-    parties.add(id, { phase: "place", chrono: 0, lanceur: "" });
+    parties.add(id, { phase: "place", chrono: 0, lanceur: "", coureurs: 0, arrives: 0 });
   });
 
   let phase: "place" | "decompte" | "bataille" = "place";
   let temps = 0;
   let chrono = 0;
-  /** Le joueur qui voit la partie du dessus (celui qui a lancé, ou son successeur). */
-  let lanceur = "";
+  /** Le meneur : celui qui voit du dessus et défend (celui qui a lancé, ou son successeur). */
+  let meneur = "";
   /** La dernière seconde entière écrite dans le composant (on ne synchronise que les changements). */
   let ecrit = -1;
-  const camps = new Map<string, "bleus" | "gris">();
-  const pertes = { bleus: 0, gris: 0 };
-  /** La couleur du peep de chaque joueur avant la bataille (l'uniforme est rendu à la fin). */
+  /** Les coureurs pas encore arrivés, et le total du début de partie. */
+  const camps = new Map<string, CampT>();
+  let total = 0;
+  /** Ceux qui ont traversé : spectateurs sur la tribune. */
+  const arrives = new Set<string>();
+  /** La couleur du peep de chaque coureur avant la bataille (l'uniforme est rendu à la fin). */
   const couleurs = new Map<string, string>();
 
   function maj() {
     for (const [, p] of parties.entries()) {
       if (p.phase !== phase) p.phase = phase;
-      if (p.lanceur !== lanceur) p.lanceur = lanceur;
+      if (p.lanceur !== meneur) p.lanceur = meneur;
+      const arrive = arrives.size;
+      if (p.arrives !== arrive) p.arrives = arrive;
+      if (p.coureurs !== total) p.coureurs = total;
       const seconde = Math.max(0, Math.ceil(chrono));
       if (seconde !== ecrit) {
         ecrit = seconde;
@@ -97,6 +117,27 @@ export default function setup(ctx: ServerContext) {
   function teleporter(id: string, p: Vec) {
     const t = T().get(id);
     if (t) Object.assign(t, { x: ORIGINE.x + p.x, y: ORIGINE.y + p.y, z: ORIGINE.z + p.z, qx: 0, qy: 0, qz: 0, qw: 1 });
+  }
+
+  /** Ce qui entoure un corps (lui et les membres de son pantin) : à ignorer dans les rayons. */
+  function groupe(id: string): string[] {
+    const ids = [id];
+    for (const [pid, p] of ctx.component("peepPart")?.entries() ?? []) if (p.owner === id) ids.push(pid);
+    return ids;
+  }
+
+  /** La pesanteur d'un joueur et de son pantin (le meneur flotte, 0). */
+  function pesanteur(id: string, gr: number) {
+    for (const e of groupe(id)) {
+      const b = ctx.component("body")?.get(e);
+      if (b && b.gravity !== gr) b.gravity = gr;
+    }
+  }
+
+  function vueLibre(de: Vec, vers: Vec, ignore: string[]): boolean {
+    const q: { from: Vec; to: Vec; ignore: string[]; hit?: { distance: number } } = { from: de, to: vers, ignore };
+    ctx.emit("physics:raycast", q as never);
+    return !q.hit;
   }
 
   // --- Le champ de bataille ----------------------------------------------------------------------
@@ -134,7 +175,7 @@ export default function setup(ctx: ServerContext) {
   }
 
   /** Une tranchée : plancher, parapet de sacs de sable (avec des créneaux), dossier de planches. */
-  function trancheeDecors(camp: Camp) {
+  function trancheeDecors(camp: CampT) {
     const z = camp.z;
     const versEnnemi = Math.sign(0 - z) || 1;
     bloc(0, 0.02, z, LARG - 10, 0.08, 2.6, "#6d5335", { solide: false });
@@ -150,6 +191,24 @@ export default function setup(ctx: ServerContext) {
     // Le drapeau du camp, au centre.
     bloc(0, 3.2, z, 0.14, 6.4, 0.14, "#3d3226", { kind: "cylinder" });
     bloc(versEnnemi * 1.1, 5.6, z, 0.1, 1.2, 2.2, camp.couleur, { solide: false, glow: 0.25 });
+  }
+
+  /** La tribune des spectateurs, au-dessus du bord ouest du champ. */
+  function tribuneDecors() {
+    const t = { x: -(LARG / 2 + 9), y: 26, z: 0, demi: 30 };
+    bloc(t.x, t.y - 0.4, t.z, 9, 0.8, 2 * t.demi, "#6d5335");
+    for (let i = 1; i <= 4; i++) {
+      bloc(t.x - i * 1.6, t.y - 0.2 + i * 0.9, t.z, 1.8, 0.4, 2 * t.demi, "#7a5f3f");
+    }
+    // Un toit, des poteaux, et des garde-corps invisibles (pas de plongeon dans le no man's land).
+    for (const z of [-t.demi + 2, 0, t.demi - 2]) bloc(t.x - 3, t.y + 4, z, 0.3, 8, 0.3, "#4d3a28", { kind: "cylinder" });
+    bloc(t.x - 3, t.y + 8.2, t.z, 12, 0.4, 2 * t.demi, "#3f3a30", { solide: false });
+    for (const [x, sx] of [[t.x + 4.4, 0.2], [t.x - 8.4, 0.2]] as const) {
+      bloc(x, t.y + 1.5, t.z, sx, 4, 2 * t.demi, "#000000", { solide: "invisible" });
+    }
+    bloc(t.x - 2, t.y + 1.5, t.z - t.demi, 12, 4, 0.2, "#000000", { solide: "invisible" });
+    bloc(t.x - 2, t.y + 1.5, t.z + t.demi, 12, 4, 0.2, "#000000", { solide: "invisible" });
+    lumiere(t.x, t.y + 7, 0);
   }
 
   function construireChamp() {
@@ -183,6 +242,7 @@ export default function setup(ctx: ServerContext) {
     }
     trancheeDecors(BLEUS);
     trancheeDecors(GRIS);
+    tribuneDecors();
     // De quoi s'équiper dans chaque tranchée.
     for (const camp of CAMPS) {
       const z = camp.z;
@@ -208,77 +268,50 @@ export default function setup(ctx: ServerContext) {
     ctx.log("mode-strategie : champ de bataille construit");
   }
 
-  // --- Les soldats pnj ---------------------------------------------------------------------------
+  // --- Les soldats du meneur ---------------------------------------------------------------------
 
   interface Soldat {
-    camp: Camp;
     /** Secondes avant sa prochaine décision (décalées : ils ne réfléchissent pas tous au même pas). */
     decision: number;
     prochainTir: number;
-    zigzag: number;
+    /** Le point du no man's land qu'il traque. */
+    poste: { x: number; z: number };
   }
   const soldats = new Map<string, Soldat>();
-  /** Les pertes à remplacer : chaque camp renvoie du monde toutes les VAGUE secondes. */
-  const file: Array<{ camp: Camp; a: number }> = [];
 
-  function soldat(camp: Camp) {
+  function soldat(x: number, z: number) {
     const id = ctx.world.create();
-    const pos = tranchee(camp, Math.floor(Math.random() * 12), 12);
-    teleporter(id, pos);
-    ctx.component("shape")?.add(id, { kind: "ellipsoid", sx: 0.85, sy: 1.7, sz: 0.65, color: camp.couleur });
+    teleporter(id, { x, y: 1.5, z });
+    ctx.component("shape")?.add(id, { kind: "ellipsoid", sx: 0.85, sy: 1.7, sz: 0.65, color: GRIS.couleur });
     ctx.component("body")?.add(id, { shape: "capsule", sx: 0.6, sy: 1.3, sz: 0.6, mass: 1.2, lockRotation: true });
-    ctx.component("move")?.add(id, { x: 0, y: 0, z: 0, speed: 2.4 + Math.random() * 1.2 });
-    ctx.component("vie")?.add(id, { pv: PV_SOLDAT, max: PV_SOLDAT, nom: camp.nom === BLEUS.nom ? "Poilu" : "Feldgrau" });
-    campsC.add(id, { nom: camp.nom });
-    soldats.set(id, { camp, decision: Math.random() * REFLEXION, prochainTir: 0, zigzag: Math.random() * Math.PI * 2 });
+    ctx.component("move")?.add(id, { x: 0, y: 0, z: 0, speed: 3 + Math.random() * 1.2 });
+    ctx.component("vie")?.add(id, { pv: PV_SOLDAT, max: PV_SOLDAT, nom: "Stosstrupp" });
+    soldats.set(id, { decision: Math.random() * REFLEXION, prochainTir: 0, poste: { x, z } });
   }
 
-  /** Ce qui entoure un corps (lui et les membres de son pantin) : à ignorer dans les rayons. */
-  function groupe(id: string): string[] {
-    const ids = [id];
-    for (const [pid, p] of ctx.component("peepPart")?.entries() ?? []) if (p.owner === id) ids.push(pid);
-    return ids;
-  }
-
-  function vueLibre(de: Vec, vers: Vec, ignore: string[]): boolean {
-    const q: { from: Vec; to: Vec; ignore: string[]; hit?: { distance: number } } = { from: de, to: vers, ignore };
-    ctx.emit("physics:raycast", q as never);
-    return !q.hit;
-  }
-
-  /** L'ennemi le plus proche du soldat (joueur ou soldat du camp d'en face). */
-  function ennemiProche(s: Soldat, t: Vec): { id: string; p: Vec; d: number } | undefined {
-    const e = ennemi(s.camp);
+  /** Le coureur le plus proche d'un point (les spectateurs et le meneur ne comptent pas). */
+  function coureurProche(t: Vec): { id: string; p: Vec; d: number } | undefined {
     let best: { id: string; p: Vec; d: number } | undefined;
-    const consider = (id: string, p: Vec) => {
+    for (const id of camps.keys()) {
+      const p = T().get(id);
+      if (!p) continue;
       const d = Math.hypot(p.x - t.x, p.y - t.y, p.z - t.z);
       if (!best || d < best.d) best = { id, p, d };
-    };
-    for (const id of ctx.world.query("player", "camp")) {
-      if (campsC.get(id)?.nom !== e.nom) continue;
-      const p = T().get(id);
-      if (p) consider(id, p);
-    }
-    for (const [sid, so] of soldats) {
-      if (so.camp.nom !== e.nom) continue;
-      const p = T().get(sid);
-      if (p) consider(sid, p);
     }
     return best;
   }
 
-  function tirer(s: Soldat, id: string, t: Vec, cibleId: string, ct: Vec) {
-    s.prochainTir = temps + 1.3 + Math.random() * 1.4;
+  function tirerSur(id: string, de: Vec, cibleId: string, ct: Vec, balle: readonly [number, number], delai: number) {
     const rater = Math.random() < RATAGE;
-    const de = { x: t.x, y: t.y + 1, z: t.z };
     const bout = rater
       ? { x: ct.x + (Math.random() - 0.5) * 5, y: ct.y, z: ct.z + (Math.random() - 0.5) * 5 }
       : { x: ct.x, y: ct.y, z: ct.z };
     ctx.broadcast("tir-pnj", { de: id, x: de.x, y: de.y, z: de.z, hx: bout.x, hy: bout.y, hz: bout.z });
     if (!rater) {
-      const [bas, haut] = BALLE;
+      const [bas, haut] = balle;
       ctx.emit("combat:degats", { id: cibleId, montant: bas! + Math.random() * (haut! - bas!), par: id, cause: "tir", arme: "fusil" });
     }
+    return temps + delai + Math.random() * delai;
   }
 
   function animer(dt: number) {
@@ -290,26 +323,31 @@ export default function setup(ctx: ServerContext) {
       const t = T().get(id);
       const m = moves?.get(id);
       if (!t || !m) continue;
-      const vue = ennemiProche(s, t);
+      const vue = coureurProche(t);
       const de = { x: t.x, y: t.y + 1, z: t.z };
       if (vue && vue.d < TIR && vueLibre(de, { x: vue.p.x, y: vue.p.y + 0.8, z: vue.p.z }, [...groupe(id), ...groupe(vue.id)])) {
+        // Un coureur en vue : on s'arrête et on tire.
         m.x = 0;
         m.y = 0;
         m.z = 0;
-        if (temps >= s.prochainTir) tirer(s, id, t, vue.id, vue.p);
+        if (temps >= s.prochainTir) s.prochainTir = tirerSur(id, de, vue.id, vue.p, BALLE, 1.3);
       } else {
-        // Pas de tir : on avance vers la tranchée d'en face, en zigzag ; arrivé là, on patrouille
-        // le long de la ligne. Parfois on s'arrête (on se met à couvert).
-        if (Math.random() < 0.12) {
+        // Sinon on traque : vers le coureur le plus proche s'il est repéré, sinon vers son poste
+        // (un point du no man's land, re-tiré une fois atteint).
+        const but = vue && vue.d < VUE ? { x: vue.p.x - ORIGINE.x, z: vue.p.z - ORIGINE.z } : s.poste;
+        if (!vue || vue.d >= VUE) {
+          if (Math.hypot(t.x - ORIGINE.x - s.poste.x, t.z - ORIGINE.z - s.poste.z) < 2) {
+            s.poste = { x: (Math.random() - 0.5) * (LARG - 12), z: (Math.random() - 0.5) * 28 };
+          }
+        }
+        if (Math.random() < 0.1) {
           m.x = 0;
           m.y = 0;
           m.z = 0;
           continue;
         }
-        const zCible = ORIGINE.z + ennemi(s.camp).z;
-        const proche = Math.abs(t.z - zCible) < 5;
-        const dx = proche ? Math.cos(s.zigzag + temps * 0.25) : (Math.random() - 0.5) * 0.8;
-        const dz = proche ? Math.sin(s.zigzag + temps * 0.25) * 0.3 : Math.sign(zCible - t.z);
+        const dx = but.x - (t.x - ORIGINE.x) + (Math.random() - 0.5) * 0.6;
+        const dz = but.z - (t.z - ORIGINE.z) + (Math.random() - 0.5) * 0.6;
         const n = Math.hypot(dx, dz) || 1;
         m.x = dx / n;
         m.y = 0;
@@ -318,9 +356,80 @@ export default function setup(ctx: ServerContext) {
     }
   }
 
-  // --- La partie ---------------------------------------------------------------------------------
+  // --- Les mitrailleuses ---------------------------------------------------------------------------
 
-  function habiller(id: string, camp: Camp) {
+  interface Mitrailleuse {
+    prochainTir: number;
+  }
+  const mitrailleuses = new Map<string, Mitrailleuse>();
+
+  function mitrailleuse(x: number, z: number) {
+    const id = ctx.world.create();
+    teleporter(id, { x, y: 1.1, z });
+    ctx.component("shape")?.add(id, { kind: "cylinder", sx: 0.7, sy: 0.9, sz: 0.7, color: "#2f2b26" });
+    ctx.component("body")?.add(id, { shape: "cylinder", sx: 0.7, sy: 0.9, sz: 0.7, mass: 0 });
+    ctx.component("vie")?.add(id, { pv: MITR_PV, max: MITR_PV, nom: "Mitrailleuse" });
+    mitrailleuses.set(id, { prochainTir: 0 });
+  }
+
+  function mitrailler(dt: number) {
+    for (const [id, m] of mitrailleuses) {
+      if ((m.prochainTir -= dt) > 0) continue;
+      const t = T().get(id);
+      if (!t) continue;
+      const vue = coureurProche(t);
+      if (!vue || vue.d > MITR_PORT) {
+        m.prochainTir = 0.3;
+        continue;
+      }
+      const de = { x: t.x, y: t.y + 0.9, z: t.z };
+      if (!vueLibre(de, { x: vue.p.x, y: vue.p.y + 0.8, z: vue.p.z }, [id, ...groupe(vue.id)])) {
+        m.prochainTir = 0.3;
+        continue;
+      }
+      m.prochainTir = tirerSur(id, de, vue.id, vue.p, MITR_BALLE, MITR_EVERY);
+    }
+  }
+
+  // --- Les bombes ----------------------------------------------------------------------------------
+
+  /** Les salves en attente : le point d'impact est marqué BOMBE.delai secondes avant d'exploser. */
+  const bombes: Array<{ x: number; z: number; a: number; marque: string }> = [];
+  let derniereBombe = -100;
+
+  function bombe(x: number, z: number) {
+    const marque = ctx.world.create();
+    T().add(marque, { x: ORIGINE.x + x, y: ORIGINE.y + 0.15, z: ORIGINE.z + z, qx: 0, qy: 0, qz: 0, qw: 1 });
+    ctx.component("shape")?.add(marque, { kind: "torus", sx: BOMBE.rayon * 2, sy: 0.12, sz: BOMBE.rayon * 2, color: "#ff3b2f", glow: 1 });
+    bombes.push({ x, z, a: temps + BOMBE.delai, marque });
+  }
+
+  function exploser() {
+    for (let i = bombes.length - 1; i >= 0; i--) {
+      const b = bombes[i]!;
+      if (b.a > temps) continue;
+      bombes.splice(i, 1);
+      ctx.world.destroy(b.marque);
+      const p = { x: ORIGINE.x + b.x, y: ORIGINE.y + 1, z: ORIGINE.z + b.z };
+      ctx.broadcast("boum", { x: p.x, y: p.y, z: p.z, r: BOMBE.rayon });
+      for (const [vid] of ctx.component("vie")?.entries() ?? []) {
+        if (arrives.has(vid)) continue;
+        const vt = T().get(vid);
+        if (!vt) continue;
+        const d = Math.hypot(vt.x - p.x, vt.y - p.y, vt.z - p.z);
+        if (d > BOMBE.rayon) continue;
+        ctx.emit("combat:degats", { id: vid, montant: BOMBE.degats * (1 - (0.7 * d) / BOMBE.rayon), par: meneur || undefined, cause: "obus" });
+        const n = Math.hypot(vt.x - p.x, vt.z - p.z) || 1;
+        if (ctx.component("body")?.get(vid)?.mass) {
+          ctx.emit("physics:impulse", { id: vid, x: ((vt.x - p.x) / n) * 8 * (1 - d / BOMBE.rayon), y: 6, z: ((vt.z - p.z) / n) * 8 * (1 - d / BOMBE.rayon) });
+        }
+      }
+    }
+  }
+
+  // --- La partie -----------------------------------------------------------------------------------
+
+  function habiller(id: string, camp: CampT) {
     const peep = ctx.component("peep")?.get(id);
     if (!peep) return;
     if (!couleurs.has(id)) couleurs.set(id, peep.color);
@@ -335,15 +444,23 @@ export default function setup(ctx: ServerContext) {
   }
 
   function debut() {
+    const presents = [...ctx.world.query("player", "transform")];
+    const coureursIds = presents.filter((id) => id !== meneur);
+    if (coureursIds.length === 0) {
+      ctx.emit("chat:annonce", { texte: "⚔️ Personne d'autre n'est là pour traverser le no man's land : bataille annulée." });
+      phase = "place";
+      chrono = 0;
+      maj();
+      return;
+    }
     phase = "bataille";
     chrono = DUREE;
-    pertes.bleus = 0;
-    pertes.gris = 0;
     camps.clear();
-    const presents = [...ctx.world.query("player", "transform")];
+    arrives.clear();
+    total = coureursIds.length;
     const parCamp = new Map<string, string[]>();
-    for (const [id, camp] of repartir(presents)) {
-      camps.set(id, camp.nom);
+    for (const [id, camp] of repartir(coureursIds)) {
+      camps.set(id, camp);
       campsC.add(id, { nom: camp.nom });
       habiller(id, camp);
       const v = ctx.component("vie")?.get(id);
@@ -355,39 +472,48 @@ export default function setup(ctx: ServerContext) {
     for (const camp of CAMPS) {
       const liste = parCamp.get(camp.nom) ?? [];
       liste.forEach((id, rang) => teleporter(id, tranchee(camp, rang, liste.length)));
-      for (let i = 0; i < SOLDATS_PAR_CAMP; i++) soldat(camp);
     }
-    ctx.emit("strategie:debut", { joueurs: presents.length });
+    // Le meneur flotte au-dessus du champ, hors de portée des balles (et de la pesanteur).
+    if (meneur) {
+      campsC.remove(meneur);
+      teleporter(meneur, { x: 0, y: HAUTEUR_MENEUR, z: 0 });
+      pesanteur(meneur, 0);
+    }
+    ctx.emit("strategie:debut", { coureurs: total });
     ctx.emit("chat:annonce", {
-      texte: lanceur
-        ? "⚔️ C'est parti ! Bleus et Gris en uniforme dans les tranchées : avance au clavier, tire à la souris. Celui qui a lancé la bataille voit le champ du dessus."
-        : "⚔️ C'est parti ! Bleus et Gris en uniforme dans les tranchées : avance au clavier, tire à la souris.",
+      texte: "⚔️ C'est parti ! Bleus et Gris en uniforme : traversez le no man's land et atteignez la tranchée d'en face. Le meneur, lui, voit tout du dessus et défend le front.",
     });
     maj();
   }
 
-  function fin() {
-    const vainqueur = bilan(pertes);
+  function fin(coureursGagnent: boolean) {
     phase = "place";
     chrono = 0;
-    ctx.emit("strategie:fin", { vainqueur, pertesBleues: pertes.bleus, pertesGrises: pertes.gris });
-    const texte = vainqueur
-      ? `⚔️ Bataille terminée : victoire des ${vainqueur === "bleus" ? "Bleus" : "Gris"} ! Pertes — bleues ${pertes.bleus}, grises ${pertes.gris}.`
-      : `⚔️ Bataille terminée : match nul ! Pertes — bleues ${pertes.bleus}, grises ${pertes.gris}.`;
+    ctx.emit("strategie:fin", { coureursGagnent, arrives: arrives.size, coureurs: total });
+    const texte = coureursGagnent
+      ? `⚔️ La tranchée d'en face est tombée : victoire des coureurs (${arrives.size}/${total} arrivés) !`
+      : `⚔️ Le front a tenu : victoire du meneur ! Seuls ${arrives.size}/${total} coureurs avaient traversé.`;
     ctx.emit("chat:annonce", { texte });
-    for (const id of camps.keys()) {
+    for (const id of [...camps.keys(), ...arrives]) {
       teleporter(id, { x: (Math.random() - 0.5) * 6, y: 3, z: (Math.random() - 0.5) * 6 });
       campsC.remove(id);
       deshabiller(id);
     }
     camps.clear();
+    arrives.clear();
     couleurs.clear();
-    lanceur = "";
+    if (meneur) {
+      teleporter(meneur, { x: (Math.random() - 0.5) * 6, y: 3, z: (Math.random() - 0.5) * 6 });
+      pesanteur(meneur, 1);
+    }
+    meneur = "";
+    total = 0;
     for (const id of soldats.keys()) ctx.world.destroy(id);
     soldats.clear();
-    file.length = 0;
-    pertes.bleus = 0;
-    pertes.gris = 0;
+    for (const id of mitrailleuses.keys()) ctx.world.destroy(id);
+    mitrailleuses.clear();
+    for (const b of bombes) ctx.world.destroy(b.marque);
+    bombes.length = 0;
     maj();
   }
 
@@ -396,9 +522,36 @@ export default function setup(ctx: ServerContext) {
     construireChamp();
     phase = "decompte";
     chrono = DECOMPTE;
-    lanceur = from;
-    ctx.emit("chat:annonce", { texte: "⚔️ La grande bataille est lancée : tous les joueurs présents sont téléportés au front dans 8 secondes !" });
+    meneur = from;
+    ctx.emit("chat:annonce", { texte: "⚔️ La grande bataille est lancée : les joueurs présents partent au front dans 8 secondes. Ceux qui traversent deviennent spectateurs !" });
     maj();
+  });
+
+  // Les outils du meneur, au curseur : salve de bombes, vague de soldats, mitrailleuse.
+  ctx.onMessage("bombe", z.object({ x: z.number(), z: z.number() }), (from, m) => {
+    if (phase !== "bataille" || from !== meneur || !Number.isFinite(m.x) || !Number.isFinite(m.z)) return;
+    if (temps - derniereBombe < BOMBE_EVERY) return;
+    derniereBombe = temps;
+    const p = auChamp(local(m.x, m.z));
+    bombe(p.x, p.z);
+  });
+
+  ctx.onMessage("vague", z.object({ x: z.number(), z: z.number() }), (from, m) => {
+    if (phase !== "bataille" || from !== meneur || !Number.isFinite(m.x) || !Number.isFinite(m.z)) return;
+    if (soldats.size >= SOLDATS_MAX) return;
+    const p = auChamp(local(m.x, m.z));
+    for (let i = 0; i < VAGUE_N && soldats.size < SOLDATS_MAX; i++) {
+      soldat(p.x + (Math.random() - 0.5) * 8, p.z + (Math.random() - 0.5) * 8);
+    }
+    ctx.emit("chat:annonce", { texte: "⚔️ Le meneur lance une vague de soldats !" });
+  });
+
+  ctx.onMessage("mitrailleuse", z.object({ x: z.number(), z: z.number() }), (from, m) => {
+    if (phase !== "bataille" || from !== meneur || !Number.isFinite(m.x) || !Number.isFinite(m.z)) return;
+    if (mitrailleuses.size >= MITR_MAX) return;
+    const p = auChamp(local(m.x, m.z));
+    mitrailleuse(p.x, p.z);
+    ctx.emit("chat:annonce", { texte: "⚔️ Le meneur a placé une mitrailleuse !" });
   });
 
   ctx.on("tick", ({ dt }) => {
@@ -407,18 +560,38 @@ export default function setup(ctx: ServerContext) {
       chrono -= dt;
       if (chrono <= 0) debut();
       else maj();
-    } else if (phase === "bataille") {
-      animer(dt);
-      for (let i = file.length - 1; i >= 0; i--) {
-        if (file[i]!.a <= temps) {
-          const v = file.splice(i, 1)[0]!;
-          soldat(v.camp);
-        }
-      }
-      chrono -= dt;
-      if (chrono <= 0) fin();
-      else maj();
+      return;
     }
+    if (phase !== "bataille") return;
+    animer(dt);
+    mitrailler(dt);
+    exploser();
+    // Le meneur reste à poste : pas de déplacement, il regarde et donne les ordres.
+    const m = ctx.component("move")?.get(meneur);
+    if (m) {
+      m.x = 0;
+      m.y = 0;
+      m.z = 0;
+    }
+    // Un coureur qui touche le fond de la tranchée d'en face passe à la tribune.
+    for (const [id, camp] of camps) {
+      const t = T().get(id);
+      if (!t) continue;
+      if (!estArrive(t.x, t.y, t.z, camp)) continue;
+      camps.delete(id);
+      arrives.add(id);
+      campsC.remove(id);
+      teleporter(id, tribune());
+      const nom = ctx.component("player")?.get(id)?.name ?? "Un coureur";
+      ctx.emit("chat:annonce", { texte: `⚔️ ${nom} a atteint la tranchée d'en face ! (${arrives.size}/${total})` });
+    }
+    if (total > 0 && camps.size === 0) {
+      fin(true);
+      return;
+    }
+    chrono -= dt;
+    if (chrono <= 0) fin(false);
+    else maj();
   });
 
   // Le plugin combat demande si l'on peut tirer ou blesser ici : pendant la bataille, oui, dans le champ.
@@ -426,44 +599,52 @@ export default function setup(ctx: ServerContext) {
     if (phase === "bataille" && dansLeChamp(q.x, q.y, q.z)) q.sure = false;
   });
 
-  // Un joueur abattu reprend sa place dans sa tranchée (au lieu de revenir sur la Place).
+  // Un coureur abattu reprend sa place dans sa tranchée de départ (au lieu de revenir sur la Place).
   ctx.on("combat:reapparition", (o) => {
-    const nom = camps.get(o.id);
-    if (!nom) return;
-    const p = tranchee(campDe(nom), Math.floor(Math.random() * 12), 12);
+    const camp = camps.get(o.id);
+    if (!camp) return;
+    const p = tranchee(camp, Math.floor(Math.random() * 12), 12);
     o.x = ORIGINE.x + p.x;
     o.y = ORIGINE.y + p.y;
     o.z = ORIGINE.z + p.z;
   });
 
-  // Un soldat est tombé : une perte pour son camp, et il reviendra avec la prochaine vague.
+  // Un soldat ou une mitrailleuse est tombé : son plugin décide (ici : il disparaît).
   ctx.on("combat:ko", ({ id }) => {
-    const s = soldats.get(id);
-    if (!s) return;
-    soldats.delete(id);
-    pertes[s.camp.nom]++;
-    ctx.world.destroy(id);
-    file.push({ camp: s.camp, a: temps + VAGUE });
-  });
-
-  ctx.on("player:died", ({ id }) => {
-    const nom = camps.get(id);
-    if (nom) pertes[nom]++;
+    if (soldats.delete(id) || mitrailleuses.delete(id)) ctx.world.destroy(id);
   });
 
   ctx.on("player:leave", ({ id }) => {
+    const etaitMeneur = id === meneur;
     camps.delete(id);
+    arrives.delete(id);
     couleurs.delete(id);
-    // L'œil au-dessus du champ passe à un autre joueur, pour que la vue de dessus ne se perde pas.
-    if (id === lanceur) {
-      lanceur = [...camps.keys()][0] ?? "";
-      if (lanceur) ctx.emit("chat:annonce", { texte: "⚔️ Celui qui voyait la bataille du dessus est parti : un autre joueur prend la vue stratégique." });
+    if (etaitMeneur) {
+      // L'œil au-dessus du champ passe à un autre joueur, pour que la défense ne se perde pas.
+      meneur = [...ctx.world.query("player", "transform")].find((pid) => pid !== id) ?? "";
+      if (meneur) {
+        if (camps.delete(meneur) || arrives.delete(meneur)) total = Math.max(0, total - 1);
+        campsC.remove(meneur);
+        teleporter(meneur, { x: 0, y: HAUTEUR_MENEUR, z: 0 });
+        pesanteur(meneur, 0);
+        ctx.emit("chat:annonce", { texte: "⚔️ Le meneur est parti : un autre joueur prend la vue du dessus et défend le front." });
+      }
       maj();
+      return;
     }
+    if (phase === "bataille" && total > 0) {
+      total = Math.max(0, total - 1);
+      if (camps.size === 0) {
+        // Plus personne en course : la partie s'arrête (victoire des coureurs si certains étaient passés).
+        fin(arrives.size > 0);
+        return;
+      }
+    }
+    maj();
   });
 
   // Le bouton de l'Île Céleste a relancé la partie : pas de bataille qui traîne.
   ctx.on("progression:relance", () => {
-    if (phase !== "place") fin();
+    if (phase !== "place") fin(false);
   });
 }

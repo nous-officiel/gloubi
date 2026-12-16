@@ -1,22 +1,25 @@
 /**
- * La grande bataille, côté client : la vue et les commandes.
+ * La grande bataille, côté client : la vue, les commandes et l'interface.
  *
- * - Touche B : lancer (ou proposer) une bataille. L'état (phase, chrono, lanceur) arrive dans le
- *   composant `partie` ; mon camp, dans le composant `camp`.
- * - Le lanceur (partie.lanceur, c'est lui qui a appuyé sur B) voit la bataille du dessus : on
- *   demande au plugin camera (camera:reglage) une caméra haute et presque verticale, on vise avec
- *   le curseur (son intersection avec le sol, calculée sans scene.pick). Les autres joueurs
- *   restent en troisième personne : clic pour capturer la souris, visée au centre de l'écran
- *   (comme le plugin combat, qui reste silencieux ici : le champ est une zone hors du monde, il
- *   ne capture jamais la souris tout seul et ne tire pas).
- * - L'interface : un bandeau (phase, chrono, camp) ; les annonces passent par le chat.
+ * - Touche B : lancer (ou proposer) une bataille. L'état (phase, chrono, meneur, coureurs,
+ *   arrivés) arrive dans le composant `partie` ; mon camp, dans le composant `camp`.
+ * - Le meneur (partie.lanceur) voit la bataille du dessus : on demande au plugin camera
+ *   (camera:reglage) une caméra haute et presque verticale. Ses ordres partent au curseur :
+ *   clic = salve de bombes, J = vague de soldats, K = mitrailleuse (le point visé est
+ *   l'intersection du curseur avec le sol, calculée sans scene.pick ; le serveur valide et
+ *   limite les cadences).
+ * - Les coureurs restent en troisième personne : clic pour capturer la souris, visée au centre
+ *   de l'écran (comme le plugin combat, qui reste silencieux ici : le champ est hors du monde,
+ *   il ne capture jamais la souris tout seul et ne tire pas).
+ * - L'interface : un bandeau (phase, chrono, camp, score) ; les annonces passent par le chat ;
+ *   les tirs des soldats et des mitrailleuses, l'explosion des bombes, font leur bruit.
  */
 import { Matrix, Vector3 } from "@babylonjs/core";
 import type { ClientContext } from "@gloubi/client/context";
 import type {} from "../combat/types.js";
 import type {} from "../peeps/types.js";
 import type {} from "../physics/types.js";
-import { horloge } from "./regles.js";
+import { ORIGINE, horloge } from "./regles.js";
 import "./types.js";
 
 /** Vue de dessus : distance de la caméra au sol, angle vertical (0 = à la verticale), champ. */
@@ -38,11 +41,9 @@ export default function setup(ctx: ClientContext) {
     for (const [, p] of ctx.component("partie").entries()) return p;
     return undefined;
   };
-  const enBataille = () => {
-    const e = etat();
-    return e?.phase === "bataille" && !!ctx.component("camp").get(ctx.selfId);
-  };
-  const estLanceur = () => etat()?.lanceur === ctx.selfId;
+  const enBataille = () => etat()?.phase === "bataille";
+  const coureur = () => enBataille() && !!ctx.component("camp").get(ctx.selfId);
+  const meneur = () => enBataille() && etat()?.lanceur === ctx.selfId;
 
   // --- L'interface --------------------------------------------------------------------------------
 
@@ -57,21 +58,25 @@ export default function setup(ctx: ClientContext) {
 
   ctx.onFrame(() => {
     const e = etat();
-    const camp = ctx.component("camp").get(ctx.selfId)?.nom;
     if (!e || e.phase === "place") {
       montrer("");
       return;
     }
     if (e.phase === "decompte") {
-      montrer(`⚔️ La bataille commence dans ${Math.ceil(e.chrono)} s…${estLanceur() ? "\nTu verras le champ du dessus." : ""}`);
+      montrer(`⚔️ La bataille commence dans ${Math.ceil(e.chrono)} s…${e.lanceur === ctx.selfId ? "\nTu verras le champ du dessus : à toi de défendre le front." : ""}`);
       return;
     }
-    if (!camp) {
-      montrer("");
+    const score = ` — ${e.arrives}/${e.coureurs} arrivés — ${horloge(e.chrono)}`;
+    if (meneur()) {
+      montrer(`⚔️ Tu vois tout du dessus : empêche-les de traverser !${score}\nClic : salve de bombes · J : vague de soldats · K : mitrailleuse (au curseur)`);
       return;
     }
-    const qui = camp === "bleus" ? "les Bleus (uniforme français)" : "les Gris (uniforme allemand)";
-    montrer(`⚔️ Tu es des ${qui} — ${horloge(e.chrono)}${estLanceur() ? "\nVue du dessus : ZQSD déplace ton soldat, le curseur vise, clic pour tirer." : "\nClic pour capturer la souris, clic pour tirer."}`);
+    if (!coureur()) {
+      montrer(`⚔️ Bataille en cours (spectateur)${score}`);
+      return;
+    }
+    const camp = ctx.component("camp").get(ctx.selfId)?.nom;
+    montrer(`⚔️ Traverse le no man's land, atteins la tranchée d'en face ! (${camp === "bleus" ? "uniforme français" : "uniforme allemand"})${score}\nClic pour capturer la souris, clic pour tirer.`);
   });
 
   // --- Lancer --------------------------------------------------------------------------------------
@@ -84,16 +89,42 @@ export default function setup(ctx: ClientContext) {
 
   // --- La caméra -----------------------------------------------------------------------------------
 
-  // Le lanceur, et lui seul, joue du dessus : on impose à la caméra une distance et un angle
+  // Le meneur, et lui seul, voit du dessus : on impose à la caméra une distance et un angle
   // verticaux (le plugin camera ramène tout en douceur, et la souris reprend la main après).
   ctx.on("camera:reglage", (r) => {
-    if (!enBataille() || !estLanceur()) return;
+    if (!meneur()) return;
     r.beta = BETA;
     r.distance = HAUT;
     r.fov = FOV;
   });
 
-  // --- La visée et le tir ---------------------------------------------------------------------------
+  // --- Le curseur du meneur : où frappe-t-il ? --------------------------------------------------------
+
+  const near = new Vector3();
+  const loin = new Vector3();
+  const dir = new Vector3();
+  const sol = new Vector3();
+  const identite = Matrix.Identity();
+  /** Le point du sol visé par le curseur (monde), ou undefined si l'on ne sait pas encore. */
+  function curseurSol(): { x: number; y: number; z: number } | undefined {
+    const w = engine.getRenderWidth();
+    const h = engine.getRenderHeight();
+    if (mx < 0) {
+      mx = w / 2;
+      my = h / 2;
+    }
+    Vector3.UnprojectToRef(near.set(mx, my, 0), w, h, identite, camera.getViewMatrix(), camera.getProjectionMatrix(), near);
+    Vector3.UnprojectToRef(loin.set(mx, my, 1), w, h, identite, camera.getViewMatrix(), camera.getProjectionMatrix(), loin);
+    loin.subtractToRef(near, dir);
+    const yc = ORIGINE.y + 0.8; // la hauteur des fusils : on vise le sol, pas le ciel
+    if (dir.y < -1e-3) {
+      sol.copyFrom(near).addInPlace(dir.scale((yc - near.y) / dir.y));
+      return { x: sol.x, y: yc, z: sol.z };
+    }
+    return undefined; // le curseur est au-dessus de l'horizon : rien à viser au sol
+  }
+
+  // --- La visée et le tir des coureurs -----------------------------------------------------------------
 
   const tir = ctx.input("tir");
   const sonGroupe = () => {
@@ -116,9 +147,15 @@ export default function setup(ctx: ClientContext) {
 
   canvas.addEventListener("pointerdown", (e) => {
     if (e.button !== 0 || isTyping() || !enBataille()) return;
-    if (!estLanceur() && !capture()) {
-      void Promise.resolve(canvas.requestPointerLock()).catch(() => {});
+    if (meneur()) {
+      // Salve de bombes au point visé (le serveur valide la cible et la cadence).
+      const p = curseurSol();
+      if (p) ctx.send("bombe", { x: p.x, z: p.z });
+      e.preventDefault();
+      return;
     }
+    if (!coureur()) return;
+    if (!capture()) void Promise.resolve(canvas.requestPointerLock()).catch(() => {});
     tenu = true;
     e.preventDefault();
   });
@@ -129,43 +166,15 @@ export default function setup(ctx: ClientContext) {
     if (enBataille()) e.preventDefault();
   });
 
-  /** Visée du lanceur, vue du dessus : le curseur vise le sol (à la hauteur de la poitrine). */
-  const near = new Vector3();
-  const loin = new Vector3();
-  const dir = new Vector3();
-  const cible = new Vector3();
-  const moi = new Vector3();
-  const identite = Matrix.Identity();
-  function viserDessus() {
-    const p = ctx.pose(ctx.selfId);
+  // Vagues de soldats et mitrailleuses : deux touches, au point visé par le curseur.
+  addEventListener("keydown", (e) => {
+    if (isTyping() || !meneur() || e.repeat) return;
+    const p = e.code === "KeyJ" || e.code === "KeyK" ? curseurSol() : undefined;
     if (!p) return;
-    const w = engine.getRenderWidth();
-    const h = engine.getRenderHeight();
-    if (mx < 0) {
-      mx = w / 2;
-      my = h / 2;
-    }
-    Vector3.UnprojectToRef(near.set(mx, my, 0), w, h, identite, camera.getViewMatrix(), camera.getProjectionMatrix(), near);
-    Vector3.UnprojectToRef(loin.set(mx, my, 1), w, h, identite, camera.getViewMatrix(), camera.getProjectionMatrix(), loin);
-    loin.subtractToRef(near, dir);
-    const yc = p.y - 0.2; // la hauteur des fusils : on tire à plat, comme tout le monde ici
-    if (dir.y < -1e-3) {
-      cible.copyFrom(near).addInPlace(dir.scale((yc - near.y) / dir.y));
-    } else {
-      // Le curseur au-dessus de l'horizon : on tire droit devant, à 60 m.
-      const n = Math.hypot(dir.x, dir.z) || 1;
-      cible.set(p.x + (dir.x / n) * 60, yc, p.z + (dir.z / n) * 60);
-    }
-    moi.set(p.x, yc, p.z);
-    cible.subtractInPlace(moi);
-    if (cible.lengthSquared() < 1e-4) cible.set(1, 0, 0);
-    cible.normalize();
-    tir.dx = cible.x;
-    tir.dy = 0;
-    tir.dz = cible.z;
-  }
+    ctx.send(e.code === "KeyJ" ? "vague" : "mitrailleuse", { x: p.x, z: p.z });
+  });
 
-  /** Visée des autres, en troisième personne : le centre de l'écran (comme le plugin combat). */
+  /** Visée des coureurs, en troisième personne : le centre de l'écran (comme le plugin combat). */
   const regard = new Vector3();
   const vise = new Vector3();
   function viserEpaule() {
@@ -195,18 +204,23 @@ export default function setup(ctx: ClientContext) {
     const bataille = enBataille();
     if (etaitEnBataille && !bataille && capture()) document.exitPointerLock();
     etaitEnBataille = bataille;
-    if (!bataille) {
+    // Le meneur ne tire pas : ses clics sont des ordres. Les coureurs visent et tirent.
+    if (!bataille || meneur()) {
       tenu = false;
       return;
     }
-    if (estLanceur()) viserDessus();
-    else viserEpaule();
-    if (tenu) tir.feu = true;
+    if (coureur()) {
+      viserEpaule();
+      if (tenu) tir.feu = true;
+    }
   });
 
-  // --- Les sons des soldats ---------------------------------------------------------------------------
+  // --- Les bruits de la bataille -----------------------------------------------------------------------
 
   ctx.onMessage("tir-pnj", (m: { de: string }) => {
     ctx.emit("son:jouer", { son: "tir", sur: m.de, volume: 0.5 });
+  });
+  ctx.onMessage("boum", () => {
+    ctx.emit("son:jouer", { son: "explosion", volume: 0.9 });
   });
 }
