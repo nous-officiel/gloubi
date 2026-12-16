@@ -63,11 +63,12 @@ export const SUJETS: Sujet[] = [
       ["N", "changer de pseudo"],
       ["L", "plein écran (Échap pour en sortir)"],
       ["M", "ouvrir ou couper ton micro (T : tenir pour parler)"],
+      ["R", "nettoyer une crotte du chat"],
     ],
     questions: [
       {
         q: "Où aller ?",
-        r: "Autour de la Place, des passerelles et des ponts mènent aux îles. Au nord, la Tour du Vertige. À l'est, l'Île aux Champignons (et, tout en haut, l'Île Céleste). Au sud, la Fosse à Balles. À l'ouest, le Flipper Géant. Au nord-ouest, l'Île du Gloubi et sa marmite. Au nord-est, le Centre spatial. Sur la Place même : le service compta au fond, le standard téléphonique, le syndicat, le tremplin des santiags volantes, et un gros caca juste à côté de l'endroit où l'on apparaît.",
+        r: "Autour de la Place, des passerelles et des ponts mènent aux îles. Au nord, la Tour du Vertige. À l'est, l'Île aux Champignons (et, tout en haut, l'Île Céleste). Au sud, la Fosse à Balles. À l'ouest, le Flipper Géant. Au nord-ouest, l'Île du Gloubi et sa marmite. Au nord-est, le Centre spatial. Sur la Place même : le service compta au fond, le standard téléphonique, le syndicat, le tremplin des santiags volantes, un gros caca juste à côté de l'endroit où l'on apparaît, et Gros Minet, le chat géant qui y fait ses crottes.",
       },
       {
         q: "Et si je saute dans le vide ?",
@@ -508,19 +509,27 @@ export const SUJETS: Sujet[] = [
   {
     cle: "caca",
     plugins: ["caca"],
-    titre: "Le gros caca",
+    titre: "Le gros caca et le gros chat",
     emoji: "💩",
     requiert: "caca",
-    motsCles: "caca crotte etron merde gros marron mouches mouche pue puer puant puanteur odeur sent sentir pet prout beurk degoutant marcher dedans pieds laver propre refiler contagion compteur pancarte grimper",
-    touches: [],
+    motsCles: "caca crotte crottes etron merde gros marron mouches mouche pue puer puant puanteur odeur sent sentir pet prout beurk degoutant marcher dedans pieds laver propre refiler contagion compteur pancarte grimper chat minet matou gros minet heure heures nettoyer nettoyage brosse brosser balai frotter ramasser sale sol couvert couverte",
+    touches: [["R", "nettoyer la crotte du chat la plus proche (trois coups de brosse)"]],
     questions: [
       {
         q: "C'est quoi ce gros caca ?",
-        r: "Un étron géant de plus de quatre mètres, posé sur la Place à quelques pas de l'endroit où l'on apparaît, avec des yeux et un grand sourire. Les mouches tournent autour, il fume vert, et sa pancarte compte combien de fois on a marché dedans (le compteur ne s'efface jamais). On peut grimper dessus, étage par étage, en sautant.",
+        r: "Un étron géant de plus de quatre mètres, posé sur la Place à quelques pas de l'endroit où l'on apparaît, avec des yeux et un grand sourire. Les mouches tournent autour, il fume vert, et sa pancarte compte combien de fois on a marché dans du caca (le compteur ne s'efface jamais). On peut grimper dessus, étage par étage, en sautant.",
+      },
+      {
+        q: "Qui fait les crottes sur la Place ?",
+        r: "Gros Minet, le chat géant roux qui se promène sur la Place. Toutes les heures (l'heure réelle, même quand le serveur est éteint : il rattrape au redémarrage), il cherche un coin, s'accroupit, et PLOP. Les crottes restent tant que personne ne les nettoie : si on ne s'en occupe pas, la Place finit couverte (il s'arrête à 150). Le panneau en bas de l'écran dit combien il y en a et dans combien de minutes tombe la prochaine.",
+      },
+      {
+        q: "Comment on nettoie ?",
+        r: "Approche-toi d'une crotte à moins de 2,2 m et appuie sur R : trois coups de brosse, elle rétrécit à chaque coup puis disparaît. Pas besoin de marcher dedans : brosse de loin, sinon tu pues ! Le jeu compte les crottes que tu as nettoyées.",
       },
       {
         q: "J'ai marché dans le caca, et maintenant ?",
-        r: "Tu pues pendant 30 secondes : des mouches te suivent, un fumet vert sort de toi, et un badge en haut de l'écran compte les secondes. Tant que tu restes collé au caca (ou dessus), tu ne te laves pas. Ça passe tout seul : éloigne-toi et attends.",
+        r: "Le gros caca comme les crottes du chat : tu pues pendant 30 secondes. Des mouches te suivent, un fumet vert sort de toi, et un badge en haut de l'écran compte les secondes. Tant que tu restes collé au caca (ou dessus), tu ne te laves pas. Ça passe tout seul : éloigne-toi et attends.",
       },
       {
         q: "La puanteur, ça se refile ?",

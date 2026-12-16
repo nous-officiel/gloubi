@@ -1,12 +1,13 @@
 /**
  * Le gros caca, côté serveur : il le bâtit sur la Place au démarrage (des formes du plugin render,
- * des corps immobiles du plugin physics pour grimper dessus), sent qui marche dedans, fait puer les
- * joueurs et refile la puanteur à ceux qui se collent.
+ * des corps immobiles du plugin physics pour grimper dessus), sent qui marche dedans (lui ou une
+ * crotte du chat, voir minet.ts), fait puer les joueurs et refile la puanteur à ceux qui se collent.
  */
 import type { ServerContext } from "@gloubi/server/context";
 import type {} from "../physics/types.js";
 import type {} from "../render/types.js";
 import { CACA, CONTAGION, ETAGES, MARRON, MARRON_CLAIR, POINTE, PUANTEUR, contagion, touche } from "./forme.js";
+import { installerChat } from "./minet.js";
 import "./types.js";
 
 type Forme = { kind: string; sx: number; sy: number; sz: number; color: string; glow?: number };
@@ -48,6 +49,7 @@ export default function setup(ctx: ServerContext) {
   const pues = ctx.defineComponent("pue", { reste: "float32" });
   let total = ctx.store.get<number>("marches") ?? 0;
   let caca: string | undefined;
+  const chat = installerChat(ctx);
 
   ctx.on("world:ready", () => {
     const t = ctx.component("transform")!;
@@ -94,7 +96,7 @@ export default function setup(ctx: ServerContext) {
 
     for (const id of joueurs) {
       const tr = transforms.get(id)!;
-      if (!touche(tr.x, tr.y, tr.z)) {
+      if (!touche(tr.x, tr.y, tr.z) && !chat.dansUneCrotte(tr.x, tr.y, tr.z)) {
         dedans.delete(id);
         continue;
       }

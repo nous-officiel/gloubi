@@ -971,7 +971,7 @@ export default function setup(ctx: ClientContext) {
   // ---------------------------------------------------------------- à chaque image
   let proche = false;
   ctx.onFrame((dtMs) => {
-    if (finAnnonce && performance.now() > finAnnonce) annonce.hidden = !!(finAnnonce = 0);
+    if (finAnnonce && performance.now() > finAnnonce) annonce.hidden = !(finAnnonce = 0);
     const moi = ctx.component("transform").get(ctx.selfId);
     proche = !!moi && Math.hypot(moi.x - CONTROLE.x, moi.z - CONTROLE.z) <= PORTEE_CONTROLE && Math.abs(moi.y) < 5;
     indice.hidden = !proche || !fen.hidden;

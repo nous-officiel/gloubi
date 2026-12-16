@@ -82,6 +82,7 @@ describe("guide", () => {
     expect(premier("payer un gréviste en gloubis")).toBe("salaires");
     expect(premier("j'ai marché dans le caca")).toBe("caca");
     expect(premier("pourquoi je pue ?")).toBe("caca");
+    expect(premier("comment nettoyer les crottes du chat")).toBe("caca");
     expect(chercher("comment quoi ?")).toEqual([]);
   });
 });

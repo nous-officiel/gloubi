@@ -6,6 +6,7 @@ import { Color3, Color4, DynamicTexture, Matrix, Mesh, MeshBuilder, ParticleSyst
 import type { ClientContext } from "@gloubi/client/context";
 import type {} from "../son/types.js";
 import { CACA, HAUTEUR, PUANTEUR, RAYON } from "./forme.js";
+import { installerChat } from "./minet-client.js";
 import "./types.js";
 
 /** Un pet, en paramètres ZzFX : grave, en dents de scie, bruité, qui tremble et retombe. */
@@ -55,7 +56,7 @@ function fumet(scene: Scene, nom: string, ou: Vector3, rayon: number, debit: num
   return p;
 }
 
-type Mouche = { mesh: Mesh; r: number; v: number; phase: number; h: number };
+export type Mouche = { mesh: Mesh; r: number; v: number; phase: number; h: number };
 
 export default function setup(ctx: ClientContext) {
   const { scene } = ctx;
@@ -147,15 +148,17 @@ export default function setup(ctx: ClientContext) {
     finAnnonce = performance.now() + 4000;
   };
 
-  type Bulle = { el: HTMLElement; id: string; fin: number };
+  /** Un mot qui monte au-dessus d'une entité (`id`, à `haut` m au-dessus) ou d'un point fixe. */
+  type Bulle = { el: HTMLElement; id?: string; point?: Vector3; haut: number; fin: number };
   const bulles: Bulle[] = [];
-  const prout = (id: string, texteBulle: string) => {
+  const bulle = (ou: { id?: string; point?: Vector3 }, texteBulle: string, couleur = "#b6e35a", haut = 1, duree = 1400) => {
     const el = document.createElement("div");
     el.textContent = texteBulle;
-    style(el, "position:absolute;transform:translate(-50%,-100%);font:900 26px 'Trebuchet MS',system-ui,sans-serif;color:#b6e35a;-webkit-text-stroke:2px #3b2410;white-space:nowrap;pointer-events:none");
+    style(el, `position:absolute;transform:translate(-50%,-100%);font:900 26px 'Trebuchet MS',system-ui,sans-serif;color:${couleur};-webkit-text-stroke:2px #3b2410;white-space:nowrap;pointer-events:none`);
     ctx.ui.append(el);
-    bulles.push({ el, id, fin: performance.now() + 1400 });
+    bulles.push({ el, ...ou, haut, fin: performance.now() + duree });
   };
+  const prout = (id: string, texteBulle: string) => bulle({ id }, texteBulle);
 
   const nom = (id: string) => ctx.component("player").get(id)?.name || "Quelqu'un";
 
@@ -170,6 +173,9 @@ export default function setup(ctx: ClientContext) {
     if (vers === ctx.selfId) annoncer(`🤢 ${nom(de)} t'a refilé sa puanteur !`);
     else if (de === ctx.selfId) annoncer(`🤢 Tu as refilé ta puanteur à ${nom(vers)} !`);
   });
+
+  // --- Le gros chat et ses crottes (minet-client.ts). --------------------------------------------------
+  const minet = installerChat(ctx, { tex, bulle, annoncer, mouche: (r, h) => mouche(r, h), bourdonne });
 
   // --- Les joueurs qui puent : leurs mouches et leur fumet. ----------------------------------------
   type Puant = { mouches: Mouche[]; fumet: ParticleSystem; ou: Vector3 };
@@ -202,6 +208,7 @@ export default function setup(ctx: ClientContext) {
     }
 
     for (const [, c] of ctx.component("caca").entries()) if (c.marches !== affiche) ecrire(c.marches);
+    minet.image(temps);
 
     const moi = pues.get(ctx.selfId);
     badge.hidden = !moi;
@@ -209,7 +216,7 @@ export default function setup(ctx: ClientContext) {
       const t = `🤢 Tu pues encore ${Math.ceil(moi.reste)} s`;
       if (badge.textContent !== t) badge.textContent = t;
     }
-    if (finAnnonce && performance.now() > finAnnonce) annonce.hidden = !!(finAnnonce = 0);
+    if (finAnnonce && performance.now() > finAnnonce) annonce.hidden = !(finAnnonce = 0);
 
     // Les « PROUT ! » montent au-dessus de la tête de qui les a lâchés.
     const w = ctx.engine.getRenderWidth();
@@ -218,14 +225,14 @@ export default function setup(ctx: ClientContext) {
     const maintenant = performance.now();
     for (let i = bulles.length - 1; i >= 0; i--) {
       const b = bulles[i]!;
-      const pose = ctx.pose(b.id);
+      const pose = b.point ?? (b.id ? ctx.pose(b.id) : undefined);
       const reste = (b.fin - maintenant) / 1400;
       if (reste <= 0 || !pose) {
         b.el.remove();
         bulles.splice(i, 1);
         continue;
       }
-      Vector3.ProjectToRef(projete.set(pose.x, pose.y + 1 + (1 - reste) * 1.2, pose.z), Matrix.IdentityReadOnly, scene.getTransformMatrix(), ctx.camera.viewport.toGlobal(w, h), projete);
+      Vector3.ProjectToRef(projete.set(pose.x, pose.y + b.haut + (1 - reste) * 1.2, pose.z), Matrix.IdentityReadOnly, scene.getTransformMatrix(), ctx.camera.viewport.toGlobal(w, h), projete);
       b.el.hidden = projete.z < 0 || projete.z > 1;
       b.el.style.left = `${projete.x * echelle}px`;
       b.el.style.top = `${projete.y * echelle}px`;

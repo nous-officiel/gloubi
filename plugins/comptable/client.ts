@@ -161,7 +161,7 @@ export default function setup(ctx: ClientContext) {
   ctx.engine.onResizeObservable.add(() => void (largeurCss = 0));
   const largeurCanevas = () => (largeurCss ||= ctx.canvas.clientWidth);
   ctx.onFrame(() => {
-    if (finAnnonce && performance.now() > finAnnonce) annonce.hidden = !!(finAnnonce = 0);
+    if (finAnnonce && performance.now() > finAnnonce) annonce.hidden = !(finAnnonce = 0);
     const moi = ctx.component("transform").get(ctx.selfId);
     proche = !!moi && Math.hypot(moi.x - CABINET.x, moi.z - CABINET.z) <= PORTEE && Math.abs(moi.y) < 4;
     indice.hidden = !proche || !fen.hidden;
