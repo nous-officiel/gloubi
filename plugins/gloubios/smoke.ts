@@ -14,7 +14,7 @@ const port = await new Promise<number>(resolve => {
   });
 });
 const url = "http://127.0.0.1:" + port;
-const post = (body: unknown) => fetch(url + "/api/plugins/gloubinder", {
+const post = (body: unknown, plugin = "gloubios") => fetch(url + "/api/plugins/" + plugin, {
   method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
 });
 const jeu = await startGloubi({ port, dbPath: ":memory:", serveClient: true, version: "test" });
@@ -22,12 +22,14 @@ const jeu = await startGloubi({ port, dbPath: ":memory:", serveClient: true, ver
 const joueurs: Room[] = [];
 let browser: Browser | undefined;
 try {
-  if ((await readConfig()).disabled.includes("gloubinder")) {
-    assert(!jeu.report.loaded.includes("gloubinder"));
+  assert(!jeu.report.loaded.includes("gloubinder"));
+  assert.equal((await post({}, "gloubinder")).status, 404);
+  if ((await readConfig()).disabled.includes("gloubios")) {
+    assert(!jeu.report.loaded.includes("gloubios"));
     assert.equal((await post({})).status, 404);
     console.log("GloubiOS désactivé, route mobile indisponible.");
   } else {
-    assert(jeu.report.loaded.includes("gloubinder"));
+    assert(jeu.report.loaded.includes("gloubios"));
     browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
     await verifierMobile(browser);
   }
@@ -50,23 +52,23 @@ async function verifierMobile(browser: Browser) {
     const id = room.sessionId;
     temoins.set(id, new Set());
     room.onMessage("*", () => {});
-    room.onMessage("gloubinder:note", (n: { id: string; note: number; instrument: number }) => {
+    room.onMessage("gloubios:note", (n: { id: string; note: number; instrument: number }) => {
       musique.push([id, n.id, n.note, n.instrument].join("/"));
     });
-    room.onMessage("gloubinder:rencard", (r: { id: string }) => {
+    room.onMessage("gloubios:rencard", (r: { id: string }) => {
       const vus = temoins.get(id)!;
       assert(!vus.has(r.id), "rendez-vous dupliqué");
       vus.add(r.id);
     });
-    room.onMessage("gloubinder:chute", () => prive.set(id, (prive.get(id) ?? 0) + 1));
+    room.onMessage("gloubios:chute", () => prive.set(id, (prive.get(id) ?? 0) + 1));
   }
   const qr = (room: Room) => new Promise<string>((resolve, reject) => {
     const delai = setTimeout(() => reject(new Error("QR absent")), 5000);
-    room.onMessage("gloubinder:qr", ({ secret }: { secret: string }) => {
+    room.onMessage("gloubios:qr", ({ secret }: { secret: string }) => {
       clearTimeout(delai);
       resolve(secret);
     });
-    room.send("gloubinder:ouvrir", {});
+    room.send("gloubios:ouvrir", {});
   });
   const telephone = await browser.newPage({ viewport: { width: 375, height: 720 }, isMobile: true, hasTouch: true });
   telephone.on("pageerror", e => erreurs.push(e.message));

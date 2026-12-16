@@ -16,7 +16,7 @@
     "check": "pnpm typecheck && pnpm test && pnpm smoke",
     "new-plugin": "tsx scripts/new-plugin.ts",
     "smoke:client": "tsx scripts/smoke-client.ts && pnpm smoke:mobile",
-    "smoke:mobile": "tsx --no-experimental-webstorage plugins/gloubinder/smoke.ts",
+    "smoke:mobile": "tsx --no-experimental-webstorage plugins/gloubios/smoke.ts",
     "bench:net": "pnpm --filter @gloubi/server bench:net",
     "bench:client": "tsx --no-experimental-webstorage scripts/bench-client.ts",
     "bench:prediction": "tsx --no-experimental-webstorage scripts/bench-prediction.ts",

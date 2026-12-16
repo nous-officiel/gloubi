@@ -2,7 +2,14 @@
 
 Cette procédure concerne uniquement le projet Arcane **gloubi-latest**.
 La [promotion en stable](README.md#passer-une-version-en-stable) reste une opération distincte.
-Le plugin s’appelle `gloubinder` dans le code et dans `plugins.config.json`.
+Le plugin s’appelle `gloubios` dans les journaux et dans `plugins.config.json`.
+Gloubinder est l’application de rencontres.
+
+Lors du passage de `gloubinder` à `gloubios`, remplacer aussi l’ancien nom dans
+toute liste de désactivation personnalisée. Déployer le client et le serveur ensemble.
+La route mobile devient `POST /api/plugins/gloubios` et les messages utilisent
+le préfixe `gloubios:`. Recharger le jeu sur le PC et scanner un nouveau QR.
+L’adresse `/gloubios.html` et les installations du Store restent inchangées.
 
 ## Avant de fusionner la PR
 
@@ -55,7 +62,7 @@ curl -fsS "$GLOUBI_URL/version" | node -e '
 ' "$SHA_ATTENDU"
 curl -fsS "$GLOUBI_URL/gloubios.html" | grep -F '<title>GloubiOS</title>'
 test "$(curl -sS -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' \
-  --data '{}' "$GLOUBI_URL/api/plugins/gloubinder")" = 403
+  --data '{}' "$GLOUBI_URL/api/plugins/gloubios")" = 403
 ```
 
 Dans le jeu, vérifier les points suivants.
@@ -87,7 +94,7 @@ demander l’autorisation de repli.
   `com.getarcaneapp.arcane.updater` à `'false'`. Redéployer en gardant le même
   volume. Vérifier `/version`, la connexion de deux joueurs et la progression.
   Si la version saine précède GloubiOS, la page mobile et sa route seront absentes.
-- **Désactivation ciblée**. Dans une PR dédiée, ajouter `"gloubinder"` au tableau
+- **Désactivation ciblée**. Dans une PR dédiée, ajouter `"gloubios"` au tableau
   `disabled` existant de `plugins.config.json`. Reconstruire et redéployer client
   et serveur ensemble. Le client lit cette configuration à la compilation.
   Vérifier la disparition du panneau U, la réponse 404 du POST et les autres plugins.

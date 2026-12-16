@@ -4,7 +4,7 @@ import "./mobile.css";
 import { telephone } from "./telephone.js";
 
 const page = document.querySelector("main")!;
-const stockage = "gloubinder:mobile";
+const stockage = "gloubios:mobile";
 let nouveau = location.hash.slice(1);
 if (nouveau) history.replaceState(null, "", location.pathname);
 let secret = nouveau || sessionStorage.getItem(stockage);
@@ -20,7 +20,7 @@ async function jouer(n: Note): Promise<string> {
   if (!cle || enVol >= 4) return "Le standard sature, ralentis un peu.";
   enVol++;
   try {
-    const res = await fetch("/api/plugins/gloubinder", {
+    const res = await fetch("/api/plugins/gloubios", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ secret: cle, action: "note", ...n }),
       signal: AbortSignal.timeout(2000),
@@ -133,7 +133,7 @@ async function envoyer(action: string, choix?: number) {
   if (!secret) return appairer("Aucun code reçu. Tu peux le saisir ici sans rescanner.");
   occupe = true;
   try {
-    const res = await fetch("/api/plugins/gloubinder", {
+    const res = await fetch("/api/plugins/gloubios", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ secret, action, tour, choix }),
       signal: AbortSignal.timeout(8000),
