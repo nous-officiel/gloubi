@@ -3,6 +3,7 @@
  * une ligne d'aide pour le gréviste lui-même, et les annonces (activité partielle, solidarité).
  */
 import type { ClientContext } from "@gloubi/client/context";
+import type {} from "../ecran/types.js";
 import type {} from "../salaires/types.js";
 import { REGLAGES, euros } from "./regles.js";
 
@@ -37,7 +38,12 @@ export default function setup(ctx: ClientContext) {
   /** Le gréviste à côté de moi, s'il y en a un. */
   let cible: string | undefined;
 
+  ctx.emit("ecran:placer", { el: invite, zone: "action" });
+  ctx.emit("ecran:placer", { el: aide, zone: "encours", ton: "info" });
   const annoncer = (texte: string, ok = true) => {
+    const n = { texte, ton: ok ? ("ok" as const) : ("info" as const), duree: 7, vue: false };
+    ctx.emit("ecran:notif", n);
+    if (n.vue) return;
     annonce.textContent = texte;
     annonce.className = `soli-annonce${ok ? "" : " non"}`;
     annonce.hidden = false;

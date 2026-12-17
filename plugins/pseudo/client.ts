@@ -4,6 +4,7 @@
  */
 import { Matrix, Vector3 } from "@babylonjs/core";
 import type { ClientContext } from "@gloubi/client/context";
+import type {} from "../ecran/types.js";
 import { haut } from "../physics/planete.js";
 import { LONGUEUR_MAX } from "./regles.js";
 import type { Reponse } from "./types.js";
@@ -69,13 +70,16 @@ export default function setup(ctx: ClientContext) {
   const erreur = el("div", "ps-err");
   fen.append(el("h3", "", "✏️ Changer de pseudo"), form, erreur, el("div", "ps-aide", "Entrée pour valider, Échap pour annuler."));
   ctx.ui.append(style, badge, fen);
+  // Avec le plugin ecran, l'étiquette est rangée dans la barre du haut.
+  const rangement = { el: badge, zone: "outils" as const, ordre: 10, place: false };
+  ctx.emit("ecran:placer", rangement);
 
   let nomAffiche = "";
   let prochainePlace = 0;
   const majBadge = () => {
     // Juste sous le HUD du cœur (en haut à gauche), dont la hauteur dépend des plugins chargés.
     const now = performance.now();
-    if (now >= prochainePlace) {
+    if (now >= prochainePlace && !rangement.place) {
       prochainePlace = now + 1000;
       const hud = document.getElementById("gloubi-hud");
       if (hud) badge.style.top = `${Math.round(hud.getBoundingClientRect().bottom + 6)}px`;

@@ -5,6 +5,7 @@
  * Le serveur décide de tout ; ici on affiche et on envoie des intentions.
  */
 import type { ClientContext } from "@gloubi/client/context";
+import type {} from "../ecran/types.js";
 import type { IdleView } from "./game.js";
 import type {} from "../son/types.js";
 import { distXZ, MARMITE, STIR_RADIUS } from "./lieu.js";
@@ -194,6 +195,16 @@ export default function setup(ctx: ClientContext) {
   badgeHint.append("Appuie sur", key, "pour ouvrir le clicker");
   badge.append(badgeCount, badgeHint);
   ctx.ui.appendChild(badge);
+  // Avec le plugin ecran : les gloubis et les gloubi coins dans la barre des monnaies (I rappelé au survol).
+  const rangeGloubis = { el: badge, zone: "monnaies" as const, ordre: 20, place: false };
+  ctx.emit("ecran:placer", rangeGloubis);
+  const coinsEl = el("div", "", "");
+  coinsEl.title = "Gloubi coins de la marmite (100 gloubis = 1 coin, à vendre à la compta dans l'onglet Marché)";
+  if (rangeGloubis.place) {
+    badgeHint.hidden = true;
+    badge.title = "Gloubis de la marmite · touche I : ouvrir le clicker";
+    ctx.emit("ecran:placer", { el: coinsEl, zone: "monnaies", ordre: 30 });
+  }
 
   // ---------------------------------------------------------------- ouverture
   panel.addEventListener("keydown", (e) => e.stopPropagation());
@@ -371,6 +382,7 @@ export default function setup(ctx: ClientContext) {
   });
   ctx.onMessage<{ text: string }>("news", ({ text }) => {
     showPop(text);
+    ctx.emit("ecran:notif", { texte: text, icone: "🫧", ton: "info" });
     son("annonce", 0.5);
   });
 
@@ -412,6 +424,7 @@ export default function setup(ctx: ClientContext) {
   const eKey = el("kbd", "display:inline-block;padding:0 6px;margin:0 4px;border-radius:4px;border:1px solid #e3c2ff;background:#3a2160;font:bold 13px monospace", "E");
   stirHint.append("Maintiens", eKey, "pour touiller la marmite");
   ctx.ui.appendChild(stirHint);
+  ctx.emit("ecran:placer", { el: stirHint, zone: "action" });
 
   // ---------------------------------------------------------------- chaque image
   ctx.onFrame((dtMs) => {
@@ -430,7 +443,9 @@ export default function setup(ctx: ClientContext) {
     const shown = Math.min(v.capacity, v.gloubis + extra + v.baseRate * (0.25 + 0.75 * heat) * dt);
     const texteBadge = `${fmt(shown)} gloubis · niv. ${v.level}`;
     if (badgeText.textContent !== texteBadge) badgeText.textContent = texteBadge;
-    badge.style.display = open ? "none" : "block";
+    badge.style.display = open && !rangeGloubis.place ? "none" : "block";
+    const texteCoins = `🪙 ${fmt(v.coins)} GC`;
+    if (coinsEl.textContent !== texteCoins) coinsEl.textContent = texteCoins;
     if (popUntil && now > popUntil) {
       pop.style.opacity = "0";
       popUntil = 0;

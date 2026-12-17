@@ -7,6 +7,7 @@
  */
 import { Color3, DynamicTexture, type Mesh, MeshBuilder, Quaternion, StandardMaterial, Vector3 } from "@babylonjs/core";
 import type { ClientContext } from "@gloubi/client/context";
+import type {} from "../ecran/types.js";
 import { creerApp } from "./app.js";
 import { appliquer, type Livre, type Operation } from "./livre.js";
 import { resumeEcran } from "./rapports.js";
@@ -88,6 +89,23 @@ export default function setup(ctx: ClientContext) {
   indice.hidden = true;
   indice.textContent = "E : allumer GloubiCompta 3000";
   ctx.ui.append(indice);
+  // Avec le plugin ecran : l'indice en zone d'action, et la banque de l'entreprise (512) dans la barre
+  // des monnaies, calculée comme `compta:soldes` côté serveur (hors à-nouveaux).
+  ctx.emit("ecran:placer", { el: indice, zone: "action" });
+  const banqueEl = document.createElement("div");
+  banqueEl.title = "Banque de l'entreprise (compte 512 de GloubiCompta), partagée par tous";
+  ctx.emit("ecran:placer", { el: banqueEl, zone: "monnaies", ordre: 10 });
+  const majBanque = () => {
+    if (!livre || !banqueEl.isConnected) return;
+    let solde = 0;
+    for (const e of livre.ecritures) {
+      if (e.journal === "AN") continue;
+      for (const l of e.lignes) if (l.compte === "512") solde += l.debit - l.credit;
+    }
+    const texte = `💶 ${(solde / 100).toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
+    if (banqueEl.textContent !== texte) banqueEl.textContent = texte;
+    banqueEl.style.color = solde < 0 ? "#ff9a9a" : "";
+  };
 
   const son = (nom: string, volume: number) => ctx.emit("son:jouer", { son: nom, volume });
   const ouvrir = () => {
@@ -248,6 +266,7 @@ export default function setup(ctx: ClientContext) {
 
   /** Le livre a changé : écrans et application se mettent à jour. */
   function changement() {
+    majBanque();
     for (const [id, e] of ecrans) dessiner(e, id === proche);
     app.maj();
   }

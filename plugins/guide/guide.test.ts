@@ -79,6 +79,17 @@ describe("guide", () => {
     }
   });
 
+  it("explique où sont les infos à l'écran (plugin ecran)", () => {
+    const cas: Array<[string, string]> = [
+      ["où sont les notifications", "Comment l'écran est rangé"],
+      ["c'est quoi la cloche", "Comment l'écran est rangé"],
+      ["c'est quoi en cours", "Comment l'écran est rangé"],
+      ["revoir une notification", "J'ai raté une notification"],
+      ["liste des plugins", "🧩 plugins"],
+    ];
+    for (const [saisie, extrait] of cas) expect(chercher(saisie)[0]?.q, saisie).toContain(extrait);
+  });
+
   it("annonce U dans les bases et limite les raccourcis aux sujets actifs", () => {
     const bases = SUJETS.find((s) => s.cle === "bases")!;
     expect(bases.touches.some(([t, aide]) => t === "U" && aide.includes("GloubiOS"))).toBe(true);

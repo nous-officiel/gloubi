@@ -5,6 +5,7 @@
  */
 import { Color3, DynamicTexture, GlowLayer, HemisphericLight, Mesh, MeshBuilder, Quaternion, StandardMaterial, Vector3 } from "@babylonjs/core";
 import type { ClientContext, Pose } from "@gloubi/client/context";
+import type {} from "../ecran/types.js";
 import type {} from "../combat/types.js";
 import type {} from "../son/types.js";
 import { affiche } from "./regles.js";
@@ -116,6 +117,9 @@ export default function setup(ctx: ClientContext) {
   const fil = css(document.createElement("div"), "position:absolute;left:14px;bottom:70px;display:flex;flex-direction:column;gap:4px;font:500 13px system-ui,sans-serif;color:#fff;max-width:46vw");
   const aide = css(document.createElement("div"), "position:absolute;left:50%;bottom:122px;transform:translateX(-50%);font:600 14px system-ui,sans-serif;color:#3dff7a;text-shadow:0 1px 3px #000;display:none");
   ctx.ui.append(bandeau, carte, grand, fil, aide);
+  // Rangés par le plugin ecran : la barre de vie au centre de la barre du haut, l'aide en zone d'action.
+  ctx.emit("ecran:placer", { el: bandeau, zone: "evenement" });
+  ctx.emit("ecran:placer", { el: aide, zone: "action" });
 
   let grandFin = 0;
   ctx.onMessage<{ texte: string; sous: string }>("annonce", ({ texte, sous: s }) => {
@@ -130,6 +134,9 @@ export default function setup(ctx: ClientContext) {
     ctx.emit("son:jouer", { son: "bonus", volume: 0.6 });
   });
   ctx.onMessage<{ texte: string }>("nouvelle", ({ texte }) => {
+    const n = { texte, icone: "🎼", duree: 8, vue: false };
+    ctx.emit("ecran:notif", n);
+    if (n.vue) return;
     const l = css(document.createElement("div"), "background:#1a0d14c0;border-left:3px solid #ffcc4d;padding:4px 8px;border-radius:4px");
     l.textContent = `🎼 ${texte}`;
     fil.prepend(l);

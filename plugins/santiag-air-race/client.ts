@@ -1,4 +1,5 @@
 import type { ClientContext } from "@gloubi/client/context";
+import type {} from "../ecran/types.js";
 import { MeshBuilder, StandardMaterial, TransformNode, Vector3 } from "@babylonjs/core";
 import type {} from "../son/types.js";
 import "./types.js";
@@ -50,6 +51,9 @@ export default function setup(ctx: ClientContext) {
   ctx.ui.appendChild(toast);
   let hideAt = 0;
   const say = (text: string, ok = true) => {
+    const n = { texte: text, icone: "🤠", ton: ok ? ("neutre" as const) : ("alerte" as const), duree: ok ? 3.5 : 5, vue: false };
+    ctx.emit("ecran:notif", n); // rangée à droite par le plugin ecran, s'il est là
+    if (n.vue) return;
     toast.textContent = text;
     toast.style.border = ok ? "1px solid #c9a227" : "1px solid #a03030";
     toast.style.opacity = "1";
@@ -88,6 +92,16 @@ export default function setup(ctx: ClientContext) {
   box.appendChild(chronoEl);
   box.appendChild(porteEl);
   box.appendChild(distEl);
+  // Avec le plugin ecran : le chrono dans « En cours », et la flèche vers la porte suivante dessous.
+  const rangeBox = { el: box, zone: "encours" as const, ordre: -10, place: false };
+  ctx.emit("ecran:placer", rangeBox);
+  if (rangeBox.place) {
+    fleche.style.position = "relative";
+    fleche.style.left = "10px";
+    fleche.style.top = "0";
+    fleche.style.margin = "8px 0 2px";
+    box.appendChild(fleche);
+  }
 
   const enCourse = { monte: false, porte: 1, total: 9, depart: null as number | null, temps: 0 };
   const secondes = (ms: number) => `${Math.floor(ms / 60000)}:${((ms % 60000) / 1000).toFixed(2).padStart(5, "0")}`;
@@ -244,8 +258,10 @@ export default function setup(ctx: ClientContext) {
       const cote = (dx * rx + dz * rz) / len;
       fleche.style.display = "block";
       fleche.style.transform = `rotate(${(Math.atan2(cote, avant) * 180) / Math.PI}deg)`;
-      fleche.style.left = "26px";
-      fleche.style.top = "110px";
+      if (!rangeBox.place) {
+        fleche.style.left = "26px";
+        fleche.style.top = "110px";
+      }
       fleche.style.transformOrigin = "11px 20px";
     } else {
       fleche.style.display = "none";

@@ -55,7 +55,7 @@ export default function setup(ctx: ClientContext) {
   // --- L'interface --------------------------------------------------------------------------------
 
   const bandeau = ctx.ui.appendChild(document.createElement("div"));
-  bandeau.style.cssText = "position:absolute;top:10px;left:50%;transform:translateX(-50%);text-align:center;color:#fff;font:600 15px system-ui;text-shadow:0 1px 3px #000c;pointer-events:none;white-space:pre-line";
+  bandeau.style.cssText = "position:absolute;top:56px;left:50%;transform:translateX(-50%);text-align:center;color:#fff;font:600 15px system-ui;text-shadow:0 1px 3px #000c;pointer-events:none;white-space:pre-line";
   let dernierTexte = "";
   const montrer = (texte: string) => {
     if (texte === dernierTexte) return;

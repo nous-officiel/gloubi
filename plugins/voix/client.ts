@@ -17,6 +17,7 @@
  */
 import { Matrix, Vector3 } from "@babylonjs/core";
 import type { ClientContext } from "@gloubi/client/context";
+import type {} from "../ecran/types.js";
 import { haut } from "../physics/planete.js";
 import type {} from "../son/types.js";
 import { creerLiaisons } from "./liaisons.js";
@@ -304,8 +305,13 @@ export default function setup(ctx: ClientContext) {
       barre.style.top = `${Math.round(hud.getBoundingClientRect().bottom + 6)}px`;
     }
   });
-  placer();
-  setInterval(placer, 500);
+  // Avec le plugin ecran, la barre est rangée dans celle du haut : plus rien à calculer.
+  const rangement = { el: barre, zone: "outils" as const, ordre: 30, place: false };
+  ctx.emit("ecran:placer", rangement);
+  if (!rangement.place) {
+    placer();
+    setInterval(placer, 500);
+  }
 
   // ---------------------------------------------------------------- la fenêtre (explication, puis réglages)
   const accueil = h("div");

@@ -17,6 +17,7 @@
  */
 import { Color3, type InstancedMesh, Matrix, type Mesh, MeshBuilder, Quaternion, Ray, StandardMaterial, Vector3 } from "@babylonjs/core";
 import type { ClientContext } from "@gloubi/client/context";
+import type {} from "../ecran/types.js";
 import type {} from "../camera/types.js";
 import type {} from "../peeps/types.js";
 import type {} from "../son/types.js";
@@ -249,6 +250,9 @@ export default function setup(ctx: ClientContext) {
   const calque = el("div");
   racine.append(style, calque, indice, viseur, toasts, hud, fen);
   ctx.ui.append(racine);
+  // Rangés par le plugin ecran : l'indice dans la zone d'action, l'équipe dans « En cours ».
+  ctx.emit("ecran:placer", { el: indice, zone: "action" });
+  ctx.emit("ecran:placer", { el: hud, zone: "encours", ton: "ok" });
 
   const T = () => ctx.component("transform");
   const vec = (p: { x: number; y: number; z: number }) => new Vector3(p.x, p.y, p.z);
@@ -264,6 +268,9 @@ export default function setup(ctx: ClientContext) {
     if (d < 70) son(s, undefined, volume * Math.max(0.15, 1 - d / 70), hauteur);
   };
   function toast(texte: string, grand = false) {
+    const n = { texte, icone: "🐾", ton: grand ? ("ok" as const) : ("neutre" as const), duree: grand ? 4.5 : 3, vue: false };
+    ctx.emit("ecran:notif", n);
+    if (n.vue) return;
     const t = el("div", `bt-toast${grand ? " grand" : ""}`, texte);
     toasts.append(t);
     while (toasts.children.length > 4) toasts.firstElementChild?.remove();

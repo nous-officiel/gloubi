@@ -1,5 +1,6 @@
 import { concert } from "./concert.js";
 import type { ClientContext } from "@gloubi/client/context";
+import type {} from "../ecran/types.js";
 import { Mesh, MeshBuilder, DynamicTexture, StandardMaterial, Color3 } from "@babylonjs/core";
 import { abribus } from "./publicite.js";
 import qrcode from "qrcode-generator";
@@ -30,6 +31,9 @@ export default function setup(ctx: ClientContext) {
     if (!lie && panel.hidden) ctx.send("ouvrir", {});
   });
   function dire(texte: string) {
+    const n = { texte, icone: "📱", duree: 5.5, vue: false };
+    ctx.emit("ecran:notif", n); // rangée à droite par le plugin ecran, s'il est là
+    if (n.vue) return;
     toast.textContent = texte;
     toast.hidden = false;
     jusqua = performance.now() + 5500;

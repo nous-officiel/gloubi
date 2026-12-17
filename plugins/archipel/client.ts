@@ -7,6 +7,7 @@
  */
 import { Color4, DynamicTexture, GPUParticleSystem, Mesh, MeshBuilder, ParticleSystem, StandardMaterial, Vector3, type Scene } from "@babylonjs/core";
 import type { ClientContext } from "@gloubi/client/context";
+import type {} from "../ecran/types.js";
 import { CASCADES, ILES, SOMMET, TREMPLINS, type NomIle } from "./lieux.js";
 import type { Exploit } from "./server.js";
 
@@ -133,6 +134,11 @@ export default function setup(ctx: ClientContext) {
   pile.style.cssText = "position:fixed;top:64px;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none;z-index:20";
   ctx.ui.appendChild(pile);
   ctx.onMessage<Exploit>("exploit", (e) => {
+    const sousTexte = e.fois <= 1 ? "Première fois que quelqu'un y arrive !" : `${e.fois}e visite · ${e.premier} y est arrivé en premier`;
+    // Rangé par le plugin ecran (notifications à droite) ; sans lui, le bandeau doré d'origine.
+    const n = { icone: "🏆", titre: `${e.name} a atteint ${e.lieu} !`, texte: sousTexte, ton: "info" as const, vue: false };
+    ctx.emit("ecran:notif", n);
+    if (n.vue) return;
     const box = document.createElement("div");
     box.style.cssText =
       "padding:10px 22px;border-radius:14px;text-align:center;color:#3b2500;font:600 18px 'Trebuchet MS',system-ui,sans-serif;" +
@@ -142,7 +148,7 @@ export default function setup(ctx: ClientContext) {
     titre.textContent = `🏆 ${e.name} a atteint ${e.lieu} !`;
     const sous = document.createElement("div");
     sous.style.cssText = "font-weight:400;font-size:13px;opacity:.8;margin-top:2px";
-    sous.textContent = e.fois <= 1 ? "Première fois que quelqu'un y arrive !" : `${e.fois}e visite · ${e.premier} y est arrivé en premier`;
+    sous.textContent = sousTexte;
     box.append(titre, sous);
     pile.appendChild(box);
     requestAnimationFrame(() => {
