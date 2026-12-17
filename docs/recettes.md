@@ -267,6 +267,28 @@ vérifier que la recherche trouve ta réponse.
 `ctx.ui` est ton calque HTML. Exemple complet avec un champ de saisie : `plugins/chat/client.ts`.
 Pour du texte venant d'un joueur, utilise `textContent`.
 
+L'écran est rangé par le plugin `ecran` : chaque sorte d'info a sa place, pour que rien ne se
+superpose. Ne pose pas ton élément n'importe où, range-le :
+
+```ts
+import type {} from "../ecran/types.js";
+
+// Un message passager (« Prêt accordé », « Gros Minet a fait caca ») : une notification à droite,
+// 3 au plus, qui s'efface seule et reste dans le journal du chat (onglet Jeu).
+ctx.emit("ecran:notif", { texte: "🏦 Prêt accordé : +50 B$", ton: "ok" }); // alerte, ok, info, neutre
+
+// Un élément qui dure : crée-le, remplis-le, cache-le (`hidden`) comme d'habitude, et range-le.
+const etat = ctx.ui.appendChild(document.createElement("div"));
+ctx.emit("ecran:placer", { el: etat, zone: "encours" }); // ou "action", "monnaies", "outils", "evenement"
+```
+
+Les zones : `outils` (barre du haut à gauche : pseudo, micro…), `evenement` (centre de la barre :
+boss, vol de fusée), `monnaies` (barre du haut à droite, une monnaie par élément), `encours` (colonne
+de gauche : ce qui dure), `action` (en bas au centre : « E : parler à … »). `ecran` annule la
+position de ton élément et l'habille comme ses voisins ; `dataset.ecranTon = "alerte"` change la
+couleur de son liseré dans « En cours ». Garde les grands moments (un boss vaincu, un objectif
+atteint) au centre de l'écran, s'ils sont rares. Voir `plugins/ecran/types.ts`.
+
 ## Afficher autrement les entités
 
 `plugins/render/client.ts` affiche toutes les `shape`. Pour un rendu à toi (modèle 3D, particules,

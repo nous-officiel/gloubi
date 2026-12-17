@@ -5,6 +5,7 @@
  */
 import { Matrix, Vector3 } from "@babylonjs/core";
 import type { ClientContext } from "@gloubi/client/context";
+import type {} from "../ecran/types.js";
 import { setupModele } from "./modele.js";
 import type { Verdict } from "./server.js";
 import "./types.js";
@@ -48,6 +49,9 @@ export default function setup(ctx: ClientContext) {
   const pv = el("div", "cf-pv");
   alerte.hidden = bulle.hidden = pv.hidden = true;
   ctx.ui.append(style, alerte, bulle, pv);
+  // Rangée par le plugin ecran : l'alerte dans « En cours », et une notification quand il arrive.
+  ctx.emit("ecran:placer", { el: alerte, zone: "encours", ton: "alerte" });
+  let phaseAvant = "";
 
   let masquerPv = 0;
   ctx.onMessage<Verdict>("verdict", (v) => {
@@ -98,6 +102,9 @@ export default function setup(ctx: ClientContext) {
       return;
     }
     const [id, c] = trouve;
+    if (c.phase === "arrivee" && phaseAvant !== "arrivee") ctx.emit("ecran:notif", { icone: "🚨", titre: "Contrôle fiscal !", texte: "L'inspecteur se dirige vers le service compta.", ton: "alerte" });
+    phaseAvant = c.phase;
+    alerte.dataset.ecranTon = c.phase === "examen" ? "info" : "alerte";
     alerte.hidden = c.phase !== "arrivee" && c.phase !== "examen";
     alerte.className = `cf-alerte${c.phase === "examen" ? " examen" : ""}`;
     const texteAlerte =

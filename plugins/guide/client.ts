@@ -6,6 +6,7 @@
  */
 import { Matrix, Quaternion, Vector3 } from "@babylonjs/core";
 import type { ClientContext } from "@gloubi/client/context";
+import type {} from "../ecran/types.js";
 import { chercher, GUIDE, PORTEE, type Sujet, SUJETS } from "./sujets.js";
 import "./types.js";
 
@@ -56,6 +57,7 @@ export default function setup(ctx: ClientContext) {
   const fen = el("div", "gd-fen");
   indice.hidden = fen.hidden = nom.hidden = true;
   racine.append(style, nom, indice, fen);
+  ctx.emit("ecran:placer", { el: indice, zone: "action" }); // rangé par le plugin ecran, s'il est là
   ctx.ui.append(racine);
 
   /** Les sujets dont le plugin est chargé (le serveur les note sur le guide). */

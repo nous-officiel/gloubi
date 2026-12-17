@@ -5,6 +5,7 @@
  */
 import { Matrix, Vector3 } from "@babylonjs/core";
 import type { ClientContext } from "@gloubi/client/context";
+import type {} from "../ecran/types.js";
 import { CENTRE, PORTEE_TABLE, REGLAGES } from "./regles.js";
 import "./types.js";
 
@@ -56,17 +57,24 @@ export default function setup(ctx: ClientContext) {
   const dialogue = el("div", "syn-dialogue");
   bandeau.hidden = annonce.hidden = indice.hidden = dialogue.hidden = true;
   ctx.ui.append(style, slogans, bandeau, annonce, indice, dialogue);
+  // Rangés par le plugin ecran : la manif dans « En cours », l'indice en zone d'action.
+  ctx.emit("ecran:placer", { el: bandeau, zone: "encours", ordre: -15, ton: "alerte" });
+  ctx.emit("ecran:placer", { el: indice, zone: "action" });
 
   let chant = "";
   let finAnnonce = 0;
   let proche = false;
 
   ctx.onMessage<{ texte: string; type: string }>("annonce", ({ texte, type }) => {
+    if (type !== "refus" && type !== "debut") chant = "";
+    const ton = type === "accord" ? ("ok" as const) : type === "dispersion" ? ("neutre" as const) : ("alerte" as const);
+    const n = { texte, icone: "📣", ton, duree: 9, vue: false };
+    ctx.emit("ecran:notif", n); // rangée à droite par le plugin ecran, s'il est là
+    if (n.vue) return;
     annonce.textContent = texte;
     annonce.className = `syn-annonce ${type}`;
     annonce.hidden = false;
     finAnnonce = performance.now() + 9000;
-    if (type !== "refus" && type !== "debut") chant = "";
   });
   ctx.onMessage<{ texte: string }>("chant", ({ texte }) => void (chant = texte));
 

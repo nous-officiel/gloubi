@@ -21,6 +21,7 @@ import {
 } from "@babylonjs/core";
 import "@babylonjs/loaders/glTF";
 import type { ClientContext, Pose } from "@gloubi/client/context";
+import type {} from "../ecran/types.js";
 import type {} from "../camera/types.js";
 import type {} from "../peeps/types.js";
 import type {} from "../physics/types.js";
@@ -99,6 +100,9 @@ export default function setup(ctx: ClientContext) {
     grandFin = performance.now() + 3000;
   };
   const filAjoute = (texte: string) => {
+    const n = { texte, icone: "⚔️", duree: 5, vue: false };
+    ctx.emit("ecran:notif", n); // rangée à droite par le plugin ecran, s'il est là
+    if (n.vue) return;
     const l = document.createElement("div");
     l.style.cssText = "background:#0007;padding:3px 8px;border-radius:4px";
     l.textContent = texte;

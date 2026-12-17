@@ -1,4 +1,5 @@
 import type { ClientContext } from "@gloubi/client/context";
+import type {} from "../ecran/types.js";
 import { Color3, DynamicTexture, Matrix, MeshBuilder, Quaternion, StandardMaterial, Vector3, type Mesh } from "@babylonjs/core";
 import policeUrl from "./assets/kalam-bold.woff2?url";
 import { dessinerEtiquettes, dessinerFond, dessinerTableau, ETQ_H, ETQ_L, signature, TAB_H, TAB_L, type AppelAuTableau } from "./tableau.js";
@@ -66,6 +67,9 @@ export default function setup(ctx: ClientContext) {
 
   let hideAt = 0;
   const say = (text: string, ok = true) => {
+    const n = { texte: text, icone: "📞", ton: ok ? ("neutre" as const) : ("alerte" as const), duree: ok ? 4 : 5, vue: false };
+    ctx.emit("ecran:notif", n); // rangée à droite par le plugin ecran, s'il est là
+    if (n.vue) return;
     toast.textContent = text;
     toast.style.border = ok ? "1px solid #c9a227" : "1px solid #a03030";
     toast.style.opacity = "1";
@@ -116,6 +120,9 @@ export default function setup(ctx: ClientContext) {
     "position:absolute;padding:4px 10px;border-radius:5px;background:rgba(26,16,8,.9);border:1px solid #c9a227;" +
     "color:#f3e5c0;font:13px Georgia,serif;pointer-events:none;display:none";
   ctx.ui.appendChild(tooltip);
+  // Rangés par le plugin ecran : le score dans « En cours », l'indice en zone d'action.
+  ctx.emit("ecran:placer", { el: hud, zone: "encours" });
+  ctx.emit("ecran:placer", { el: hint, zone: "action" });
 
   // ---------- état du monde standard, réconcilié à chaque image ----------
   const jackById = new Map<string, Jack>();
@@ -491,6 +498,7 @@ export default function setup(ctx: ClientContext) {
 
     const me = transforms.get(ctx.selfId);
     const near = !!me && Math.hypot(me.x - DESK.x, me.z - DESK.z) <= RANGE;
+    hud.hidden = points === 0 && !near; // pas de « 0 appel patché » loin du standard
     hint.textContent =
       heldLine !== null
         ? `Cordon en main sur la ligne ${heldLine} — clique le poste demandé (clic droit pour rendre)`
@@ -500,6 +508,7 @@ export default function setup(ctx: ClientContext) {
             ? "Le standard est silencieux… pour l'instant"
             : "";
     hint.style.opacity = hint.textContent ? "1" : "0";
+    hint.hidden = !hint.textContent;
     majSurvol(near);
   });
 }

@@ -184,6 +184,9 @@ Côté client, le bus existe aussi (entre plugins client) mais le cœur n'y éme
 | `ciel:astres` | `{ soleil, lune, luneVisible, nuit }` | émis à chaque image par le ciel : directions des astres ; `luneVisible = false` cache sa lune (le plugin lune dessine la sienne) |
 | `camera:reglage` | `{ epaule, distance?, fov, sensibilite }` | émis à chaque image par le plugin `camera` : modifie-le pour passer la caméra par-dessus l'épaule (`epaule` = 1), imposer une distance, zoomer (`fov`) |
 | `physics:terrain`, `physics:raycast` | (comme côté serveur) | un sol en relief pour la prédiction ; un rayon dans la simulation locale |
+| `ecran:notif` | `{ texte, titre?, icone?, ton?, duree?, cle?, vue? }` | à émettre : une notification à droite sous la barre du haut (3 au plus, elle s'efface seule) et une ligne du journal du chat ; `vue` passe à `true` si le plugin `ecran` l'a affichée |
+| `ecran:placer` | `{ el, zone, ordre?, ton?, place? }` | à émettre : range ton élément dans une zone de l'écran (`outils`, `evenement`, `monnaies`, `encours`, `action`) ; `place` passe à `true` si c'est fait (voir `docs/recettes.md`, « Montrer quelque chose à l'écran ») |
+| `ecran:journal` | `{ onglet }` | émis par `ecran` (clic sur la cloche) : le chat ouvre l'onglet `jeu` de son journal |
 | `qualite:niveau` | `{ niveau, nom, ombres, halo }` | émis par le plugin `qualite` quand la qualité change (0 haute … 3 minimale) : règle là-dessus tes effets coûteux ; `ombres` = taille de la carte d'ombres (0 = aucune), `halo` = lueurs |
 
 ## Messages (entre le client.ts et le server.ts d'un même plugin)
@@ -253,6 +256,8 @@ fait quoi, utilise le pseudo (`player.name`) ; pour retrouver ce qui est à lui,
   ni murs ni sol) ; pour la régler, écoute `camera:reglage` plutôt que de la déplacer toi-même.
 - `ctx.ui` : un `<div>` à toi au-dessus du jeu, `pointer-events: none` ; mets `pointer-events: auto`
   sur ce qui doit être cliquable. Écris du texte venant des joueurs avec `textContent`.
+  Pour qu'il trouve sa place sans chevaucher les autres, range-le avec `ecran:placer` ou passe par
+  `ecran:notif` (plugin `ecran`, voir ci-dessous et `docs/recettes.md`).
 - Clavier : ignore les touches quand un champ texte a le focus (voir `isTyping` dans
   `plugins/movement/client.ts`), sinon taper dans le chat déclenche ton action.
 - `ctx.onFrame(dtMs)` : chaque image, avant le rendu.

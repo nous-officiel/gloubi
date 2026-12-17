@@ -4,6 +4,7 @@
  * objectifs en constellations dans le ciel (voir ciel.ts).
  */
 import type { ClientContext } from "@gloubi/client/context";
+import type {} from "../ecran/types.js";
 import type {} from "../son/types.js";
 import { constellations } from "./ciel.js";
 import type { Etat } from "./types.js";
@@ -36,6 +37,8 @@ export default function setup(ctx: ClientContext) {
   const badgeSous = el("div", "font-weight:400;font-size:11px;opacity:.8;margin-top:3px");
   badge.append(badgeTitre, badgeBarre, badgeSous);
   ctx.ui.appendChild(badge);
+  badge.hidden = true; // vide tant que l'état n'est pas arrivé
+  ctx.emit("ecran:placer", { el: badge, zone: "encours", ordre: -20, ton: "info" }); // en tête de « En cours » (plugin ecran)
 
   // --- La liste (touche O) ---------------------------------------------------------------------------
   const panel = el(
@@ -75,6 +78,7 @@ export default function setup(ctx: ClientContext) {
 
   function dessinerBadge() {
     if (!etat) return;
+    badge.hidden = false;
     const p = pourcent(etat);
     badgeTitre.textContent = `🏆 Objectifs ${etat.faits}/${etat.total}`;
     badgeRempli.style.width = `${p}%`;

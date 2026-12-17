@@ -13,6 +13,7 @@
  * - Pourquoi L ? F11 est au navigateur, F aux bestioles, E/I/O/N/P/G/B/C/V/H déjà pris.
  */
 import type { ClientContext } from "@gloubi/client/context";
+import type {} from "../ecran/types.js";
 
 type DocWebkit = Document & {
   webkitFullscreenElement?: Element | null;
@@ -106,8 +107,13 @@ export default function setup(ctx: ClientContext) {
       console.error("[plein-ecran]", err);
     }
   };
-  placer();
-  setInterval(placer, 500); // le HUD se déplie, le pseudo change : pas besoin de plus souvent
+  // Avec le plugin ecran, il est rangé dans la barre du haut : plus rien à calculer.
+  const rangement = { el: bouton as HTMLElement, zone: "outils" as const, ordre: 20, place: false };
+  ctx.emit("ecran:placer", rangement);
+  if (!rangement.place) {
+    placer();
+    setInterval(placer, 500); // le HUD se déplie, le pseudo change : pas besoin de plus souvent
+  }
 
   // La souris capturée avant le basculement, pour la reprendre s'il l'a libérée.
   let capture: Element | null = null;

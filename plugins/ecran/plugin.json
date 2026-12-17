@@ -1,0 +1,6 @@
+{
+  "name": "ecran",
+  "description": "Range les infos à l'écran (client seulement) : une barre en haut (réglages à gauche, événement au centre, monnaies et cloche à droite), les notifications empilées à droite sous la barre (3 au plus, elles s'effacent seules et vont dans le journal du chat), « En cours » à gauche, une seule zone d'action en bas au centre. Les autres plugins y rangent leurs éléments avec `ecran:placer` et `ecran:notif`.",
+  "dependsOn": [],
+  "priority": -20
+}

@@ -8,6 +8,7 @@
  */
 import { Color3, Color4, DynamicTexture, Mesh, MeshBuilder, ParticleSystem, Quaternion, StandardMaterial, TransformNode, Vector3 } from "@babylonjs/core";
 import type { ClientContext } from "@gloubi/client/context";
+import type {} from "../ecran/types.js";
 import type {} from "../son/types.js";
 import { type Contrat, euros, prixHT, TVA } from "./contrats.js";
 import { COULEURS_RANG, dessinerEcusson } from "./ecusson.js";
@@ -86,7 +87,7 @@ const CSS = `
 .fz-ecu.gagne.bronze { border-color:#c97b3c; } .fz-ecu.gagne.argent { border-color:#b9c6d6; } .fz-ecu.gagne.or { border-color:#f5b921; box-shadow:0 0 12px #f5b92133 inset; }
 .fz-ecu:not(.gagne) .t { color:#8aa0c0; }
 .fz-ecu .fz-jauge { height:6px; margin-top:4px; }
-.fz-toasts { position:absolute; top:118px; right:18px; display:flex; flex-direction:column; gap:10px; align-items:flex-end; pointer-events:none; }
+.fz-toasts { position:absolute; top:45%; right:18px; display:flex; flex-direction:column; gap:10px; align-items:flex-end; pointer-events:none; }
 .fz-toast { position:relative; overflow:hidden; display:flex; gap:14px; align-items:center; width:min(400px, 86vw); padding:10px 16px 10px 10px; border-radius:14px;
   background:linear-gradient(100deg,#0f2a55,#081226 75%); border:2px solid var(--rang); box-shadow:0 6px 28px #000b, 0 0 22px color-mix(in srgb, var(--rang) 45%, transparent);
   animation:fz-toast-in .55s cubic-bezier(.2,1.5,.4,1) both, fz-toast-out .5s ease-in 5.6s both; }
@@ -142,6 +143,9 @@ export default function setup(ctx: ClientContext) {
   const fen = h("div", { className: "fz-fen", hidden: true });
   const toasts = h("div", { className: "fz-toasts" });
   racine.append(style, indice, annonce, hud, toasts, fen);
+  // Rangés par le plugin ecran : l'indice en zone d'action, le suivi du vol au centre de la barre du haut.
+  ctx.emit("ecran:placer", { el: indice, zone: "action" });
+  ctx.emit("ecran:placer", { el: hud, zone: "evenement" });
   ctx.ui.append(racine);
 
   let etat: Etat | undefined;
@@ -649,6 +653,10 @@ export default function setup(ctx: ClientContext) {
     }
   });
   ctx.onMessage<{ texte: string; type: string }>("annonce", ({ texte, type }) => {
+    const ton = type === "succes" ? ("ok" as const) : type === "echec" ? ("alerte" as const) : type === "alerte" ? ("info" as const) : ("neutre" as const);
+    const n = { texte, icone: "🚀", ton, duree: 9, vue: false };
+    ctx.emit("ecran:notif", n);
+    if (n.vue) return;
     annonce.textContent = texte;
     annonce.className = `fz-annonce ${type}`;
     annonce.hidden = false;

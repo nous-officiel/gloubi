@@ -5,6 +5,7 @@
  */
 import { Matrix, Vector3 } from "@babylonjs/core";
 import type { ClientContext } from "@gloubi/client/context";
+import type {} from "../ecran/types.js";
 import type { Bulletin } from "./types.js";
 import "./types.js";
 
@@ -49,10 +50,18 @@ export default function setup(ctx: ClientContext) {
   pancartes.style.cssText = "position:absolute;inset:0;pointer-events:none;overflow:hidden";
   bulletin.hidden = annonce.hidden = du.hidden = true;
   ctx.ui.append(style, pancartes, bulletin, annonce, du);
+  // Avec le plugin ecran : le salaire dans « En cours », bulletins et annonces en notifications.
+  ctx.emit("ecran:placer", { el: du, zone: "encours", ordre: 10, ton: "ok" });
   let finBulletin = 0;
   let finAnnonce = 0;
 
   ctx.onMessage<Bulletin>("bulletin", (b) => {
+    const n = {
+      icone: "💶", titre: "Bulletin de paie", ton: "ok" as const, duree: 9, vue: false,
+      texte: `${b.nom} · brut ${euros(b.brut)} · net à payer ${euros(b.net)} (versé par les comptables dans GloubiCompta)`,
+    };
+    ctx.emit("ecran:notif", n);
+    if (n.vue) return;
     bulletin.replaceChildren(
       el("h4", "", "Bulletin de paie"),
       el("div", "dim", `${b.nom} · ${new Date().toLocaleString("fr-FR")}`),
@@ -68,6 +77,9 @@ export default function setup(ctx: ClientContext) {
   });
 
   const annoncer = (texte: string, reprise = false) => {
+    const n = { texte, ton: reprise ? ("ok" as const) : ("alerte" as const), duree: 7, vue: false };
+    ctx.emit("ecran:notif", n);
+    if (n.vue) return;
     annonce.textContent = texte;
     annonce.className = `sal-annonce${reprise ? " reprise" : ""}`;
     annonce.hidden = false;
@@ -117,6 +129,7 @@ export default function setup(ctx: ClientContext) {
         du.dataset.r = resume;
         du.innerHTML = resume; // uniquement des montants formatés, aucun texte venant des joueurs
         du.className = `sal-du${moi.greve ? " greve" : ""}`;
+        du.dataset.ecranTon = moi.greve ? "alerte" : "ok";
       }
     }
 

@@ -4,6 +4,7 @@
  */
 import { Color4, ParticleSystem, Vector3, type DynamicTexture } from "@babylonjs/core";
 import type { ClientContext } from "@gloubi/client/context";
+import type {} from "../ecran/types.js";
 import type {} from "../son/types.js";
 import { CHAT, PORTEE_BROSSE, SALE } from "./chat.js";
 import type { Mouche } from "./client.js";
@@ -95,6 +96,7 @@ export function installerChat(ctx: ClientContext, o: Outils) {
   panneau.setAttribute("style", "position:absolute;left:50%;bottom:44px;transform:translateX(-50%);padding:5px 12px;border-radius:10px;background:rgba(60,35,15,.82);color:#ffeccc;font:600 13px system-ui,sans-serif;white-space:nowrap");
   panneau.hidden = true;
   ctx.ui.append(panneau);
+  ctx.emit("ecran:placer", { el: panneau, zone: "encours", ton: "info" });
 
   const chatId = () => {
     for (const [id] of chats.entries()) return id;

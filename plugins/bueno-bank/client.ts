@@ -8,6 +8,7 @@
  */
 import { DynamicTexture, Matrix, MeshBuilder, StandardMaterial, Vector3 } from "@babylonjs/core";
 import type { ClientContext } from "@gloubi/client/context";
+import type {} from "../ecran/types.js";
 import {
   BANQUIER, BATIMENT, bd, COFFRE, depuisTexte, eur, GUICHET, joursVide, MANIF, ORIGINE, PETITION, PORTEE_COFFRE, PORTEE_GUICHET,
   PORTEE_PUPITRE, prixDollars, prixReassort, prixRepas, PUPITRE, QUETE, REGLES, SNACKS, totalPerdus,
@@ -109,6 +110,13 @@ export default function setup(ctx: ClientContext) {
   const fenetre = el("div", "bb");
   indice.hidden = bulle.hidden = fenetre.hidden = true;
   ctx.ui.append(style, indice, bulle, miam, fenetre);
+  // Rangés par le plugin ecran : l'indice en zone d'action, les bueno dollars dans la barre des monnaies.
+  const portefeuille = el("div", "bb-portefeuille");
+  portefeuille.title = "Tes bueno dollars (Bueno Bank)";
+  ctx.emit("ecran:placer", { el: indice, zone: "action" });
+  const rangement = { el: portefeuille, zone: "monnaies" as const, ordre: 40, place: false };
+  ctx.emit("ecran:placer", rangement);
+  if (rangement.place) ctx.send("vue", {});
 
   const solde = el("span", "solde");
   const fermerBtn = el("button", "", "✕");
@@ -233,6 +241,9 @@ export default function setup(ctx: ClientContext) {
 
   ctx.onMessage<VueBueno>("vue", (v) => {
     vue = v;
+    const cheques = v.compte.cheques.reduce((s, c) => s + c.dollars, 0);
+    portefeuille.textContent = `💵 ${bd(v.compte.centimes)}`;
+    portefeuille.title = `Tes bueno dollars (Bueno Bank)${cheques ? ` · chèques à encaisser : -${cheques} B$` : ""}`;
     recuA = performance.now();
     if (!fenetre.hidden) remplir();
   });
@@ -242,6 +253,7 @@ export default function setup(ctx: ClientContext) {
     if (!fenetre.hidden && onglet === "coffre") remplir();
   });
   ctx.onMessage<{ ok: boolean; texte: string }>("reponse", ({ ok, texte }) => {
+    if (portefeuille.isConnected && fenetre.hidden) ctx.send("vue", {}); // le solde a pu bouger
     const m = pet.hidden ? msg : petMsg; // la pétition ou le guichet
     m.textContent = texte;
     m.className = `msg ${ok ? "oui" : "ko"}`;
@@ -253,6 +265,9 @@ export default function setup(ctx: ClientContext) {
     finBulle = performance.now() + 6000;
   });
   ctx.onMessage<{ nom: string; snack: string; emoji: string }>("miam", ({ nom, snack, emoji }) => {
+    const n = { texte: `${nom} mange un ${snack}.`, icone: emoji, duree: 4.5, vue: false };
+    ctx.emit("ecran:notif", n);
+    if (n.vue) return;
     const d = el("div", "", `${emoji} ${nom} mange un ${snack}.`);
     miam.append(d);
     setTimeout(() => (d.style.opacity = "0"), 4500);
@@ -310,7 +325,12 @@ export default function setup(ctx: ClientContext) {
   const chant = el("div", "bb-chant");
   const annonce = el("div", "bb-annonce");
   chant.hidden = annonce.hidden = true;
+  const queteEl = el("div", "bb-quete");
+  queteEl.hidden = true;
   ctx.ui.append(slogans, chant, annonce);
+  // Le chant de la manif et la quête des snacks perdus : dans « En cours » (plugin ecran).
+  ctx.emit("ecran:placer", { el: chant, zone: "encours", ton: "alerte" });
+  ctx.emit("ecran:placer", { el: queteEl, zone: "encours", ton: "info" }); // sans ecran : pas affichée (la banderole le dit)
   let finChant = 0;
   let finAnnonce = 0;
   let texteChant = "";
@@ -319,6 +339,9 @@ export default function setup(ctx: ClientContext) {
     finChant = performance.now() + 7000;
   });
   ctx.onMessage<{ texte: string; type: string }>("annonce", ({ texte, type }) => {
+    const n = { texte, icone: "🏦", ton: type === "fin" ? ("ok" as const) : ("alerte" as const), duree: 9, vue: false };
+    ctx.emit("ecran:notif", n);
+    if (n.vue) return;
     annonce.textContent = texte;
     annonce.className = `bb-annonce ${type}`;
     annonce.hidden = false;
@@ -501,6 +524,9 @@ th{font-size:13px;text-transform:uppercase;color:#5b3a24}.pied{margin-top:20px;f
       quete = j.quete;
     }
     banderole(jeuneDepuis ? joursVide(jeuneDepuis, Date.now()) : null, signatures, quete);
+    const texteQuete = jeuneDepuis ? `🍫 Coffre de la Bueno Bank vide : snacks perdus rendus ${quete} / ${QUETE.objectif}` : "";
+    queteEl.hidden = !texteQuete;
+    if (queteEl.textContent !== texteQuete) queteEl.textContent = texteQuete;
     if (finAnnonce && maintenant > finAnnonce) annonce.hidden = !(finAnnonce = 0);
 
     const moi = ctx.component("transform").get(ctx.selfId);

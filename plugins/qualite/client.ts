@@ -6,6 +6,7 @@
  * haute, moyenne, basse, puis revient à auto. Le choix est gardé sur la machine.
  */
 import type { ClientContext } from "@gloubi/client/context";
+import type {} from "../ecran/types.js";
 import { FENETRE, Goulot, NIVEAUX, Regulateur } from "./niveaux.js";
 import "./types.js";
 
@@ -62,6 +63,9 @@ export default function setup(ctx: ClientContext) {
   badge.className = "ql-badge";
   badge.title = "Images par seconde. Clic : qualité auto, haute, moyenne ou basse.";
   ctx.ui.append(style, badge);
+  // Avec le plugin ecran, la pastille est rangée dans la barre du haut.
+  const rangement = { el: badge, zone: "outils" as const, ordre: 40, place: false };
+  ctx.emit("ecran:placer", rangement);
   badge.addEventListener("click", () => {
     try {
       mode = MODES[(MODES.indexOf(mode) + 1) % MODES.length]!;
@@ -77,6 +81,7 @@ export default function setup(ctx: ClientContext) {
     const classe = ips < 30 ? "ql-lent" : ips < 50 ? "ql-moyen" : "ql-ok";
     const nom = NIVEAUX[niveau]?.nom ?? "";
     badge.innerHTML = `<b class="${classe}">${ips ? Math.round(ips) : "…"}</b> i/s · ${mode === "auto" ? `auto (${nom})` : nom}`;
+    if (rangement.place) return;
     // Au bout de la ligne du pseudo : après le bouton plein écran s'il est là, sinon après le pseudo.
     const plein = document.getElementById("plein-ecran");
     const voisin = plein && plein.offsetParent ? plein : document.querySelector(".ps-badge:not([hidden])");

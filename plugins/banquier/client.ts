@@ -5,6 +5,7 @@
  */
 import { Matrix, Vector3 } from "@babylonjs/core";
 import type { ClientContext } from "@gloubi/client/context";
+import type {} from "../ecran/types.js";
 import { REGLAGES, euros, tableauEmprunt } from "./emprunt.js";
 import "./types.js";
 
@@ -54,9 +55,16 @@ export default function setup(ctx: ClientContext) {
   const offre = el("div", "bq-offre");
   bulle.hidden = annonce.hidden = etatEl.hidden = indice.hidden = offre.hidden = true;
   ctx.ui.append(style, bulle, annonce, etatEl, indice, offre);
+  // Rangés par le plugin ecran : l'indice en zone d'action, l'état du prêt dans « En cours ».
+  ctx.emit("ecran:placer", { el: indice, zone: "action" });
+  ctx.emit("ecran:placer", { el: etatEl, zone: "encours" });
 
   let finAnnonce = 0;
   ctx.onMessage<{ texte: string; type: string }>("annonce", ({ texte, type }) => {
+    const ton = type === "saisie" || type === "rejet" ? ("alerte" as const) : type === "restitution" || type === "refus" ? ("info" as const) : ("ok" as const);
+    const n = { texte, icone: "🏦", ton, duree: 9, vue: false };
+    ctx.emit("ecran:notif", n);
+    if (n.vue) return;
     annonce.textContent = texte;
     annonce.className = `bq-annonce ${type}`;
     annonce.hidden = false;
@@ -153,6 +161,7 @@ export default function setup(ctx: ClientContext) {
     etatEl.hidden = !texte;
     if (texte && etatEl.textContent !== texte) etatEl.textContent = texte;
     etatEl.className = `bq-etat${ag && ag.saisie > 0 ? " saisie" : ""}`;
+    etatEl.dataset.ecranTon = ag && (ag.saisie > 0 || ag.impayes > 0) ? "alerte" : "neutre";
 
     // Le banquier : bulle, proximité.
     let trouve: [string, { phase: string; message: string; offre: number }] | undefined;

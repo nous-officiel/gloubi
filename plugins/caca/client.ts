@@ -4,6 +4,7 @@
  */
 import { Color3, Color4, DynamicTexture, Matrix, Mesh, MeshBuilder, ParticleSystem, StandardMaterial, Vector3, type Scene } from "@babylonjs/core";
 import type { ClientContext } from "@gloubi/client/context";
+import type {} from "../ecran/types.js";
 import type {} from "../son/types.js";
 import { CACA, HAUTEUR, PUANTEUR, RAYON } from "./forme.js";
 import { installerChat } from "./minet-client.js";
@@ -141,8 +142,12 @@ export default function setup(ctx: ClientContext) {
   style(annonce, "position:absolute;left:50%;top:104px;transform:translateX(-50%);max-width:80vw;text-align:center;padding:10px 18px;border-radius:12px;background:rgba(70,40,15,.92);color:#fff2d6;font:600 18px system-ui,sans-serif;box-shadow:0 4px 18px rgba(0,0,0,.4)");
   annonce.hidden = true;
   ctx.ui.append(badge, annonce);
+  ctx.emit("ecran:placer", { el: badge, zone: "encours", ton: "info" });
   let finAnnonce = 0;
   const annoncer = (t: string) => {
+    const n = { texte: t, ton: "info" as const, vue: false };
+    ctx.emit("ecran:notif", n);
+    if (n.vue) return;
     annonce.textContent = t;
     annonce.hidden = false;
     finAnnonce = performance.now() + 4000;

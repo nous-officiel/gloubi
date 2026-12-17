@@ -3,6 +3,7 @@
  * niveau du module (s'il plante, ce plugin est désactivé, mais autant éviter).
  */
 import type { ClientContext } from "@gloubi/client/context";
+import type {} from "../ecran/types.js";
 
 export default function setup(ctx: ClientContext) {
   // ctx.ui : un calque HTML réservé à ce plugin, au-dessus du jeu.
@@ -14,6 +15,11 @@ export default function setup(ctx: ClientContext) {
 
   let hideAt = 0;
   const show = (text: string) => {
+    // Le plugin `ecran` range les messages passagers (à droite, ils s'effacent seuls, et vont dans
+    // le journal du chat). `vue` : rempli par lui ; sans lui, on affiche notre propre bandeau.
+    const notif = { texte: text, icone: "👋", vue: false };
+    ctx.emit("ecran:notif", notif);
+    if (notif.vue) return;
     toast.textContent = text; // textContent, jamais innerHTML avec des données de joueurs
     toast.style.opacity = "1";
     hideAt = performance.now() + 3000;

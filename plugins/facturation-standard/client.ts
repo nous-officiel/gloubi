@@ -1,4 +1,5 @@
 import type { ClientContext } from "@gloubi/client/context";
+import type {} from "../ecran/types.js";
 
 const DUREE = 7000;
 const MAX = 4;
@@ -11,6 +12,10 @@ export default function setup(ctx: ClientContext) {
   const fins = new Map<HTMLElement, number>();
 
   ctx.onMessage<{ texte: string }>("note", ({ texte }) => {
+    // Une seule carte à la fois pour la compta du standard (elle remplace la précédente) ; l’emoji de tête devient l’icône.
+    const notif = { texte, cle: "facturation-standard", duree: DUREE / 1000, vue: false };
+    ctx.emit("ecran:notif", notif);
+    if (notif.vue) return;
     const n = document.createElement("div");
     n.style.cssText = "max-width:340px;padding:5px 10px;border-radius:6px;background:rgba(12,26,51,.88);color:#e6eeff;font:13px system-ui,sans-serif;border:1px solid #2b4a80";
     n.textContent = texte;

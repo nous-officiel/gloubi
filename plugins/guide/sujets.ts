@@ -107,10 +107,10 @@ export const SUJETS: Sujet[] = [
   },
   {
     cle: "bases",
-    plugins: ["arena", "movement", "camera", "chat", "parachute", "progression", "pseudo", "plein-ecran", "qualite"],
+    plugins: ["arena", "movement", "camera", "chat", "ecran", "parachute", "progression", "pseudo", "plein-ecran", "qualite"],
     titre: "Les bases",
     emoji: "🎮",
-    motsCles: "touche touches clavier bouger deplacer sauter camera zoom chat parler commencer debut aide controle souris pseudo nom renommer plein ecran fullscreen agrandir objectif objectifs prestige compte connexion connecter google invite sauvegarde sauvegarder progression appareil rame lent saccade qualite fps images hud plugins liste",
+    motsCles: "touche touches clavier bouger deplacer sauter camera zoom chat parler commencer debut aide controle souris pseudo nom renommer plein ecran fullscreen agrandir objectif objectifs prestige compte connexion connecter google invite sauvegarde sauvegarder progression appareil rame lent saccade qualite fps images hud plugins liste ecran écran barre notification notifications notif cloche journal historique en cours monnaie monnaies argent infos info bandeaux trop",
     touches: [
       ["ZQSD / flèches", "se déplacer"],
       ["Espace", "sauter (et ouvrir le parachute en tombant)"],
@@ -141,19 +141,29 @@ export const SUJETS: Sujet[] = [
       },
       {
         q: "Comment changer de pseudo ?",
-        r: "Touche N (ou clic sur ton nom, en haut à gauche). Tout le monde voit le nouveau tout de suite, et ton navigateur le retient. Il doit être libre : pas celui d'un joueur présent. Ton bestiaire te suit ; ce que la compta te doit reste sous l'ancien nom.",
+        r: "Touche N (ou clic sur ton nom, dans la barre du haut, à gauche). Tout le monde voit le nouveau tout de suite, et ton navigateur le retient. Il doit être libre : pas celui d'un joueur présent. Ton bestiaire te suit ; ce que la compta te doit reste sous l'ancien nom.",
       },
       {
         q: "Comment jouer en plein écran ?",
-        r: "Touche L, ou le petit bouton à côté de ton pseudo en haut à gauche, comme sur une vidéo. Échap (ou L) pour en sortir. Sur iPhone, Safari ne le permet pas pour un jeu ; sur iPad, ça marche.",
+        r: "Touche L, ou le petit bouton à côté de ton pseudo dans la barre du haut, comme sur une vidéo. Échap (ou L) pour en sortir. Sur iPhone, Safari ne le permet pas pour un jeu ; sur iPad, ça marche.",
       },
       {
         q: "Comment garder ma progression ?",
-        r: "Tu joues d'abord en invité : ta progression (bestiaire, liens, équipe, sac, succès spatiaux, pseudo) est gardée dans ce navigateur seulement. Quand le serveur le propose, la ligne « 👤 invité » en haut à gauche offre « se connecter avec… » : ta progression d'invité est rattachée à ton compte et te suit sur n'importe quel appareil. Un compte connecté ne joue qu'à un endroit à la fois : si tu ouvres le jeu ailleurs, l'ancien onglet s'arrête et propose « Reprendre ici ».",
+        r: "Tu joues d'abord en invité : ta progression (bestiaire, liens, équipe, sac, succès spatiaux, pseudo) est gardée dans ce navigateur seulement. Quand le serveur le propose, la barre du haut offre, à gauche, « se connecter avec… » : ta progression d'invité est rattachée à ton compte et te suit sur n'importe quel appareil. Un compte connecté ne joue qu'à un endroit à la fois : si tu ouvres le jeu ailleurs, l'ancien onglet s'arrête et propose « Reprendre ici ».",
       },
       {
-        q: "C'est quoi, les infos en haut à gauche ?",
-        r: "Ton pseudo (clic ou N pour le changer), le bouton du plein écran, le compteur d'images par seconde, la barre du micro, ton compte (invité ou connecté), et « 🧩 plugins » : un clic déplie la liste des idées chargées. Un plugin désactivé y est signalé en rouge.",
+        q: "Comment l'écran est rangé ?",
+        alias: ["c'est quoi les infos à l'écran", "où sont les notifications", "c'est quoi la cloche", "c'est quoi en cours"],
+        r: "Chaque info a sa place. En haut, une barre : à gauche « 🧩 plugins », ton pseudo, le plein écran, le micro et les images par seconde ; au centre, l'événement du moment (le boss, le vol de la fusée) ; à droite tes monnaies (💶 euros de la banque, gloubis, 🪙 gloubi coins, 💵 bueno dollars) et la cloche 🔔. Sous la barre, à droite, les notifications : 3 au plus, elles s'effacent seules après quelques secondes. À gauche, « En cours » : ce qui dure (objectifs, salaire, manif, prêt, quête, bestioles…). En bas au centre, l'action possible (« E : parler à… »). En bas à gauche, le journal : le chat et les notifications passées, avec les onglets Tout, Chat et Jeu.",
+      },
+      {
+        q: "J'ai raté une notification",
+        alias: ["revoir les notifications", "historique", "journal"],
+        r: "Elles restent dans le journal, en bas à gauche : onglet « 🔔 Jeu » pour ne voir qu'elles, « Tout » pour les mêler au chat. Clique la cloche 🔔 en haut à droite : elle ouvre cet onglet et remet son compteur à zéro.",
+      },
+      {
+        q: "C'est quoi « 🧩 plugins » en haut à gauche ?",
+        r: "Le nombre d'idées chargées dans le jeu : un clic déplie leur liste (et ton compte, invité ou connecté). Un plugin désactivé y est signalé en rouge.",
       },
       {
         q: "Le jeu rame, que faire ?",
@@ -196,7 +206,7 @@ export const SUJETS: Sujet[] = [
       },
       {
         q: "Quelles sont les monnaies du jeu ?",
-        r: "Trois. L'euro : l'argent de l'entreprise, à la banque de GloubiCompta (compte 512), qui paie les salaires, les amendes, le comptable… Le gloubi coin : frappé avec 100 gloubis de la marmite, il se vend contre des euros. Le bueno dollar (B$) : il s'achète avec des euros à la Bueno Bank (1 B$ = 1 €), et sert à acheter des snacks.",
+        r: "Trois. L'euro : l'argent de l'entreprise, à la banque de GloubiCompta (compte 512), qui paie les salaires, les amendes, le comptable… Le gloubi coin : frappé avec 100 gloubis de la marmite, il se vend contre des euros. Le bueno dollar (B$) : il s'achète avec des euros à la Bueno Bank (1 B$ = 1 €), et sert à acheter des snacks. Les trois s'affichent dans la barre du haut, à droite (💶 euros de la banque, 🪙 gloubi coins, 💵 tes bueno dollars), avec les gloubis de la marmite.",
       },
       {
         q: "Et la Grande Vidange ?",
@@ -266,7 +276,7 @@ export const SUJETS: Sujet[] = [
     questions: [
       {
         q: "Je suis payé ?",
-        r: "Oui ! Tant que tu es connecté, tu es salarié : toutes les 5 minutes, ta paie est passée en compta. Ensuite, quelqu'un doit la verser dans GloubiCompta (assistant « Versement de salaire »). Ton bulletin s'affiche en haut à droite.",
+        r: "Oui ! Tant que tu es connecté, tu es salarié : toutes les 5 minutes, ta paie est passée en compta. Ensuite, quelqu'un doit la verser dans GloubiCompta (assistant « Versement de salaire »). Ton bulletin arrive en notification à droite (il reste dans le journal du chat), et ce que tu as gagné depuis la dernière paie se lit dans « En cours », à gauche.",
       },
       {
         q: "Et si on ne me paie pas ?",
@@ -339,7 +349,7 @@ export const SUJETS: Sujet[] = [
       },
       {
         q: "Ça rapporte ?",
-        r: "Chaque appel bien branché est facturé à l'abonné et passé en compta (il paie par chèque… ou jamais). Un appel perdu coûte une ligne aux PTT. Ton score d'opérateur s'affiche en haut à droite.",
+        r: "Chaque appel bien branché est facturé à l'abonné et passé en compta (il paie par chèque… ou jamais). Un appel perdu coûte une ligne aux PTT. Ton score d'opérateur s'affiche dans « En cours », à gauche (dès ton premier appel, ou près du standard).",
       },
     ],
   },
@@ -642,7 +652,7 @@ export const SUJETS: Sujet[] = [
     touches: [
       ["M", "ouvrir ton micro, puis le couper ou le rouvrir"],
       ["T (tenu)", "parler, en mode « appuyer pour parler »"],
-      ["Bouton à curseurs, à côté du micro", "les réglages de la voix (ligne du pseudo, en haut à gauche)"],
+      ["Bouton à curseurs, à côté du micro", "les réglages de la voix (barre du haut, à gauche)"],
     ],
     questions: [
       {
@@ -686,7 +696,7 @@ export const SUJETS: Sujet[] = [
       },
       {
         q: "Qui fait les crottes sur la Place ?",
-        r: "Gros Minet, le chat géant roux qui se promène sur la Place. Toutes les heures (l'heure réelle, même quand le serveur est éteint : il rattrape au redémarrage), il cherche un coin, s'accroupit, et PLOP. Les crottes restent tant que personne ne les nettoie : si on ne s'en occupe pas, la Place finit couverte, et il n'y a pas de limite : une fois pleine, il les fait les unes sur les autres. Le panneau en bas de l'écran dit combien il y en a et dans combien de minutes tombe la prochaine.",
+        r: "Gros Minet, le chat géant roux qui se promène sur la Place. Toutes les heures (l'heure réelle, même quand le serveur est éteint : il rattrape au redémarrage), il cherche un coin, s'accroupit, et PLOP. Les crottes restent tant que personne ne les nettoie : si on ne s'en occupe pas, la Place finit couverte, et il n'y a pas de limite : une fois pleine, il les fait les unes sur les autres. Le panneau « En cours », à gauche, dit combien il y en a et dans combien de minutes tombe la prochaine.",
       },
       {
         q: "Comment on nettoie ?",
@@ -694,7 +704,7 @@ export const SUJETS: Sujet[] = [
       },
       {
         q: "J'ai marché dans le caca, et maintenant ?",
-        r: "Le gros caca comme les crottes du chat : tu pues pendant 30 secondes. Des mouches te suivent, un fumet vert sort de toi, et un badge en haut de l'écran compte les secondes. Tant que tu restes collé au caca (ou dessus), tu ne te laves pas. Ça passe tout seul : éloigne-toi et attends.",
+        r: "Le gros caca comme les crottes du chat : tu pues pendant 30 secondes. Des mouches te suivent, un fumet vert sort de toi, et un badge dans « En cours », à gauche, compte les secondes. Tant que tu restes collé au caca (ou dessus), tu ne te laves pas. Ça passe tout seul : éloigne-toi et attends.",
       },
       {
         q: "La puanteur, ça se refile ?",

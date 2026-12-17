@@ -5,6 +5,7 @@
  */
 import { Matrix, Vector3 } from "@babylonjs/core";
 import type { ClientContext } from "@gloubi/client/context";
+import type {} from "../ecran/types.js";
 import { CABINET, CABINET_NOM, euros, NOM, PORTEE, REGLAGES, ttc } from "./regles.js";
 import "./types.js";
 
@@ -54,6 +55,9 @@ export default function setup(ctx: ClientContext) {
   bulle.hidden = indice.hidden = annonce.hidden = etatEl.hidden = fen.hidden = true;
   racine.append(style, bulle, indice, annonce, etatEl, fen);
   ctx.ui.append(racine);
+  // Rangés par le plugin ecran : l'indice en zone d'action, l'état du contrat dans « En cours ».
+  ctx.emit("ecran:placer", { el: indice, zone: "action" });
+  ctx.emit("ecran:placer", { el: etatEl, zone: "encours" });
 
   let journal: Array<{ date: string; texte: string }> = [];
   let finAnnonce = 0;
@@ -62,6 +66,10 @@ export default function setup(ctx: ClientContext) {
     if (!fen.hidden) remplir();
   });
   ctx.onMessage<{ texte: string; type: string }>("annonce", ({ texte, type }) => {
+    const ton = type === "succes" ? ("ok" as const) : type === "echec" ? ("alerte" as const) : type === "alerte" ? ("info" as const) : ("neutre" as const);
+    const n = { texte, icone: "🧮", ton, duree: 9, vue: false };
+    ctx.emit("ecran:notif", n);
+    if (n.vue) return;
     annonce.textContent = texte;
     annonce.className = `cb-annonce ${type}`;
     annonce.hidden = false;
@@ -175,6 +183,7 @@ export default function setup(ctx: ClientContext) {
     etatEl.hidden = !texte;
     if (texte && etatEl.textContent !== texte) etatEl.textContent = texte;
     etatEl.className = `cb-etat${c?.impayes ? " alerte" : ""}`;
+    etatEl.dataset.ecranTon = c?.impayes ? "alerte" : "neutre";
 
     // La bulle au-dessus de la comptable.
     let trouve: [string, { message: string }] | undefined;
