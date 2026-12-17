@@ -5,10 +5,10 @@
  * - Les euros de la banque de l'entreprise (compte 512 de GloubiCompta) s'y changent en bueno
  *   dollars : 1 B$ = 1 €, passé en compta (6257 Réceptions / 512). Pas d'euros, pas de B$.
  * - Les B$ achètent les snacks du coffre (stock partagé). Il ne se remplit pas tout seul : quelqu'un
- *   doit payer le réassort au guichet, en euros (607 Achats de marchandises / 512).
+ *   doit retrouver les snacks perdus du banquier (la quête) pour le remplir.
  * - Coffre vide : le Grand Jeûne. Un cortège manifeste devant la banque (pancartes « COFFRE VIDE
  *   DEPUIS X JOURS », X compté depuis que le coffre s'est vidé dans le jeu), une banderole l'affiche
- *   sur les colonnes, jusqu'au réassort.
+ *   sur les colonnes, jusqu'à ce que la quête remplisse le coffre.
  * - Une pétition se signe au pupitre sous le portique (une signature par compte), et s'imprime.
  * - Payer un repas au banquier (5 €, pris à la banque) rapporte 7 B$ (il digère 30 minutes).
  * - Un prêt donne X B$ au joueur, tout de suite, avec un chèque de -X B$.
@@ -25,7 +25,7 @@ import { planetiser, type Vec } from "../physics/planete.js";
 import "./types.js";
 import {
   BANQUIER, BATIMENT, CHANTS_JEUNE, COFFRE, type CompteBueno, depuisTexte, digestion, eur, fusionner, GUICHET, joursVide,
-  lireCompte, MANIF, ORIGINE, PETITION, PORTEE_COFFRE, PORTEE_GUICHET, PORTEE_PUPITRE, prixDollars, prixReassort, prixRepas,
+  lireCompte, MANIF, ORIGINE, PETITION, PORTEE_COFFRE, PORTEE_GUICHET, PORTEE_PUPITRE, prixDollars, prixRepas,
   PUPITRE, QUETE, REGLES, type Signature, SLOGANS_JEUNE, SNACKS, snack, stockTotal, totalPerdus, bd,
 } from "./regles.js";
 
@@ -262,7 +262,7 @@ export default function setup(ctx: ServerContext) {
   const stockLu = ctx.store.get<Record<string, number>>("stock") ?? {};
   for (const s of SNACKS) stock[s.cle] = Math.min(REGLES.stockMax, Math.max(0, Math.floor(stockLu[s.cle] ?? REGLES.stockMax)));
   // Une fois, au premier démarrage avec le Grand Jeûne : le coffre part vide (comme la vraie Bueno Bank).
-  // Il ne se re-remplit ensuite qu'avec un réassort ; ce drapeau empêche de le revider à chaque démarrage.
+  // Il ne se re-remplit ensuite qu'avec la quête ; ce drapeau empêche de le revider à chaque démarrage.
   if (!ctx.store.get<boolean>("videAuDepart")) {
     for (const s of SNACKS) stock[s.cle] = 0;
     ctx.store.set("stock", stock);
@@ -355,7 +355,7 @@ export default function setup(ctx: ServerContext) {
     const def = snack(s);
     if (!def) return;
     operation(from, "coffre", (c) => {
-      if ((stock[def.cle] ?? 0) < 1) return void repondre(from, false, `Plus de ${def.nom} dans le coffre. Il faut payer un réassort (en bas de cet onglet).`);
+      if ((stock[def.cle] ?? 0) < 1) return void repondre(from, false, `Plus de ${def.nom} dans le coffre. Aide le banquier à retrouver ses snacks perdus (onglet Quête).`);
       if (c.centimes < def.prix) return void repondre(from, false, `${def.nom} coûte ${bd(def.prix)} : tu n'as que ${bd(c.centimes)}.`);
       c.centimes -= def.prix;
       c.sac[def.cle] = (c.sac[def.cle] ?? 0) + 1;
@@ -414,29 +414,6 @@ export default function setup(ctx: ServerContext) {
       c.centimes -= dollars * 100;
       c.cheques.splice(i, 1);
       return `Chèque n° ${n} encaissé : -${dollars} B$. Dette effacée ! Il te reste ${bd(c.centimes)}.`;
-    });
-  });
-
-  // ---------------------------------------------------------------- le réassort (payé en euros)
-  ctx.onMessage("reassort", z.object({}), (from) => {
-    operation(from, "coffre", () => {
-      const prix = prixReassort(stock);
-      if (prix <= 0) return void repondre(from, false, "Le coffre est déjà plein.");
-      const refus = payerEuros(prix, `Bueno Bank : réassort du coffre par ${nom(from)}`, "607");
-      if (refus) return void repondre(from, false, refus);
-      const depuis = videDepuis;
-      for (const s of SNACKS) stock[s.cle] = REGLES.stockMax;
-      ctx.store.set("stock", stock);
-      ctx.broadcast("stock", stock);
-      if (depuis) {
-        const j = joursVide(depuis, Date.now());
-        finJeune();
-        annoncer(
-          `🍫 ${nom(from)} a rempli le coffre de la Bueno Bank (${eur(prix)}) ! Fin du Grand Jeûne après ${j <= 0 ? "moins d'un jour" : `${j} jour${j > 1 ? "s" : ""}`}. ${petition.length} signature${petition.length > 1 ? "s" : ""} sur la pétition.`,
-          "fin",
-        );
-      } else dire(`Merci ${nom(from)} ! Le coffre est de nouveau plein.`);
-      return `Réassort payé (${eur(prix)}, pris à la banque de l'entreprise) : le coffre est plein.`;
     });
   });
 

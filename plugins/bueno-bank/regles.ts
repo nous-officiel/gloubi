@@ -40,7 +40,7 @@ export const REGLES = {
   chequesMax: 3,
   /** Le coffre : stock de chaque snack quand il est plein. */
   stockMax: 10,
-  // Plus de réassort automatique : le coffre se vide, et quelqu'un doit payer le réassort (en €).
+  // Plus de réassort automatique : le coffre se vide, et seule la quête des snacks perdus le remplit.
 };
 
 /** Ce que la banque sait d'un joueur (rangé sous son compte). */
@@ -131,9 +131,6 @@ export const PORTEE_COFFRE = 2.2;
 
 /** Nombre de snacks dans le coffre, tous confondus. */
 export const stockTotal = (stock: Record<string, number>) => SNACKS.reduce((n, s) => n + Math.max(0, stock[s.cle] ?? 0), 0);
-/** Prix en centimes d'€ du réassort complet du coffre (chaque snack manquant à son prix, 1 B$ = 1 €). */
-export const prixReassort = (stock: Record<string, number>) =>
-  SNACKS.reduce((t, s) => t + Math.max(0, REGLES.stockMax - (stock[s.cle] ?? 0)) * s.prix, 0);
 /** Jours pleins passés depuis que le coffre s'est vidé (0 le premier jour). */
 export const joursVide = (depuis: number, maintenant: number) => Math.max(0, Math.floor((maintenant - depuis) / 86_400_000));
 /** « DEPUIS AUJOURD'HUI », « DEPUIS 1 JOUR », « DEPUIS 12 JOURS ». */
