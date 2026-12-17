@@ -255,6 +255,17 @@ export default function setup(ctx: ServerContext) {
   });
 
   // Point d'accroche pour les autres plugins serveur (boutique, paris, salaires…).
+  ctx.on("compta:immobiliser", (d) => {
+    try {
+      const op = preparerImmobilisation(livre, d.immo);
+      executer(op);
+      d.resultat = { ok: true, id: op.type === "immo" ? op.immo.id : "" };
+    } catch (err) {
+      if (!(err instanceof ErreurCompta)) throw err;
+      d.resultat = { ok: false, erreur: err.message };
+    }
+  });
+
   ctx.on("compta:enregistrer", (d) => {
     try {
       // Comptes manquants : contrôlés d'abord (aucune modification si l'un est invalide), puis créés.

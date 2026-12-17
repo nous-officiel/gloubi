@@ -129,7 +129,7 @@ export const SUJETS: Sujet[] = [
     questions: [
       {
         q: "Où aller ?",
-        r: "Autour de la Place, des passerelles et des ponts mènent aux îles. Au nord, la Tour du Vertige. À l'est, l'Île aux Champignons (et, tout en haut, l'Île Céleste). Au sud, la Bueno Bank. À l'ouest, le Flipper Géant. Au nord-ouest, l'Île du Gloubi et sa marmite. Au nord-est, le Centre spatial. Sur la Place même : le service compta au fond, le standard téléphonique, le syndicat, le tremplin des santiags volantes, un gros caca juste à côté de l'endroit où l'on apparaît, et Gros Minet, le chat géant qui y fait ses crottes.",
+        r: "Autour de la Place, des passerelles et des ponts mènent aux îles. Au nord, la Tour du Vertige. À l'est, l'Île aux Champignons (et, tout en haut, l'Île Céleste). Au sud, la Bueno Bank. À l'ouest, le Flipper Géant. Au nord-ouest, l'Île du Gloubi et sa marmite. Au nord-est, le Centre spatial. Sur la Place même : le service compta au fond, les quatre affaires à acheter (distributeur de snacks, cabine téléphonique, stand de soupe, panneau publicitaire), le standard téléphonique, le syndicat, le tremplin des santiags volantes, un gros caca juste à côté de l'endroit où l'on apparaît, et Gros Minet, le chat géant qui y fait ses crottes.",
       },
       {
         q: "Et si je saute dans le vide ?",
@@ -206,7 +206,7 @@ export const SUJETS: Sujet[] = [
       },
       {
         q: "Quelles sont les monnaies du jeu ?",
-        r: "Trois. L'euro : l'argent de l'entreprise, à la banque de GloubiCompta (compte 512), qui paie les salaires, les amendes, le comptable… Le gloubi coin : frappé avec 100 gloubis de la marmite, il se vend contre des euros. Le bueno dollar (B$) : il s'achète avec des euros à la Bueno Bank (1 B$ = 1 €), et sert à acheter des snacks. Les trois s'affichent dans la barre du haut, à droite (💶 euros de la banque, 🪙 gloubi coins, 💵 tes bueno dollars), avec les gloubis de la marmite.",
+        r: "Trois. L'euro : l'argent de l'entreprise, à la banque de GloubiCompta (compte 512), qui paie les salaires, les amendes, le comptable… Le gloubi coin : frappé avec 100 gloubis de la marmite, il se vend contre des euros. Pour gagner des euros sans y passer sa vie, achète des affaires sur la Place (demande-moi « affaires »). Le bueno dollar (B$) : il s'achète avec des euros à la Bueno Bank (1 B$ = 1 €), et sert à acheter des snacks. Les trois s'affichent dans la barre du haut, à droite (💶 euros de la banque, 🪙 gloubi coins, 💵 tes bueno dollars), avec les gloubis de la marmite.",
       },
       {
         q: "Et la Grande Vidange ?",
@@ -370,6 +370,35 @@ export const SUJETS: Sujet[] = [
       {
         q: "Comment se passe une course ?",
         r: "Le tremplin est au bord est de la Place. Monte avec E à côté. Passe les portes gonflables dans l'ordre : une flèche t'indique la suivante, avec sa distance et son altitude. Le chrono tourne jusqu'à la dernière porte, la ligne d'arrivée, tout près du tremplin. Ton record est gardé.",
+      },
+    ],
+  },
+  {
+    cle: "affaires",
+    plugins: ["affaires"],
+    titre: "Les affaires : gagner des euros tout seul",
+    emoji: "💼",
+    motsCles: "affaire affaires argent euro euros gagner revenu revenus automatique investir investissement acheter distributeur cabine telephone telephonique soupe stand panneau publicite pub caisse vider recette recharger reparer vandalisee immobilisation",
+    touches: [
+      ["E près d'une affaire", "l'acheter, vider sa caisse, la recharger ou la réparer"],
+      ["Échap", "fermer la fenêtre"],
+    ],
+    questions: [
+      {
+        q: "Comment gagner des euros sans y passer ma vie ?",
+        r: "Achète des affaires : sur la Place, quatre emplacements ronds avec un écriteau « À vendre ». Approche-toi et appuie sur E. Une fois achetée, l'affaire remplit sa caisse toute seule, même quand personne n'est connecté (8 heures de recette au plus). Reviens vider la caisse (E) : l'argent arrive à la banque de l'entreprise. On commence petit, puis on monte en gamme.",
+      },
+      {
+        q: "Quelles affaires, à quel prix, pour quel revenu ?",
+        r: "🍫 Distributeur de snacks : 1 000 €, rapporte 150 €/h, mais il faut le recharger (E) : il ne vend que 30 minutes après chaque recharge. ☎️ Cabine téléphonique payante : 4 000 €, 500 €/h, vandalisée environ une fois par heure : il faut la réparer (E). 🍲 Stand de soupe au gloubi : 8 000 €, 1 000 €/h, mange 10 gloubis par seconde de la marmite commune et s'arrête quand il n'y en a plus. 🪧 Panneau publicitaire géant : 15 000 €, 1 600 €/h, rien à faire. Les prix sont TTC.",
+      },
+      {
+        q: "Avec quoi on achète une affaire ?",
+        r: "Avec les euros de la banque de l'entreprise (compte 512 de GloubiCompta), communs à tous. Au début, la banque passe souvent dans le rouge : le banquier vient alors proposer un prêt qui la remet à au moins 1 000 €, de quoi acheter le distributeur. Dans la compta, l'achat est une immobilisation amortie en 5 ans, et chaque caisse vidée une vente (TVA comprise).",
+      },
+      {
+        q: "Les affaires sont à qui ?",
+        r: "À l'entreprise, donc à tout le monde : n'importe quel joueur peut acheter, vider la caisse, recharger ou réparer. Quand la carte est relancée (prestige), elles sont remises en vente, comme la compta repart de zéro.",
       },
     ],
   },

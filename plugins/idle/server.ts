@@ -45,6 +45,11 @@ declare module "@gloubi/shared" {
     "idle:rendre": { gloubis: number };
     /** Serveur : le cours du moment (gloubis pour 1 €), rempli par Gloubi Idle. */
     "idle:cours": { cours?: number };
+    /**
+     * Serveur : un autre plugin consomme des gloubis de la marmite commune (ex. `affaires` : le stand
+     * de soupe). Tout ou rien : `ok` vaut true si les `gloubis` ont été retirés.
+     */
+    "idle:payer": { gloubis: number; ok?: boolean };
   }
 }
 
@@ -267,6 +272,12 @@ export default function setup(ctx: ServerContext) {
     save();
   });
   ctx.on("idle:cours", (d) => void (d.cours = state.cours));
+  ctx.on("idle:payer", (d) => {
+    d.ok = false;
+    if (!(d.gloubis > 0) || state.gloubis < d.gloubis) return;
+    state.gloubis -= d.gloubis;
+    d.ok = true;
+  });
   ctx.on("idle:rendre", ({ gloubis }) => {
     if (!(gloubis > 0)) return;
     state.gloubis += gloubis; // même au-delà de la capacité : on rend ce qu'on a pris

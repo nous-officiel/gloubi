@@ -1,3 +1,4 @@
+import type { NouvelleImmo } from "./immobilisations.js";
 import type { Ecriture, Saisie } from "./livre.js";
 import type { Constat } from "./rapports.js";
 
@@ -41,6 +42,14 @@ declare module "@gloubi/shared" {
      *   const d = { code: "tva", auteur: "Cabinet Dupont" }; ctx.emit("compta:regulariser", d);
      */
     "compta:regulariser": { code: string; auteur?: string; resultat?: { ok: boolean; faits: string[]; erreur?: string } };
+    /**
+     * Serveur : inscrit un bien au registre des immobilisations (comme l'écran « Immobilisations »),
+     * pour qu'il soit amorti à chaque clôture. L'écriture d'achat (2… / 512) reste à passer avec
+     * `compta:enregistrer`. Après `emit`, `resultat` dit si c'est fait (et l'id du bien).
+     *   const d = { immo: { libelle: "Distributeur", compte: "215", miseEnService: "2026-12-17", valeur: 83_333, duree: 5, mode: "lineaire" } };
+     *   ctx.emit("compta:immobiliser", d);
+     */
+    "compta:immobiliser": { immo: NouvelleImmo; auteur?: string; resultat?: { ok: true; id: string } | { ok: false; erreur: string } };
     "compta:enregistrer": { saisie: Saisie; auteur?: string; comptes?: Record<string, string>; resultat?: { ok: true; id: string } | { ok: false; erreur: string } };
   }
 }
