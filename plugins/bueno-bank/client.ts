@@ -11,7 +11,7 @@ import type { ClientContext } from "@gloubi/client/context";
 import type {} from "../ecran/types.js";
 import {
   BANQUIER, BATIMENT, bd, COFFRE, depuisTexte, eur, GUICHET, joursVide, MANIF, ORIGINE, PETITION, PORTEE_COFFRE, PORTEE_GUICHET,
-  PORTEE_PUPITRE, prixDollars, prixReassort, prixRepas, PUPITRE, QUETE, REGLES, SNACKS, totalPerdus,
+  PORTEE_PUPITRE, prixDollars, prixRepas, PUPITRE, QUETE, REGLES, SNACKS, totalPerdus,
 } from "./regles.js";
 import type { VueBueno, VuePetition } from "./server.js";
 import "./types.js";
@@ -42,7 +42,6 @@ const CSS = `
 .bb .cheque b { color:#b3121f; font-size:17px; }
 .bb .msg { min-height:1.4em; padding:6px 14px 10px; font-size:13px; } .bb .msg.ko { color:#b3121f; } .bb .msg.oui { color:#2e7d32; }
 .bb .vide { padding:8px 10px; margin:4px 0 8px; border-radius:6px; background:#b3121f; color:#fff; font:700 13px system-ui, sans-serif; }
-.bb .reassort { margin-top:8px; padding:8px 10px; border-radius:6px; background:#f1e2c8; }
 .bb .petition { font-family:Georgia, serif; font-size:14px; line-height:1.5; background:#fffdf6; border:1px solid #e3cfa9; border-radius:6px; padding:10px 12px; margin-bottom:8px; }
 .bb .petition h4 { margin:0 0 6px; font:700 16px Georgia, serif; color:#5b3a24; }
 .bb textarea { width:100%; box-sizing:border-box; min-height:52px; padding:6px 8px; border:1px solid #c9a978; border-radius:6px; font:13px system-ui, sans-serif; resize:vertical; }
@@ -182,20 +181,11 @@ export default function setup(ctx: ClientContext) {
       if (compte.rendus) enfants.push(el("div", "petit", `Tu as rendu ${compte.rendus} snack${compte.rendus > 1 ? "s" : ""} au banquier en tout.`));
     } else if (onglet === "coffre") {
       if (jeuneDepuis) enfants.push(el("div", "vide", `🚨 Le coffre est vide ${depuisTexte(joursVide(jeuneDepuis, Date.now())).toLowerCase()}. Grand Jeûne : la manif est devant la banque.`));
-      enfants.push(el("div", "petit", `Le vieux coffre-fort du fond (${REGLES.stockMax} de chaque quand il est plein). Il ne se remplit pas tout seul.`));
+      enfants.push(el("div", "petit", `Le vieux coffre-fort du fond (${REGLES.stockMax} de chaque quand il est plein). Il ne se remplit pas tout seul : onglet Quête.`));
       for (const s of SNACKS) {
         const n = stock[s.cle] ?? 0;
         enfants.push(ligne(el("span", "nom", `${s.emoji} ${s.nom}`), el("span", "stock", n ? `${n} en stock` : "épuisé"), el("span", "prix", bd(s.prix)), bouton("Prendre", () => ctx.send("snack", { cle: s.cle }), n > 0 && compte.centimes >= s.prix)));
       }
-      const r = el("div", "reassort");
-      if (prixReassort(stock) > 0) {
-        r.append(
-          el("div", "", `🚚 Réassort : remplir tout le coffre coûte ${eur(prixReassort(stock))}, payés par la banque de l'entreprise (achats de marchandises).`),
-          el("div", "petit", caisse),
-          ligne(el("span", "nom", ""), bouton("Payer le réassort", () => ctx.send("reassort", {}), banque !== null && banque >= prixReassort(stock))),
-        );
-      } else r.append(el("div", "", "🚚 Le coffre est plein : pas besoin de réassort."));
-      enfants.push(r);
     } else if (onglet === "repas") {
       const reste = Math.max(0, vue.digestion - (performance.now() - recuA));
       enfants.push(

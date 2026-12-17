@@ -423,7 +423,7 @@ export const SUJETS: Sujet[] = [
       },
       {
         q: "Combien coûte un snack ?",
-        r: "Bueno 1 B$. Délice, KitKat, Lion, Country, Twix et barre Nature Valley 0,60. Snickers 0,70. Knoppers NutBar 0,80. Crêpe Wahou et brownie 0,50. Petit Écolier, Prince et Mini Twix 0,40. Pistaches 2,70. Cacahuètes au wasabi ou au sriracha 2,90. Le coffre en garde 10 de chaque quand il est plein, et ne se remplit pas tout seul : il faut retrouver les snacks perdus du banquier (demande-moi « quête ») ou payer un réassort.",
+        r: "Bueno 1 B$. Délice, KitKat, Lion, Country, Twix et barre Nature Valley 0,60. Snickers 0,70. Knoppers NutBar 0,80. Crêpe Wahou et brownie 0,50. Petit Écolier, Prince et Mini Twix 0,40. Pistaches 2,70. Cacahuètes au wasabi ou au sriracha 2,90. Le coffre en garde 10 de chaque quand il est plein, et ne se remplit pas tout seul : il faut retrouver les snacks perdus du banquier (demande-moi « quête »).",
       },
       {
         q: "Comment payer un repas au banquier ?",
@@ -435,7 +435,7 @@ export const SUJETS: Sujet[] = [
       },
       {
         q: "Comment remplir le coffre ?",
-        r: "Le coffre ne se remplit plus tout seul. La façon normale : la quête des snacks perdus (demande-moi « snacks perdus »). Sinon, en bas de l'onglet Coffre du guichet, « Payer le réassort » le remplit entièrement (10 de chaque) : chaque snack manquant coûte son prix en euros (1 B$ = 1 €), payés par la banque de l'entreprise et passés en compta en achats de marchandises (607 / 512). Depuis un coffre vide, il coûte 168 €. Refusé si la banque n'a pas de quoi.",
+        r: "Le coffre ne se remplit plus tout seul. Et ça ne s'achète pas : la seule façon est la quête des snacks perdus du banquier. Ramasse ses snacks éparpillés dans le monde et rends-les-lui (onglet Quête du guichet) ; à 30 snacks rendus par tout le monde, le coffre est rempli, 10 de chaque (demande-moi « snacks perdus »).",
       },
       {
         q: "Où trouver les snacks perdus du banquier ?",
@@ -447,7 +447,7 @@ export const SUJETS: Sujet[] = [
       },
       {
         q: "Pourquoi il y a une manif devant la Bueno Bank ?",
-        r: "C'est le Grand Jeûne : le coffre est vide (il l'est depuis l'arrivée du Grand Jeûne, comme la vraie Bueno Bank, et il le redevient quand le dernier snack sort), alors une manif tourne devant les marches. Huit manifestants tournent avec leurs pancartes (« COFFRE VIDE DEPUIS X JOURS », « RENDEZ-NOUS NOS BUENO »…) et scandent des slogans, une banderole rouge s'accroche aux colonnes, et le banquier déprime. X compte les jours depuis que le coffre s'est vidé dans le jeu. Tout s'arrête quand le coffre est rempli : en rendant 30 snacks perdus au banquier, ou en payant le réassort.",
+        r: "C'est le Grand Jeûne : le coffre est vide (il l'est depuis l'arrivée du Grand Jeûne, comme la vraie Bueno Bank, et il le redevient quand le dernier snack sort), alors une manif tourne devant les marches. Huit manifestants tournent avec leurs pancartes (« COFFRE VIDE DEPUIS X JOURS », « RENDEZ-NOUS NOS BUENO »…) et scandent des slogans, une banderole rouge s'accroche aux colonnes, et le banquier déprime. X compte les jours depuis que le coffre s'est vidé dans le jeu. Tout s'arrête quand le coffre est rempli : en rendant 30 snacks perdus au banquier.",
       },
       {
         q: "Comment signer la pétition de la Bueno Bank ?",

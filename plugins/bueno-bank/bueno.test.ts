@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ILES } from "../archipel/lieux.js";
 import {
-  BANQUIER, BATIMENT, bd, COFFRE, depuisTexte, fusionner, GUICHET, joursVide, lireCompte, MANIF, ORIGINE, prixDollars, prixReassort, prixRepas,
+  BANQUIER, BATIMENT, bd, COFFRE, depuisTexte, fusionner, GUICHET, joursVide, lireCompte, MANIF, ORIGINE, prixDollars, prixRepas,
   PUPITRE, QUETE, REGLES, SNACKS, stockTotal,
 } from "./regles.js";
 
@@ -115,7 +115,7 @@ describe("bueno-bank (le guichet)", () => {
     expect(g.compte().cheques).toHaveLength(1);
   });
 
-  it("coffre vidé en jeu : le Grand Jeûne commence, compté en jours, jusqu'au réassort payé en euros", async () => {
+  it("coffre vidé en jeu : le Grand Jeûne commence, et rien ne s'achète pour le remplir", async () => {
     // Un coffre où il ne reste qu'un Bueno.
     const presqueVide = Object.fromEntries(SNACKS.map((s) => [s.cle, s.cle === "bueno" ? 1 : 0]));
     const g = await guichet(100_000, { stock: presqueVide });
@@ -129,18 +129,9 @@ describe("bueno-bank (le guichet)", () => {
     expect(g.diffusions.some((d) => d.type === "annonce")).toBe(true);
     g.handlers.snack!("a", { cle: "kitkat" });
     expect(g.reponses.at(-1)!.ok).toBe(false);
-    // Le réassort : chaque snack manquant à son prix, payé en euros (607 / 512).
-    const vide = Object.fromEntries(SNACKS.map((s) => [s.cle, 0]));
-    const prix = prixReassort(vide);
-    expect(prix).toBe(SNACKS.reduce((t, s) => t + s.prix, 0) * REGLES.stockMax);
-    g.handlers.reassort!("a", {});
-    expect(g.reponses.at(-1)!.ok).toBe(true);
-    expect(g.ecritures.at(-1)!.lignes.map((l) => l.compte)).toEqual(["607", "512"]);
-    expect(g.banque()).toBe(100_000 - prix);
-    expect(g.data.get("videDepuis")).toBeUndefined();
-    expect(stockTotal(g.data.get("stock") as Record<string, number>)).toBe(SNACKS.length * REGLES.stockMax);
-    g.handlers.reassort!("a", {}); // déjà plein
-    expect(g.reponses.at(-1)!.ok).toBe(false);
+    // Plus de réassort payant : seule la quête remplit le coffre.
+    expect(g.handlers.reassort).toBeUndefined();
+    expect(g.ecritures.every((e) => !e.lignes.some((l) => l.compte === "607"))).toBe(true);
   });
 
   it("au premier démarrage, le coffre part vide et le jeûne commence (une seule fois)", async () => {
@@ -150,15 +141,6 @@ describe("bueno-bank (le guichet)", () => {
     expect(g.data.get("videAuDepart")).toBe(true);
     const h = await guichet(0); // déjà fait : le coffre (plein par défaut) reste plein
     expect(h.data.get("videDepuis")).toBeUndefined();
-  });
-
-  it("le réassort est refusé si la banque de l'entreprise n'a pas de quoi", async () => {
-    const vide = Object.fromEntries(SNACKS.map((s) => [s.cle, 0]));
-    const g = await guichet(1_000, { stock: vide });
-    expect(g.data.get("videDepuis")).toBeGreaterThan(0); // déjà vide au démarrage
-    g.handlers.reassort!("a", {});
-    expect(g.reponses.at(-1)!.ok).toBe(false);
-    expect(g.data.get("videDepuis")).toBeGreaterThan(0);
   });
 
   it("la quête : les snacks perdus rendus au banquier remplissent le coffre à l'objectif", async () => {
