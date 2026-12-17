@@ -1,0 +1,6 @@
+{
+  "name": "affaires",
+  "description": "Les affaires de la Place : un distributeur de snacks, une cabine téléphonique payante, un stand de soupe au gloubi et un panneau publicitaire géant, à acheter avec les euros de la banque (immobilisations dans GloubiCompta). Elles remplissent leur caisse toutes seules, même sans joueur connecté (8 h au plus) ; on vide la caisse (E) pour encaisser. Le distributeur se recharge, la cabine se répare, la soupe mange des gloubis.",
+  "dependsOn": ["render", "compta"],
+  "priority": 10
+}

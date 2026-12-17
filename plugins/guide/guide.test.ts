@@ -130,6 +130,8 @@ describe("guide", () => {
     expect(premier("comment nettoyer les crottes du chat")).toBe("caca");
     expect(premier("comment avoir des bueno dollars")).toBe("bueno");
     expect(premier("combien coute un kitkat")).toBe("bueno");
+    expect(premier("comment gagner des euros automatiquement")).toBe("affaires");
+    expect(premier("reparer la cabine telephonique")).toBe("affaires");
     expect(premier("payer un repas au banquier")).toBe("bueno");
     expect(premier("ou est la fosse a balles")).toBe("archipel");
     expect(chercher("encaisser mon chèque")[0]?.sujet.cle).toBe("bueno");
