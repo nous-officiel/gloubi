@@ -54,6 +54,15 @@ Le cœur (`packages/`) ne contient aucune règle de jeu. Tout ce qui se voit et 
   s'est connecté (OIDC, bouton du HUD). Le pseudo peut changer, l'id d'entité change à chaque fois :
   ni l'un ni l'autre ne sont des clés de sauvegarde. Voir « Ce qui appartient à un joueur » dans
   `docs/plugins.md`.
+- **Chaque info a sa place à l'écran (plugin `ecran`).** Ne pose pas un bandeau ou un badge
+  n'importe où : les zones existent pour que rien ne se superpose. Un message passager (« prêt
+  accordé », « contrôle fiscal ! ») : `ctx.emit("ecran:notif", { texte, ton })`, il s'empile à droite
+  et reste dans le journal du chat. Ce qui dure (état, quête, compteur) : ton élément dans la zone
+  `encours`. Une nouvelle monnaie : la zone `monnaies` de la barre du haut. Un « E : … » : la zone
+  `action`. Un bouton de réglage : `outils`. Un boss ou un événement en cours : `evenement`. Tout
+  ça avec `ctx.emit("ecran:placer", { el, zone })`. Seuls les grands moments rares (objectif
+  atteint, boss vaincu) et les fenêtres restent au centre. Recette : « Montrer quelque chose à
+  l'écran » dans `docs/recettes.md`.
 - **Tout passe par `ctx`.** Chaque `server.ts` / `client.ts` exporte `setup(ctx)` et range son code
   dedans. Les types du cœur et des autres plugins s'importent avec `import type`.
 
@@ -63,6 +72,7 @@ Le cœur (`packages/`) ne contient aucune règle de jeu. Tout ce qui se voit et 
 |---|---|
 | une recette (« je veux… ») | `docs/recettes.md` |
 | l'aide en jeu (à tenir à jour à chaque évolution) | `plugins/guide/sujets.ts` |
+| où afficher une info (notification, monnaie, état, action) | `plugins/ecran/types.ts`, `docs/recettes.md` |
 | un modèle 3D, une texture, un son | `pnpm asset cherche <mots>` (voir `docs/recettes.md`) |
 | l'API, les composants et événements existants | `docs/plugins.md`, puis `packages/*/src/context.ts` |
 | un exemple de chaque chose | `plugins/example-hello/` (messages, stockage), `plugins/chat/` (interface, test), `plugins/arena/` (objets), `plugins/archipel/` (le monde, mécaniques), `plugins/ile-sauvage/` (terrain, bâtiments), `plugins/combat/` (vie, armes), `plugins/ciel/` (ambiance, client seul), `plugins/physics/` (simulation), `plugins/render/` (affichage) |
