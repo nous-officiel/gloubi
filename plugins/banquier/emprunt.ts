@@ -17,9 +17,12 @@ export const REGLAGES = {
   /** Frais (centimes). */
   fraisRejet: 2_000,
   fraisHuissier: 30_000,
-  /** Prix de rachat du matériel saisi : valeur × 1,1, au moins 500 €. */
-  majorationRachat: 1.1,
-  rachatMinimum: 50_000,
+  /**
+   * Prix de rachat du matériel saisi : fixe. Il ne dépend surtout pas de la dette éteinte par la
+   * saisie (autrefois dette × 1,1 : chaque saisie recreusait 10 % de plus, et un onglet ouvert
+   * suffisait à mener la banque à -41 M€ en une nuit).
+   */
+  prixRachat: 50_000,
   /** Refus avant la saisie. */
   refusMax: 2,
   /** Échéances impayées avant la saisie. */

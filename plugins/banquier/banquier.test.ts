@@ -123,7 +123,7 @@ describe("banquier", () => {
     expect(m.agence()).toMatchObject({ restant: 0, saisie: expect.any(Number) });
     m.tick(REGLAGES.dureeSaisie);
     expect(m.logiciels()).toEqual(["compta", "compta"]);
-    expect(m.saisies.at(-1)).toMatchObject({ piece: "RACHAT", lignes: [{ compte: "2183", debit: 165_000 }, { compte: "512", credit: 165_000 }] });
+    expect(m.saisies.at(-1)).toMatchObject({ piece: "RACHAT", lignes: [{ compte: "2183", debit: REGLAGES.prixRachat }, { compte: "512", credit: REGLAGES.prixRachat }] });
   });
 
   it("refusé, il repasse ; au deuxième refus, il saisit (le découvert est couvert par le matériel)", () => {
@@ -151,5 +151,12 @@ describe("banquier", () => {
     m.ctx.component("transform").add("p", { x: -20, z: 0 });
     m.envoyer("accepter");
     expect(m.ctx.sendTo).toHaveBeenLastCalledWith("p", "reponse", expect.objectContaining({ ok: false, message: expect.stringContaining("Approche") }));
+  });
+
+  it("un onglet ouvert où personne ne répond : le découvert ne s'emballe pas (le rachat ne dépend pas de la dette)", () => {
+    const m = monde(-4_100_000_000); // -41 M€
+    m.tick(24 * 3600);
+    expect(m.saisies.filter((s) => s.piece === "RACHAT").length).toBeGreaterThan(50);
+    expect(m.soldes["512"]).toBeGreaterThanOrEqual(-(REGLAGES.fraisHuissier + REGLAGES.prixRachat));
   });
 });
