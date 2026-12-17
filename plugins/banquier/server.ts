@@ -5,8 +5,8 @@
  *    échéance prélevée toutes les 5 minutes (164 + 661 / 512) ;
  *  - refusé (ou pas de réponse) : il repasse plus tard. Au 2e refus, ou après 2 échéances
  *    rejetées faute de provision, il saisit les ordinateurs de la compta : plus personne
- *    ne peut saisir d'écriture pendant 4 minutes, puis on rachète le matériel (2183 / 512)…
- *    ce qui recreuse le découvert. La boucle est bouclée.
+ *    ne peut saisir d'écriture pendant 4 minutes, puis on rachète le matériel (2183 / 512) à
+ *    prix fixe… ce qui recreuse un petit découvert. La boucle est bouclée.
  * La compta est lue et écrite par ses points d'accroche (`compta:soldes`, `compta:enregistrer`) ;
  * la saisie passe par le composant `ordinateur` (logiciel « saisi »).
  */
@@ -288,7 +288,7 @@ export default function setup(ctx: ServerContext) {
     }
     // Au cas où (serveur redémarré) : tout ordinateur saisi revient.
     for (const [, o] of ordinateurs?.entries() ?? []) if (o.logiciel === "saisi") o.logiciel = "compta";
-    const prix = Math.max(REGLAGES.rachatMinimum, Math.round(s.valeur * REGLAGES.majorationRachat));
+    const prix = REGLAGES.prixRachat;
     enregistrer("BQ", "RACHAT", "Rachat du matériel informatique saisi", [
       { compte: "2183", debit: prix, libelle: "Ordinateurs (d'occasion)" },
       { compte: "512", credit: prix },
@@ -296,7 +296,7 @@ export default function setup(ctx: ServerContext) {
     etat.saisie = undefined;
     sauver();
     publier();
-    annoncer(`💻 Les ordinateurs sont de retour… rachetés ${euros(prix)} à la banque. Le découvert, lui, n'est pas parti.`, "restitution");
+    annoncer(`💻 Les ordinateurs sont de retour… rachetés ${euros(prix)} à la banque. De quoi refaire un petit découvert.`, "restitution");
     ctx.emit("banquier:operation", { type: "restitution", montant: prix });
   }
 
