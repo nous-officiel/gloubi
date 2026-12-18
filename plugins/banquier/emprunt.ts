@@ -18,11 +18,9 @@ export const REGLAGES = {
   fraisRejet: 2_000,
   fraisHuissier: 30_000,
   /**
-   * Valeur du matériel saisi, et prix pour le racheter : fixe, et la même. La saisie n'efface
-   * de la dette que la valeur des ordinateurs, pas toute la dette : autrefois elle effaçait tout
-   * le découvert, et les amendes de plusieurs milliers d'euros disparaissaient (le solde
-   * remontait toujours à -800 €). Autrefois aussi, le rachat coûtait dette × 1,1 : un onglet
-   * ouvert menait la banque à -41 M€ en une nuit.
+   * Prix de rachat du matériel saisi : fixe. La saisie n'efface aucune dette (autrefois elle
+   * effaçait tout le découvert, et le solde remontait toujours à -800 €), et le rachat ne dépend
+   * pas de la dette (autrefois dette × 1,1 : -41 M€ en une nuit).
    */
   prixRachat: 50_000,
   /** Refus avant la saisie. */

@@ -253,7 +253,7 @@ export const SUJETS: Sujet[] = [
     questions: [
       {
         q: "Le banquier ?",
-        r: "Si le compte 512 (la banque) est à découvert, un monsieur en haut-de-forme arrive au guichet, à droite du service compta. E pour lui répondre : il propose un prêt, remboursé par échéances toutes les 5 minutes. Refuse deux fois, ou laisse passer des échéances impayées, et il saisit les ordinateurs de la compta pendant 4 minutes. La saisie n'efface pas la dette : la banque garde les ordinateurs pour leur valeur, 500 € déduits du découvert, et prélève d'un coup tout le reste du prêt. Il faut ensuite racheter les ordinateurs 500 € et payer 300 € d'huissier. Les amendes et les dettes restent donc sur le compte, aussi bas qu'il descende.",
+        r: "Si le compte 512 (la banque) est à découvert, un monsieur en haut-de-forme arrive au guichet, à droite du service compta. E pour lui répondre : il propose un prêt, remboursé par échéances toutes les 5 minutes. Refuse deux fois, ou laisse passer des échéances impayées, et il saisit les ordinateurs de la compta pendant 4 minutes. La saisie n'efface aucune dette : le découvert reste entier, et le reste d'un prêt est prélevé d'un coup. Il faut en plus payer 300 € d'huissier et racheter les ordinateurs 500 €. Avec -80 000 €, on passe donc à -80 800 € : les amendes restent sur le compte, aussi bas qu'il descende.",
       },
       {
         q: "Le contrôleur fiscal ?",

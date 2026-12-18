@@ -5,9 +5,9 @@
  *    échéance prélevée toutes les 5 minutes (164 + 661 / 512) ;
  *  - refusé (ou pas de réponse) : il repasse plus tard. Au 2e refus, ou après 2 échéances
  *    rejetées faute de provision, il saisit les ordinateurs de la compta : plus personne
- *    ne peut saisir d'écriture pendant 4 minutes. La saisie ne retire de la dette que la valeur
- *    des ordinateurs (500 €), et le reste d'un prêt est prélevé d'un coup. Puis on rachète le
- *    matériel (2183 / 512) au même prix. Le découvert, lui, reste : le banquier reviendra.
+ *    ne peut saisir d'écriture pendant 4 minutes. La saisie n'efface aucune dette : le découvert
+ *    reste, et le reste d'un prêt est prélevé d'un coup. Puis on rachète le matériel (2183 / 512)
+ *    à prix fixe, ce qui creuse encore le découvert : le banquier reviendra.
  * La compta est lue et écrite par ses points d'accroche (`compta:soldes`, `compta:enregistrer`) ;
  * la saisie passe par le composant `ordinateur` (logiciel « saisi »).
  */
@@ -259,18 +259,16 @@ export default function setup(ctx: ServerContext) {
       o.logiciel = "saisi";
       ids.push(id);
     }
-    // La banque se paie sur le matériel, à sa valeur (fixe) : la dette baisse d'autant, pas plus.
-    // Le reste du prêt devient exigible tout de suite (il est prélevé, quitte à creuser le découvert).
+    // La saisie n'éteint aucune dette : le découvert reste entier. Un prêt en cours devient
+    // exigible d'un coup, et son reste est prélevé sur le compte (quitte à creuser le découvert).
     const p = etat.pret;
-    const dette = p ? p.echeances.slice(p.prochaine).reduce((s, e) => s + e.capital, 0) : -solde512();
-    const valeur = Math.min(REGLAGES.prixRachat, Math.max(dette, 1));
-    enregistrer("OD", "SAISIE", "Saisie du matériel informatique par la banque", [
-      p
-        ? { compte: "164", debit: Math.max(dette, valeur), libelle: "Emprunt exigible : matériel saisi, reste prélevé" }
-        : { compte: "512", debit: valeur, libelle: "Valeur du matériel saisi, déduite du découvert" },
-      { compte: "775", credit: valeur, libelle: "Matériel saisi" },
-      ...(p && dette > valeur ? [{ compte: "512", credit: dette - valeur, libelle: "Reste de l'emprunt prélevé" }] : []),
-    ]);
+    const valeur = p ? p.echeances.slice(p.prochaine).reduce((s, e) => s + e.capital, 0) : 0;
+    if (p && valeur > 0) {
+      enregistrer("BQ", "SAISIE", "Emprunt exigible après la saisie du matériel", [
+        { compte: "164", debit: valeur, libelle: "Reste de l'emprunt prélevé" },
+        { compte: "512", credit: valeur },
+      ]);
+    }
     enregistrer("BQ", "HUISSIER", "Frais d'huissier", [
       { compte: "622", debit: REGLAGES.fraisHuissier },
       { compte: "512", credit: REGLAGES.fraisHuissier },
