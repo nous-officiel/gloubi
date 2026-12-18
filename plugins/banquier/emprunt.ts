@@ -18,9 +18,9 @@ export const REGLAGES = {
   fraisRejet: 2_000,
   fraisHuissier: 30_000,
   /**
-   * Prix de rachat du matériel saisi : fixe. Il ne dépend surtout pas de la dette éteinte par la
-   * saisie (autrefois dette × 1,1 : chaque saisie recreusait 10 % de plus, et un onglet ouvert
-   * suffisait à mener la banque à -41 M€ en une nuit).
+   * Prix de rachat du matériel saisi : fixe. La saisie n'efface aucune dette (autrefois elle
+   * effaçait tout le découvert, et le solde remontait toujours à -800 €), et le rachat ne dépend
+   * pas de la dette (autrefois dette × 1,1 : -41 M€ en une nuit).
    */
   prixRachat: 50_000,
   /** Refus avant la saisie. */
