@@ -119,15 +119,21 @@ describe("banquier", () => {
     m.tick(20);
     expect(m.logiciels()).toEqual(["saisi", "saisi"]);
     const saisie = m.saisies.find((s) => s.piece === "SAISIE")!;
-    expect(saisie.lignes).toEqual([expect.objectContaining({ compte: "164", debit: 150_000 }), expect.objectContaining({ compte: "775", credit: 150_000 })]);
+    // Le matériel ne couvre que sa valeur ; le reste du prêt est prélevé d'un coup.
+    expect(saisie.lignes).toEqual([
+      expect.objectContaining({ compte: "164", debit: 150_000 }),
+      expect.objectContaining({ compte: "775", credit: REGLAGES.prixRachat }),
+      expect.objectContaining({ compte: "512", credit: 150_000 - REGLAGES.prixRachat }),
+    ]);
+    expect(m.soldes["164"]).toBe(0);
     expect(m.agence()).toMatchObject({ restant: 0, saisie: expect.any(Number) });
     m.tick(REGLAGES.dureeSaisie);
     expect(m.logiciels()).toEqual(["compta", "compta"]);
     expect(m.saisies.at(-1)).toMatchObject({ piece: "RACHAT", lignes: [{ compte: "2183", debit: REGLAGES.prixRachat }, { compte: "512", credit: REGLAGES.prixRachat }] });
   });
 
-  it("refusé, il repasse ; au deuxième refus, il saisit (le découvert est couvert par le matériel)", () => {
-    const m = monde(-50_000);
+  it("refusé, il repasse ; au deuxième refus, il saisit (le matériel ne couvre que sa valeur)", () => {
+    const m = monde(-500_000); // -5 000 € d'amendes
     m.tick(REGLAGES.delaiDecouvert + 17);
     m.envoyer("refuser");
     expect(m.banquier()?.phase).toBe("depart");
@@ -138,7 +144,20 @@ describe("banquier", () => {
     expect(m.banquier()?.phase).toBe("attente");
     m.envoyer("refuser");
     expect(m.logiciels()).toEqual(["saisi", "saisi"]);
-    expect(m.saisies.find((s) => s.piece === "SAISIE")!.lignes[0]).toMatchObject({ compte: "512", debit: 50_000 });
+    expect(m.saisies.find((s) => s.piece === "SAISIE")!.lignes[0]).toMatchObject({ compte: "512", debit: REGLAGES.prixRachat });
+    // Le découvert reste : -5 000 € + 500 € de matériel - 300 € d'huissier.
+    expect(m.soldes["512"]).toBe(-500_000 + REGLAGES.prixRachat - REGLAGES.fraisHuissier);
+    m.tick(REGLAGES.dureeSaisie + 1);
+    expect(m.soldes["512"]).toBe(-500_000 - REGLAGES.fraisHuissier); // rachat au prix du matériel
+  });
+
+  it("un petit découvert : la saisie ne le rend pas positif", () => {
+    const m = monde(-10_000);
+    m.tick(REGLAGES.delaiDecouvert + 17);
+    m.envoyer("refuser");
+    m.tick(30 + REGLAGES.retour);
+    m.envoyer("refuser");
+    expect(m.saisies.find((s) => s.piece === "SAISIE")!.lignes[0]).toMatchObject({ compte: "512", debit: 10_000 });
     expect(m.soldes["512"]).toBe(-REGLAGES.fraisHuissier);
   });
 
@@ -153,10 +172,14 @@ describe("banquier", () => {
     expect(m.ctx.sendTo).toHaveBeenLastCalledWith("p", "reponse", expect.objectContaining({ ok: false, message: expect.stringContaining("Approche") }));
   });
 
-  it("un onglet ouvert où personne ne répond : le découvert ne s'emballe pas (le rachat ne dépend pas de la dette)", () => {
-    const m = monde(-4_100_000_000); // -41 M€
+  it("un onglet ouvert où personne ne répond : le découvert ne s'emballe pas, et ne s'efface pas", () => {
+    const depart = -4_100_000_000; // -41 M€
+    const m = monde(depart);
     m.tick(24 * 3600);
-    expect(m.saisies.filter((s) => s.piece === "RACHAT").length).toBeGreaterThan(50);
-    expect(m.soldes["512"]).toBeGreaterThanOrEqual(-(REGLAGES.fraisHuissier + REGLAGES.prixRachat));
+    const rachats = m.saisies.filter((s) => s.piece === "RACHAT").length;
+    expect(rachats).toBeGreaterThan(50);
+    // Chaque saisie ne coûte que l'huissier : ni ×1,1, ni remise à zéro.
+    expect(m.soldes["512"]).toBeLessThan(depart);
+    expect(m.soldes["512"]).toBeGreaterThanOrEqual(depart - (rachats + 1) * REGLAGES.fraisHuissier);
   });
 });
