@@ -337,7 +337,7 @@ export function bougerCours(s: IdleState, hasard: () => number = Math.random): v
 
 /** Gloubis qu'il faut pour frapper 1 gloubi coin (taux fixe). */
 export const GLOUBIS_PAR_COIN = 100;
-/** Ce qu'on peut frapper d'un coup, en gloubi coins (100, 1 000 et 10 000 gloubis). */
+/** Les boutons tout faits pour frapper, en gloubi coins (100, 1 000 et 10 000 gloubis). On peut aussi taper n'importe quel nombre entier. */
 export const FRAPPES = [1, 10, 100];
 
 /** Change des gloubis de la marmite en gloubi coins (taux fixe). Faux s'il n'y a pas assez de gloubis. */
@@ -355,8 +355,10 @@ export const centimesParCoin = (cours: number) => (GLOUBIS_PAR_COIN * 100) / cou
 
 // ---------------------------------------------------------------- ventes à la compta
 
-/** Lots de gloubi coins qu'on peut vendre d'un coup à la compta. */
+/** Les boutons tout faits pour vendre à la compta, en gloubi coins. On peut aussi taper n'importe quel nombre entier. */
 export const LOTS = [5, 50, 500];
+/** Plus gros nombre de gloubi coins qu'on frappe ou vend d'un coup (garde-fou contre un message absurde). */
+export const QUANTITE_MAX = 1e12;
 
 /** Prix HT d'un lot de gloubi coins au cours donné (gloubis pour 1 €), en centimes entiers. */
 export function prixHT(coins: number, cours: number): number {
