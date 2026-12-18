@@ -6,8 +6,8 @@ import type { GameEvents, ServerContext } from "@gloubi/server/context";
 import { z } from "zod";
 import type {} from "../progression/types.js";
 import {
-  advance, bougerCours, buy, buyCapacity, buyUpgrade, capacity, click, COURS_PERIODE_S, essenceGain, FRAPPES, frapper, FRENZY_MAX,
-  FRENZY_WINDOW_MS, fmt, freshState, GLOUBIS_PAR_COIN, levelOf, loadState, LOTS, MACHINES, OFFLINE_CAP_S, prixHT, saisieVente, TAUX_TVA,
+  advance, bougerCours, buy, buyCapacity, buyUpgrade, capacity, click, COURS_PERIODE_S, essenceGain, frapper, FRENZY_MAX,
+  FRENZY_WINDOW_MS, fmt, freshState, GLOUBIS_PAR_COIN, levelOf, loadState, MACHINES, QUANTITE_MAX, OFFLINE_CAP_S, prixHT, saisieVente, TAUX_TVA,
   vidange, view,
 } from "./game.js";
 import { distXZ, ILE, MARMITE, PASSERELLE, STIR_RADIUS_SERVER } from "./lieu.js";
@@ -287,10 +287,10 @@ export default function setup(ctx: ServerContext) {
 
   // Frapper des gloubi coins : 100 gloubis de la marmite = 1 GC, taux fixe.
   ctx.onMessage("frapper", z.object({ coins: z.number().int() }), (from, { coins }) => {
-    if (!FRAPPES.includes(coins)) return;
+    if (!(coins > 0 && coins <= QUANTITE_MAX)) return;
     const name = nameOf(from);
     if (!frapper(state, coins, name)) {
-      return ctx.sendTo(from, "sell-error", { text: `Il faut ${fmt(coins * GLOUBIS_PAR_COIN)} gloubis pour frapper ${fmt(coins)} gloubi coin${coins > 1 ? "s" : ""}.` });
+      return ctx.sendTo(from, "sell-error", { text: `Pas assez de gloubis : il en faut ${fmt(coins * GLOUBIS_PAR_COIN)} pour frapper ${fmt(coins)} gloubi coin${coins > 1 ? "s" : ""}.` });
     }
     ctx.broadcast("frappe", { name, coins });
     ctx.emit("idle:frappe", { id: from, name, coins });
@@ -300,9 +300,9 @@ export default function setup(ctx: ServerContext) {
 
   // Vendre un lot de gloubi coins au cours du moment : une vraie vente dans GloubiCompta (plugin compta).
   ctx.onMessage("sell", z.object({ lot: z.number().int() }), (from, { lot }) => {
-    if (!LOTS.includes(lot)) return;
+    if (!(lot > 0 && lot <= QUANTITE_MAX)) return;
     const name = nameOf(from);
-    if (state.coins < lot) return ctx.sendTo(from, "sell-error", { text: `Il faut ${fmt(lot)} gloubi coins pour vendre ce lot : frappe-les d'abord.` });
+    if (state.coins < lot) return ctx.sendTo(from, "sell-error", { text: `Il faut ${fmt(lot)} gloubi coins pour en vendre autant : frappe-les d'abord.` });
     const today = new Date().toISOString().slice(0, 10);
     const { ht, tva, saisie } = saisieVente(lot, state.cours, name, today);
     const d: GameEvents["compta:enregistrer"] = { saisie, auteur: "Gloubi Idle" };

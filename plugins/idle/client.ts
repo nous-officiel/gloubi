@@ -36,6 +36,42 @@ function bubble(size: number, css = ""): HTMLSpanElement {
   );
 }
 
+/**
+ * Une ligne « quantité libre » : un champ nombre, un bouton Max (rempli avec ce qu'on peut) et le
+ * bouton qui envoie. Entrée dans le champ = clic sur le bouton.
+ */
+function quantiteLibre(bord: string, fond: string, max: () => number, envoyer: (n: number) => void) {
+  const btnCss = `padding:6px 8px;border-radius:6px;border:1px solid ${bord};background:${fond};color:#fff;font:12px sans-serif;cursor:pointer`;
+  const row = el("div", "display:flex;gap:4px");
+  const input = el("input", `width:80px;padding:5px 6px;border-radius:6px;border:1px solid ${bord};background:rgba(0,0,0,.35);color:#fff;font:12px sans-serif`);
+  input.type = "number";
+  input.min = "1";
+  input.step = "1";
+  input.placeholder = "Combien ?";
+  const maxBtn = el("button", btnCss, "Max");
+  maxBtn.title = "Tout ce qu'on peut";
+  const go = el("button", btnCss + ";flex:1");
+  const quantite = () => {
+    const n = Math.floor(Number(input.value));
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  };
+  const valider = () => {
+    const n = quantite();
+    if (n > 0) envoyer(n);
+  };
+  maxBtn.addEventListener("click", () => {
+    input.value = String(Math.max(0, max()));
+  });
+  go.addEventListener("click", valider);
+  input.addEventListener("keydown", (e) => {
+    e.stopPropagation(); // les touches du jeu (I, E, Échap…) ne partent pas pendant qu'on tape
+    if (e.key === "Enter") valider();
+    if (e.key === "Escape") input.blur();
+  });
+  row.append(input, maxBtn, go);
+  return { row, input, go, quantite };
+}
+
 /** Pause minimale entre deux touillages d'un même joueur (le serveur applique la même). */
 const STIR_EVERY_MS = 1000; // 1 touillage par seconde (le serveur tolère 900 ms)
 
@@ -148,6 +184,10 @@ export default function setup(ctx: ClientContext) {
     frappeRow.appendChild(b);
     return { coins, b };
   });
+  // Ou le nombre qu'on veut : un champ, « Max » et le bouton qui frappe.
+  let gloubisVus = 0;
+  const frappeLibre = quantiteLibre("#c79a3a", "#4a3415", () => Math.floor(gloubisVus / GLOUBIS_PAR_COIN), (coins) => ctx.send("frapper", { coins }));
+  frappeLibre.input.title = "Nombre de gloubi coins à frapper";
   const coursText = el("div", "font-weight:bold;margin-top:4px");
   const canvas = el("canvas", "width:100%;height:70px;border-radius:6px;background:rgba(0,0,0,.25)");
   canvas.width = 360;
@@ -161,7 +201,9 @@ export default function setup(ctx: ClientContext) {
     sellRow.appendChild(b);
     return { lot, b };
   });
-  pages.market!.append(coinsText, frappeInfo, frappeRow, coursText, canvas, marketInfo, sellRow);
+  const venteLibre = quantiteLibre("#4a8a5a", "#1f4a2c", () => Math.floor(v?.coins ?? 0), (lot) => ctx.send("sell", { lot }));
+  venteLibre.input.title = "Nombre de gloubi coins à vendre";
+  pages.market!.append(coinsText, frappeInfo, frappeRow, frappeLibre.row, coursText, canvas, marketInfo, sellRow, venteLibre.row);
 
   // ---------- onglet Vidange
   const prestigeText = el("div", "font-size:12px");
@@ -326,11 +368,18 @@ export default function setup(ctx: ClientContext) {
         b.textContent = `${fmt(coins * GLOUBIS_PAR_COIN)} → ${fmt(coins)} GC`;
         b.style.opacity = gloubis >= coins * GLOUBIS_PAR_COIN ? "1" : ".4";
       }
+      gloubisVus = gloubis;
+      const nFrappe = frappeLibre.quantite();
+      frappeLibre.go.textContent = nFrappe > 0 ? `Frapper : ${fmt(nFrappe * GLOUBIS_PAR_COIN)} → ${fmt(nFrappe)} GC` : "Frapper";
+      frappeLibre.go.style.opacity = nFrappe > 0 && gloubis >= nFrappe * GLOUBIS_PAR_COIN ? "1" : ".4";
       coursText.textContent = `Cours du gloubi coin : 1 GC = ${valeurCoin(v.cours)} HT`;
       for (const { lot, b } of sellButtons) {
         b.textContent = `${fmt(lot)} GC → ${euros(prixHT(lot, v.cours))}`;
         b.style.opacity = v.coins >= lot ? "1" : ".4";
       }
+      const nVente = venteLibre.quantite();
+      venteLibre.go.textContent = nVente > 0 ? `Vendre : ${fmt(nVente)} GC → ${euros(prixHT(nVente, v.cours))}` : "Vendre";
+      venteLibre.go.style.opacity = nVente > 0 && v.coins >= nVente ? "1" : ".4";
     } else if (currentTab === "prestige") {
       prestigeText.textContent =
         `Vider la marmite remet gloubis, machines, améliorations, capacité et niveau à zéro, mais donne de l'essence de gloubi : ` +

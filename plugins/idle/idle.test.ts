@@ -229,9 +229,12 @@ describe("idle (serveur)", () => {
     expect(etat().gloubis).toBeCloseTo(500, 0);
     handlers.frapper!("a", { coins: 10 }); // 1 000 gloubis : pas assez
     expect(etat().coins).toBe(1);
-    handlers.frapper!("a", { coins: 3 }); // quantité inconnue : rien
+    handlers.frapper!("a", { coins: 0 }); // zéro ou négatif : rien
+    handlers.frapper!("a", { coins: -2 });
     expect(etat().coins).toBe(1);
-    for (let i = 0; i < 4; i++) handlers.frapper!("a", { coins: 1 });
+    handlers.frapper!("a", { coins: 3 }); // n'importe quel nombre, pas seulement 1, 10 ou 100
+    expect(etat().coins).toBe(4);
+    handlers.frapper!("a", { coins: 1 });
     expect(etat().coins).toBe(5);
     handlers.sell!("a", { lot: 5 });
     expect(passees).toHaveLength(1);
@@ -241,8 +244,13 @@ describe("idle (serveur)", () => {
     expect(etat().gloubis).toBeCloseTo(100, 0);
     handlers.sell!("a", { lot: 5 }); // plus assez
     expect(ctx.sendTo).toHaveBeenLastCalledWith("a", "sell-error", expect.anything());
-    handlers.sell!("a", { lot: 42 }); // lot inconnu : rien
+    handlers.sell!("a", { lot: 0 }); // zéro : rien
     expect(passees).toHaveLength(1);
+    handlers.frapper!("a", { coins: 1 });
+    handlers.sell!("a", { lot: 1 }); // n'importe quel nombre, pas seulement 5, 50 ou 500
+    expect(passees).toHaveLength(2);
+    expect(passees[1]!.lignes[0]!.debit).toBe(24); // 1 GC = 0,20 € HT + TVA
+    expect(etat().coins).toBe(0);
   });
 
   it("laisse un autre plugin puiser dans la marmite (idle:prelever / idle:rendre)", () => {

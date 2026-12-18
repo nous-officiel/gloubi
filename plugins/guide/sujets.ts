@@ -180,7 +180,7 @@ export const SUJETS: Sujet[] = [
     plugins: ["idle"],
     titre: "La marmite à gloubis",
     emoji: "🫕",
-    motsCles: "gloubi gloubis marmite clicker idle touiller cliquer machine machines amelioration cours marche vendre vente vidange prestige essence coin coins gloubicoin gloubicoins gc frapper monnaie monnaies euro euros",
+    motsCles: "gloubi gloubis marmite clicker idle touiller cliquer machine machines amelioration cours marche vendre vente vidange prestige essence coin coins gloubicoin gloubicoins gc frapper convertir conversion echanger changer quantite nombre combien max monnaie monnaies euro euros",
     touches: [
       ["I", "ouvrir la marmite (de n'importe où)"],
       ["E (tenu) près de la marmite", "touiller"],
@@ -194,11 +194,15 @@ export const SUJETS: Sujet[] = [
       },
       {
         q: "À quoi servent les gloubis ?",
-        r: "À acheter des machines et des améliorations, et à frapper des gloubi coins : onglet Marché, 100 gloubis = 1 gloubi coin (GC), par 1, 10 ou 100 GC. Les gloubis eux-mêmes ne se vendent pas : ce sont les gloubi coins qu'on vend contre des euros.",
+        r: "À acheter des machines et des améliorations, et à frapper des gloubi coins : onglet Marché, 100 gloubis = 1 gloubi coin (GC), par 1, 10 ou 100 GC ou le nombre que tu tapes. Les gloubis eux-mêmes ne se vendent pas : ce sont les gloubi coins qu'on vend contre des euros.",
       },
       {
         q: "C'est quoi un gloubi coin ?",
-        r: "La monnaie de la marmite : 100 gloubis = 1 gloubi coin (GC), toujours. Onglet Marché de la fenêtre I, on frappe 1, 10 ou 100 GC, puis on les vend à la compta par lots de 5, 50 ou 500 GC, au cours du moment. La vente arrive en euros à la banque de GloubiCompta (TVA 20 % en plus). Comme la marmite, les gloubi coins sont communs à tout le monde, et ils restent après une Grande Vidange.",
+        r: "La monnaie de la marmite : 100 gloubis = 1 gloubi coin (GC), toujours. Onglet Marché de la fenêtre I, on frappe 1, 10 ou 100 GC, puis on les vend à la compta par 5, 50 ou 500 GC, au cours du moment. Pour un autre nombre, tape-le dans le champ sous les boutons (« Max » le remplit avec tout ce que tu peux) puis clique sur Frapper ou Vendre, ou appuie sur Entrée. La vente arrive en euros à la banque de GloubiCompta (TVA 20 % en plus). Comme la marmite, les gloubi coins sont communs à tout le monde, et ils restent après une Grande Vidange.",
+      },
+      {
+        q: "Comment convertir le nombre de gloubis ou de GC que je veux ?",
+        r: "Onglet Marché de la fenêtre I : sous les boutons tout faits, il y a un champ. Tape le nombre de gloubi coins voulu, puis Frapper (100 gloubis par GC) ou Vendre (le bouton affiche ce que ça rapporte au cours du moment), ou appuie sur Entrée. « Max » remplit le champ avec tout ce que la marmite permet de frapper, ou tous les GC à vendre.",
       },
       {
         q: "C'est quoi le cours du gloubi coin ?",
