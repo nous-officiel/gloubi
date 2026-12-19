@@ -24,7 +24,7 @@ import {
 import HavokPhysics from "@babylonjs/havok";
 import havokWasm from "@babylonjs/havok/lib/esm/HavokPhysics.wasm?url";
 import type { ClientContext, GameEvents, Predictor } from "@gloubi/client/context";
-import { applyGravity, type BodySpec, brake, copyBody, type Flight, gravite, hautDe, isKinematic, jointKey, makeJoint, makeShape, type Maillage, pilot, poserSol, raycast, sameBody, SANS_PESANTEUR, type Sols, SUB_STEPS, type Terrain } from "./sim.js";
+import { applyGravity, type BodySpec, brake, type Conducteur, type Conduite, conduit, copyBody, type Flight, gravite, hautDe, isKinematic, jointKey, makeJoint, makeShape, type Maillage, pilot, poserSol, raycast, sameBody, SANS_PESANTEUR, type Sols, SUB_STEPS, type Terrain } from "./sim.js";
 import "./types.js";
 
 /** Ce que devient un corps dans la simulation locale. */
@@ -65,14 +65,17 @@ interface Early {
   sols: Map<string, { terrain: Terrain } | { maillage: Maillage }>;
   sol?: (s: { terrain: Terrain } | { maillage: Maillage }) => void;
   raycast?: (q: GameEvents["physics:raycast"]) => void;
+  /** Les véhicules des autres plugins (voir `physics:conducteur`). */
+  conducteurs: Conducteur[];
 }
 
 export default function setup(ctx: ClientContext) {
-  const early: Early = { sols: new Map() };
+  const early: Early = { sols: new Map(), conducteurs: [] };
   const sol = (s: { terrain: Terrain } | { maillage: Maillage }) => (early.sol ? early.sol(s) : void early.sols.set("terrain" in s ? s.terrain.id : s.maillage.id, s));
   ctx.on("physics:terrain", (terrain) => sol({ terrain }));
   ctx.on("physics:maillage", (maillage) => sol({ maillage }));
   ctx.on("physics:raycast", (q) => early.raycast?.(q));
+  ctx.on("physics:conducteur", ({ conduire }) => void early.conducteurs.push(conduire));
   // Chargé en arrière-plan : le jeu s'affiche sans attendre les 2 Mo de Havok.
   HavokPhysics({ locateFile: () => havokWasm })
     .then((havok) => start(ctx, havok, early))
@@ -349,6 +352,7 @@ function start(ctx: ClientContext, havok: unknown, early: Early) {
   };
   const vel = new Vector3();
   const up = new Vector3();
+  const conduite = { id: "", dt: 0, saut: false } as Conduite;
   const predictor: Predictor = {
     entities: () => predicted,
     adopt() {
@@ -393,7 +397,16 @@ function start(ctx: ClientContext, havok: unknown, early: Early) {
       const head = locals.get(self);
       const m = moves.get(self);
       const want = input.move;
-      if (head?.kind === "self" && m && want) {
+      conduite.dt = dt;
+      let conduitSoi = false;
+      if (head?.kind === "self" && m && want && early.conducteurs.length > 0) {
+        conduite.id = self;
+        conduite.body = head.body;
+        conduite.saut = want.jump;
+        conduite.entree = input as unknown as Readonly<Record<string, unknown>>;
+        conduitSoi = conduit(early.conducteurs, conduite, head);
+      }
+      if (head?.kind === "self" && m && want && !conduitSoi) {
         // Comme le serveur (plugin movement) : jamais plus vite que la vitesse prévue.
         const len = Math.hypot(want.x, want.y ?? 0, want.z);
         const k = len > 1 ? 1 / len : 1;
@@ -413,7 +426,15 @@ function start(ctx: ClientContext, havok: unknown, early: Early) {
       for (const [id, l] of locals) {
         if (l.kind !== "near") continue;
         const om = moves.get(id);
-        if (om && ctx.component("player").get(id)) pilot(l.body, om, false, l, dt, vel, groups.get(groupAnchor.get(id) ?? id));
+        if (!om) continue;
+        if (early.conducteurs.length > 0) {
+          conduite.id = id;
+          conduite.body = l.body;
+          conduite.saut = false;
+          conduite.entree = undefined;
+          if (conduit(early.conducteurs, conduite, l)) continue;
+        }
+        if (ctx.component("player").get(id)) pilot(l.body, om, false, l, dt, vel, groups.get(groupAnchor.get(id) ?? id));
       }
       for (let i = 0; i < SUB_STEPS; i++) {
         for (const l of locals.values()) if (l.kind === "self" || l.kind === "near") gravite(l, dt / SUB_STEPS);

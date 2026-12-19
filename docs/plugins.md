@@ -41,6 +41,7 @@ vers tous les clients). Un joueur est une entité dont l'id est son id de sessio
 | `lumiere` | plugin `render` | `couleur`, `portee` (m), `intensite`, `dy` (hauteur au-dessus de l'entité), `nuit` (ne s'allume que la nuit), `vacille` (flamme) : une vraie lumière ; seules les plus proches de la caméra éclairent (6 à la fois), associe-la à une forme qui brille (`glow`) pour qu'elle se voie de loin |
 | `parachute` | plugin `parachute` | `ouvert` |
 | `vie` | plugin `combat` | `pv`, `max`, `nom` (pour une entité qui n'est pas un joueur : un boss… ; à 0 pv elle déclenche `combat:ko`) |
+| `navire`, `aBord` | plugin `bateaux` | `navire` : un bateau libre (`sorte` : "voilier" ou "jetski", `teinte`) ; `aBord` : posé sur un joueur embarqué (`sorte`, `teinte`, `voile` hissée), sa boule est alors la coque |
 | `sac` | plugin `combat` | `arme` (en main, `""` = poings), `armes` (séparées par des virgules), `munitions`, `atours` (ce qu'on porte : `cape`…). Gardé sous le compte du joueur (`sac:<compte>`, avec ses pv) : perdu seulement à la mort ou à la relance de prestige |
 | `butin` | plugin `combat` | `sorte` (une arme, `soin`, `munitions`), `retour` (s avant de réapparaître ; 0 = jamais), `attente` : un objet à ramasser en passant dessus |
 | `boss` | plugin `boss` | `espece`, `nom`, `mult` (multiplicateur), `phase`, `message` (ce qu'il dit), `teinte`, `haut`, `salle` : un boss en combat (il porte aussi `vie`) |
@@ -146,6 +147,8 @@ des autres plugins (« ce joueur va prendre 10 dégâts, quelqu'un veut changer 
 | `archipel:exploit` | `{ id, name, lieu }` | un joueur a atteint le sommet de la Tour ou l'Île Céleste |
 | `physics:terrain` | `{ id, x, y, z, size, n, heights }` | à émettre (serveur **et** client) pour un sol en relief : `heights[iz * n + ix]`, grille de `size` m centrée en (x, z) |
 | `physics:raycast` | `{ from, to, ignore?, hit? }` | à émettre : remplit `hit` (`id`, point, normale, distance ; `id` = `""` pour un terrain) ; marche aussi côté client |
+| `physics:conducteur` | `{ conduire(c) }` | à émettre une fois, pendant `setup` : `conduire` est appelée à chaque pas pour chaque corps piloté (`move`), **avant** le pilotage normal. Rends `true` après avoir imposé toi-même ses vitesses (`c.body.setLinearVelocity`…) : c'est ton véhicule (voir `plugins/bateaux/`). Marche pareil côté client, où elle fait partie de la prédiction (`c.entree` = les entrées du pas) : n'y lis que le corps, `c` et l'état répliqué |
+| `bateaux:bord`, `bateaux:tour` | `{ id, aBord, sorte }`, `{ id, nom, ms, voile, record }` | plugin `bateaux` : un joueur embarque ou débarque ; il a bouclé le tour du monde |
 | `combat:degats` | `{ id, montant, par?, cause?, arme? }` | à émettre pour blesser (> 0) ou soigner (< 0) ; les écouteurs peuvent changer `montant` |
 | `combat:zone` | `{ x, y, z, sure }` | demandé avant chaque tir et dégât ; `sure = true` les interdit (par défaut : l'archipel, y > -40) |
 | `combat:ko` | `{ id, par?, cause?, arme? }` | une entité qui n'est pas un joueur tombe à 0 pv ; c'est à son plugin de décider (la détruire, la relever) |
@@ -182,7 +185,8 @@ Côté client, le bus existe aussi (entre plugins client) mais le cœur n'y éme
 | `son:jouer` | `{ son, sur?, volume?, hauteur? }` | à émettre pour jouer un son : un nom (`saut`, `pop`, `piece`, `choc`, `explosion`, `laser`, `bonus`), des paramètres ZzFX ou l'URL d'un fichier ; `sur` = l'entité d'où il vient (plugin `son`) |
 | `render:modele` | `{ nom, url }` | à émettre pour associer un nom de modèle (composant `modele`) à son fichier (`import url from "./assets/x.glb?url"`) |
 | `ciel:astres` | `{ soleil, lune, luneVisible, nuit }` | émis à chaque image par le ciel : directions des astres ; `luneVisible = false` cache sa lune (le plugin lune dessine la sienne) |
-| `camera:reglage` | `{ epaule, distance?, fov, sensibilite }` | émis à chaque image par le plugin `camera` : modifie-le pour passer la caméra par-dessus l'épaule (`epaule` = 1), imposer une distance, zoomer (`fov`) |
+| `camera:reglage` | `{ epaule, distance?, recul?, fov, sensibilite }` | émis à chaque image par le plugin `camera` : modifie-le pour passer la caméra par-dessus l'épaule (`epaule` = 1), imposer une distance, reculer en gardant la molette (`recul` = 2 : deux fois plus loin), zoomer (`fov`) |
+| `pieton:tenue` | `{ id, assis, face?, haut?, dx, dy, dz, penche }` | émis à chaque image par `pieton` pour chaque piéton affiché : modifie-le pour l'asseoir (`assis` = 1), l'orienter (`face`, `haut`), le décaler ou le pencher (un siège, un véhicule) |
 | `physics:terrain`, `physics:raycast` | (comme côté serveur) | un sol en relief pour la prédiction ; un rayon dans la simulation locale |
 | `ecran:notif` | `{ texte, titre?, icone?, ton?, duree?, cle?, vue? }` | à émettre : une notification à droite sous la barre du haut (3 au plus, elle s'efface seule) et une ligne du journal du chat ; `vue` passe à `true` si le plugin `ecran` l'a affichée |
 | `ecran:placer` | `{ el, zone, ordre?, ton?, place? }` | à émettre : range ton élément dans une zone de l'écran (`outils`, `evenement`, `monnaies`, `encours`, `action`) ; `place` passe à `true` si c'est fait (voir `docs/recettes.md`, « Montrer quelque chose à l'écran ») |

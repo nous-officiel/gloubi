@@ -215,6 +215,8 @@ export default function setup(ctx: ClientContext) {
   const pieds = new Vector3();
   const croix = new Vector3();
   const tour = new Quaternion();
+  const tenue: GameEvents["pieton:tenue"] = { id: "", assis: 0, dx: 0, dy: 0, dz: 0, penche: 0 };
+  const debout = new Vector3();
   const requete: GameEvents["physics:raycast"] = { from: { x: 0, y: 0, z: 0 }, to: { x: 0, y: 0, z: 0 }, ignore: [] };
 
   /** Ce qu'il y a sous un joueur, à moins de `portee` m de son centre. */
@@ -258,13 +260,19 @@ export default function setup(ctx: ClientContext) {
       p.vitesse.subtractToRef(plat, plat);
       const allure = plat.length();
 
+      // Un autre plugin l'a peut-être installé quelque part (assis sur un bateau…).
+      Object.assign(tenue, { id, assis: 0, face: undefined, haut: undefined, dx: 0, dy: 0, dz: 0, penche: 0 });
+      ctx.emit("pieton:tenue", tenue);
+      const assis = sat(tenue.assis);
+      if (tenue.face) p.face.set(tenue.face.x, tenue.face.y, tenue.face.z);
+
       // 2. Il se tourne vers où il va, autour du haut local.
       up.scaleToRef(Vector3.Dot(p.face, up), croix);
       p.face.subtractInPlace(croix);
       if (p.face.lengthSquared() < 1e-6) Vector3.CrossToRef(up, Vector3.RightReadOnly, p.face);
       p.face.normalize();
       let virage = 0;
-      if (allure > IMMOBILE) {
+      if (allure > IMMOBILE && !tenue.face) {
         plat.scaleInPlace(1 / allure);
         Vector3.CrossToRef(p.face, plat, croix);
         const angle = Math.atan2(Vector3.Dot(croix, up), Vector3.Dot(p.face, plat));
@@ -276,10 +284,10 @@ export default function setup(ctx: ClientContext) {
 
       // 3. A-t-il le sol sous lui ? Un rayon vers le bas, qui sert aussi à poser l'ombre.
       const pres = id === ctx.selfId || Vector3.DistanceSquared(pos, cam) < RAYON_PORTEE * RAYON_PORTEE;
-      const h = pres ? rayon(id, q, RAYON + OMBRE_PORTEE) : undefined;
+      const h = pres && assis < 0.5 ? rayon(id, q, RAYON + OMBRE_PORTEE) : undefined;
       const sol = h ? h.distance - RAYON : Infinity;
       // Sans rayon qui touche (trop loin, trop haut, pas de physique ici) : au sol s'il ne monte ni ne descend.
-      const pose_ = h ? sol < 0.3 : Math.abs(monte) < 1.2;
+      const pose_ = assis >= 0.5 || (h ? sol < 0.3 : Math.abs(monte) < 1.2);
       p.enLAir = pose_ ? 0 : p.enLAir + dt;
       const vole = p.enLAir > 0.09;
       const voile = voiles.get(id)?.ouvert === true;
@@ -289,7 +297,7 @@ export default function setup(ctx: ClientContext) {
         if (!vole) {
           // Atterrissage : il s'écrase d'autant plus qu'il tombait vite, dans un nuage de poussière.
           const force = sat((p.chute - 2.5) / 9);
-          if (force > 0 && p.age > 0.3) {
+          if (force > 0 && p.age > 0.3 && assis < 0.5) {
             p.etat.choc = Math.max(p.etat.choc, 0.35 + 0.65 * force);
             pos.subtractToRef(up.scaleToRef(RAYON - 0.1, pieds), pieds);
             poussiere(pieds, 6 + Math.round(12 * force));
@@ -309,14 +317,26 @@ export default function setup(ctx: ClientContext) {
       e.voile = approche(e.voile, voile ? 1 : 0, 8, dt);
       e.choc *= Math.exp(-5.5 * dt);
       e.virage = approche(e.virage, virage, 8, dt);
+      e.assis = approche(e.assis, assis, 10, dt);
+      e.penche = approche(e.penche, Math.max(-1, Math.min(1, tenue.penche)), 8, dt);
       e.pas += dt * Math.PI * 2 * (1.25 + 1.15 * e.course) * e.marche;
 
       // 5. Le modèle : aux pieds, debout selon le haut local, tourné vers où il va.
       pos.subtractToRef(up.scaleToRef(RAYON, pieds), pieds);
+      // Repère (droite, haut, regard) : le modèle regarde vers +z. Porté par autre chose, il penche avec.
+      if (tenue.haut) debout.set(tenue.haut.x, tenue.haut.y, tenue.haut.z).normalize();
+      else debout.copyFrom(up);
+      Vector3.CrossToRef(debout, p.face, croix);
+      if (croix.lengthSquared() < 1e-6) Vector3.CrossToRef(up, p.face, croix);
+      croix.normalize();
+      Vector3.CrossToRef(croix, debout, plat); // le regard, perpendiculaire à son haut
+      Quaternion.RotationQuaternionFromAxisToRef(croix, debout, plat, p.pivot.rotationQuaternion!);
+      pieds.addInPlaceFromFloats(
+        croix.x * tenue.dx + debout.x * tenue.dy + plat.x * tenue.dz,
+        croix.y * tenue.dx + debout.y * tenue.dy + plat.y * tenue.dz,
+        croix.z * tenue.dx + debout.z * tenue.dy + plat.z * tenue.dz,
+      );
       p.pivot.position.copyFrom(pieds);
-      // Repère (droite, haut, regard) : le modèle regarde vers +z.
-      Vector3.CrossToRef(up, p.face, croix);
-      Quaternion.RotationQuaternionFromAxisToRef(croix, up, p.face, p.pivot.rotationQuaternion!);
       const visible = id === ctx.selfId || !plans || p.meshes.some((m) => m.isInFrustum(plans));
       const g = pose(e);
       const pop = ECHELLE * (0.25 + 0.75 * rebond(p.age / POP));
@@ -324,7 +344,7 @@ export default function setup(ctx: ClientContext) {
       if (visible) appliquer(p.sq, g);
 
       // 6. L'ombre : sur le sol sous lui, plus petite et plus pâle quand il est haut.
-      const haute = h ? sat(1 - sol / OMBRE_PORTEE) : 0;
+      const haute = h && assis < 0.5 ? sat(1 - sol / OMBRE_PORTEE) : 0;
       p.ombre.setEnabled(haute > 0);
       if (haute > 0 && h) {
         // Normale du sol (vers le haut), ou à défaut le haut local.

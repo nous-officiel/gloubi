@@ -433,3 +433,34 @@ const h = new Vector3();
 const dir = new Vector3();
 
 const tmp = new Vector3();
+
+// --- Les conducteurs (événement `physics:conducteur`) ----------------------------------------------
+
+/** Ce qu'un plugin donne à `physics:conducteur` : rend `true` s'il a pris ce corps à ce pas. */
+export type Conducteur = (c: import("./types.js").Conduite) => boolean;
+export type Conduite = Parameters<Conducteur>[0];
+
+/**
+ * Propose un corps piloté aux conducteurs, avant `pilot`. Le premier qui le prend (`true`) impose
+ * ses vitesses : `pilot` est sauté à ce pas, et l'état de vol et de saut repart de zéro (à la
+ * descente du bateau, le joueur ne finit pas un saut d'avant). Un conducteur qui plante est retiré.
+ */
+export function conduit(conducteurs: Conducteur[], c: Conduite, f: Flight): boolean {
+  for (let i = 0; i < conducteurs.length; i++) {
+    let pris = false;
+    try {
+      pris = conducteurs[i]!(c);
+    } catch (e) {
+      console.error("[physics] un conducteur a planté, il est retiré :", e);
+      conducteurs.splice(i--, 1);
+      continue;
+    }
+    if (!pris) continue;
+    f.flying = undefined;
+    f.air = 0;
+    f.lift = 0;
+    f.wantJump = 0;
+    return true;
+  }
+  return false;
+}

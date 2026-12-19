@@ -34,7 +34,7 @@ import {
 } from "@babylonjs/core";
 import HavokPhysics from "@babylonjs/havok";
 import type { ServerContext } from "@gloubi/server/context";
-import { applyGravity, bodyKey, brake, copyBody, type BodySpec, type Flight, fly, gravite, hasRest, hautDe, isKinematic, jointKey, makeJoint, makeShape, pilot, poserSol, raycast, restOf, SANS_PESANTEUR, sameBody, type Sols, SUB_STEPS } from "./sim.js";
+import { applyGravity, bodyKey, brake, type Conducteur, type Conduite, conduit, copyBody, type BodySpec, type Flight, fly, gravite, hasRest, hautDe, isKinematic, jointKey, makeJoint, makeShape, pilot, poserSol, raycast, restOf, SANS_PESANTEUR, sameBody, type Sols, SUB_STEPS } from "./sim.js";
 import "./types.js";
 
 const EPSILON = 1e-3;
@@ -197,6 +197,11 @@ export default async function setup(ctx: ServerContext) {
     }, q);
   });
 
+  // Les véhicules des autres plugins (voir `physics:conducteur`).
+  const conducteurs: Conducteur[] = [];
+  ctx.on("physics:conducteur", ({ conduire }) => void conducteurs.push(conduire));
+  const conduite = { id: "", dt: 0, saut: false } as Conduite;
+
   ctx.on("tick", ({ dt }) => {
     const transforms = ctx.component("transform")!;
     const moves = ctx.component("move");
@@ -264,6 +269,16 @@ export default async function setup(ctx: ServerContext) {
         s.launch = undefined;
       }
       const m = moves?.get(id);
+      if (m && s.dynamic && conducteurs.length > 0) {
+        conduite.id = id;
+        conduite.body = s.body;
+        conduite.dt = dt;
+        conduite.saut = m.jump;
+        if (conduit(conducteurs, conduite, s)) {
+          m.jump = false;
+          continue;
+        }
+      }
       if (m && s.dynamic) {
         const group: PhysicsBody[] = [];
         for (const other of connected(id)) {

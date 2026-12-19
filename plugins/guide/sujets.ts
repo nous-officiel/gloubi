@@ -516,11 +516,58 @@ export const SUJETS: Sujet[] = [
       },
       {
         q: "Qu'est-ce qu'il y a sur l'île ?",
-        r: "Un village, une ferme, un camp dans les crêtes, un port, un phare, l'Opéra du boss et des cabanes isolées. Fouille les maisons (elles sont meublées) : armes, soins et munitions se ramassent en passant dessus. Des bestioles à capturer vivent partout sur l'île. Et ne reste pas sous l'eau : au bout de 4 secondes, on s'y noie.",
+        r: "Un village, une ferme, un camp dans les crêtes, un port, un phare, l'Opéra du boss et des cabanes isolées. Fouille les maisons (elles sont meublées) : armes, soins et munitions se ramassent en passant dessus. Des bestioles à capturer vivent partout sur l'île. Et ne reste pas sous l'eau : au bout de 4 secondes, on s'y noie. Pour prendre la mer, il y a des voiliers et des jet-skis amarrés au Port et tout autour de l'île (E pour embarquer) : demande-moi « bateaux ».",
       },
       {
         q: "Comment on se bat ?",
         r: "L'archipel est une zone sûre, mais pas l'Île Sauvage. Clic gauche pour tirer, clic droit pour viser, les chiffres pour changer d'arme. Tu as 100 pv et tes poings ; le pistolet, la mitraillette (elle tire en continu) et l'arbalète (lente, mais 75 dégâts et très longue portée) se trouvent dans les maisons. Une grosse chute fait mal aussi (le parachute l'évite). À 0 pv, ton sac tombe par terre et tu reviens sur la Place les mains vides. Tant que tu ne meurs pas, ton sac et tes pv te suivent : tu les retrouves en revenant jouer, même sur une autre machine si tu es connecté. La relance de prestige, elle, vide tous les sacs.",
+      },
+    ],
+  },
+  {
+    cle: "bateaux",
+    plugins: ["bateaux"],
+    titre: "Bateaux : voile, jet-ski et tour du monde",
+    emoji: "⛵",
+    requiert: "navire",
+    motsCles: "bateau bateaux voile voilier jet ski jetski jet-ski naviguer navigation mer ocean eau vent allure pres travers largue bord virer barre hisser affaler ramer rame embarquer debarquer amarre ponton port caillou bout du monde antipodes tour du monde chrono record noeuds echoue traverser planete noyer",
+    touches: [
+      ["E près d'un bateau", "embarquer (E à bord : débarquer)"],
+      ["Q / D", "la barre (le guidon du jet-ski)"],
+      ["Z", "voilier : hisser la voile, et ramer tant qu'on appuie · jet-ski : les gaz"],
+      ["S", "voilier : affaler la voile, puis reculer à la rame · jet-ski : frein, puis marche arrière"],
+      ["Espace", "jet-ski : sauter"],
+    ],
+    questions: [
+      {
+        q: "Où trouver un bateau ?",
+        r: "En bas, sur l'Île Sauvage. Il y en a 25 amarrés autour de l'île : 8 aux pontons du Port, les autres le long de la côte, dans l'eau, à quelques pas du rivage. 13 voiliers et 12 jet-skis. Approche-toi (7 m) et appuie sur E pour embarquer ; E de nouveau pour débarquer, et tu te retrouves sur le rivage ou le ponton le plus proche, sinon debout sur le pont. Un bateau pris revient à son amarre 40 secondes après, donc il y en a toujours. Un bateau abandonné ailleurs reste là 4 minutes si personne n'est dans le coin.",
+      },
+      {
+        q: "Comment faire le tour du monde sans se noyer ?",
+        alias: ["Comment traverser la mer ?", "On peut faire le tour de la planète ?", "Je me noie dans la mer"],
+        r: "En bateau ! À la nage on se noie au bout de 4 secondes sous l'eau, mais à bord tu flottes. Le monde est une planète : pars de l'Île Sauvage, va toucher le Caillou du Bout du Monde, pile aux antipodes (l'étoile ★ de la rose des vents donne sa direction et sa distance), puis reviens à l'île. Ça fait environ 2,5 km. Le chrono démarre quand tu t'éloignes de l'île et s'arrête quand tu y reviens. Chaque tour bouclé est annoncé à tous et compte pour l'objectif commun (touche O). Ton meilleur temps à la voile et ton meilleur temps en jet-ski sont gardés avec ton compte, et le record du monde de chaque catégorie est affiché à bord.",
+      },
+      {
+        q: "Comment marche le voilier ?",
+        alias: ["Comment faire de la voile ?", "Pourquoi mon voilier n'avance pas ?"],
+        r: "Z hisse la voile, elle se règle toute seule : toi, tu tiens la barre (Q et D). Tout dépend de l'angle avec le vent, que la rose des vents te montre. Vent de travers ou de trois quarts arrière (le largue) : pleine vitesse, jusqu'à 25 nœuds par bon vent. Vent pile dans le dos : un peu moins (70 %). Au près, à 45° du vent : 62 %. À moins de 30° du vent, la voile faseye et tu t'arrêtes : pour aller contre le vent, tire des bords, en zigzag à 45° de chaque côté. S affale la voile. Sans voile, Z rame (lentement) et S recule. Le voilier garde son élan : de quoi finir un virement de bord.",
+      },
+      {
+        q: "D'où vient le vent ?",
+        r: "Regarde la rose des vents à bord, la girouette en tête de mât, et les filets blancs qui passent sur l'eau : ils vont dans le sens du vent. Le vent n'est pas le même partout sur la planète, et il tourne : il fait le tour du cadran en 14 minutes. Sa force varie aussi (de 55 % à 100 %), avec des rafales. Si le vent est contre toi, attends un peu ou tire des bords.",
+      },
+      {
+        q: "Et le jet-ski ?",
+        r: "Pas besoin de vent : Z met les gaz, jusqu'à 33 nœuds (le voilier fait au mieux 25). S freine, puis recule. Q et D tournent, et il chasse dans les virages. Espace le fait sauter. Il boucle le tour du monde en 2 minutes et demie environ ; son record est classé à part de celui de la voile, et un tour commencé à la voile puis fini en jet-ski compte comme un tour en jet-ski.",
+      },
+      {
+        q: "C'est quoi le Caillou du Bout du Monde ?",
+        r: "Un rocher avec une balise à lanterne et un ponton, tout seul au milieu de l'océan, exactement de l'autre côté de la planète (à 1 250 m de l'île par la mer, dans n'importe quelle direction). C'est le demi-tour du tour du monde : il suffit de passer à moins de 45 m. Tu peux y débarquer, et 2 voiliers et 2 jet-skis y sont amarrés pour repartir.",
+      },
+      {
+        q: "Mon bateau est échoué !",
+        r: "Sur le sable, un bateau ne flotte plus : Z ou S le traînent lentement, tourne-le vers l'eau et pousse. Sinon débarque (E) et prends-en un autre : celui de l'amarre revient au bout de 40 secondes.",
       },
     ],
   },

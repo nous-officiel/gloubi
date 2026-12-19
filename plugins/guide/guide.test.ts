@@ -118,6 +118,12 @@ describe("guide", () => {
     expect(premier("qui m'entend quand je parle")).toBe("voix");
     expect(premier("où voir mes succès de fusée")).toBe("fusee");
     expect(premier("pourquoi mon personnage change en bas")).toBe("sauvage");
+    expect(premier("comment faire le tour du monde")).toBe("bateaux");
+    expect(premier("où trouver un bateau")).toBe("bateaux");
+    expect(premier("comment faire de la voile")).toBe("bateaux");
+    expect(premier("mon voilier n'avance pas")).toBe("bateaux");
+    expect(premier("jet ski")).toBe("bateaux");
+    expect(premier("je me noie dans la mer")).toBe("bateaux");
     expect(premier("on peut tirer sur la lune")).toBe("ciel");
     expect(premier("combien de temps dure la nuit")).toBe("ciel");
     expect(premier("comment me connecter avec google")).toBe("bases");

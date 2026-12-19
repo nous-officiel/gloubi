@@ -54,9 +54,12 @@ export interface Etat {
   voile: number;
   /** Il tourne (rad/s, > 0 vers sa gauche) : il se penche dans le virage. */
   virage: number;
+  /** Assis (sur un bateau, une monture…), les mains devant lui ; `penche` : -1 vers sa gauche, 1 vers sa droite. */
+  assis: number;
+  penche: number;
 }
 
-export const REPOS: Etat = { t: 0, marche: 0, pas: 0, course: 0, air: 0, monte: 0, choc: 0, voile: 0, virage: 0 };
+export const REPOS: Etat = { t: 0, marche: 0, pas: 0, course: 0, air: 0, monte: 0, choc: 0, voile: 0, virage: 0, assis: 0, penche: 0 };
 
 /** Une pose : les angles de chaque os, le bassin qui monte ou descend (m du modèle), et l'étirement du corps (> 0 : plus haut et plus mince). */
 export interface Pose extends PoseOs<Os> {
@@ -65,7 +68,8 @@ export interface Pose extends PoseOs<Os> {
 
 export function pose(e: Etat): Pose {
   const { os, ajoute } = compositeur<Os>();
-  const sol = 1 - e.air;
+  const debout = 1 - e.assis;
+  const sol = (1 - e.air) * debout;
   const marche = e.marche * sol * (1 - e.voile);
   const repos = (1 - e.marche) * sol * (1 - e.voile);
   const s = Math.sin(e.pas);
@@ -110,7 +114,7 @@ export function pose(e: Etat): Pose {
   ajoute("bassin", 0, 0, penche, 1);
 
   // --- En l'air. `haut` : il monte (bras en l'air, jambes repliées) ; `bas` : il tombe.
-  const air = e.air * (1 - e.voile);
+  const air = e.air * (1 - e.voile) * debout;
   const haut = air * sat(0.5 + 0.5 * e.monte);
   const bas = air - haut;
   const bat = Math.sin(e.t * 17);
@@ -154,6 +158,21 @@ export function pose(e: Etat): Pose {
   ajoute("bassin", 0.06 * balance, 0, 0.07 * Math.sin(e.t * 1.2), e.voile);
   ajoute("tete", 0.15, 0.2 * Math.sin(e.t * 0.6), 0, e.voile);
   etire += 0.05 * e.voile;
+
+  // --- Assis : les jambes devant lui, les bras tendus vers la barre ou le guidon, le buste qui suit
+  // les virages et le clapot.
+  const houle = Math.sin(e.t * 1.3);
+  for (const [cote, signe] of [["A", 1], ["B", -1]] as const) {
+    ajoute(`cuisse${cote}`, -1.4, 0, signe * 0.28, e.assis);
+    ajoute(`tibia${cote}`, 1.25, 0, 0, e.assis);
+    ajoute(`pied${cote}`, -0.2, 0, 0, e.assis);
+    ajoute(`bras${cote}`, -1.05 + 0.25 * e.penche * signe, 0, signe * 0.22, e.assis);
+    ajoute(`avantBras${cote}`, -0.35, 0, 0, e.assis);
+  }
+  ajoute("bassin", 0.1 + 0.03 * houle, 0, -0.2 * e.penche, e.assis);
+  ajoute("torse", 0.06, 0, -0.14 * e.penche, e.assis);
+  ajoute("tete", -0.12 - 0.03 * houle, -0.25 * e.penche, 0.1 * e.penche, e.assis);
+  bassin -= 0.02 * e.assis;
 
   return { os, bassin, etire };
 }

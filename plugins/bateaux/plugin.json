@@ -1,0 +1,6 @@
+{
+  "name": "bateaux",
+  "description": "Des voiliers et des jet-skis amarrés tout autour de l'Île Sauvage : E pour embarquer, Q/D pour barrer. Le voilier avance au vent (il tourne autour de la planète, on ne remonte pas face à lui : il faut tirer des bords), le jet-ski file et saute. De quoi faire le tour du monde jusqu'au Caillou du Bout du Monde, aux antipodes, et revenir, chronomètre en main.",
+  "dependsOn": ["physics", "movement", "ile-sauvage"],
+  "priority": 50
+}

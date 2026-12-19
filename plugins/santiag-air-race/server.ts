@@ -182,7 +182,9 @@ export default function setup(ctx: ServerContext) {
         demonter(propre[0], id, "Pied à terre ! La santiag s'envole sans toi.");
         continue;
       }
-      const pres = Math.hypot(t.x - TREMPLIN.x, t.z - TREMPLIN.z) <= RAYON_MONTE && t.y <= HAUTEUR_MONTE;
+      // Près du tremplin, et à sa hauteur : pas 950 m plus bas, aux antipodes (le Caillou du Bout du
+      // Monde est pile sous l'archipel, de l'autre côté de la planète).
+      const pres = Math.hypot(t.x - TREMPLIN.x, t.z - TREMPLIN.z) <= RAYON_MONTE && t.y <= HAUTEUR_MONTE && t.y >= -HAUTEUR_MONTE;
       if (!pres) continue;
       const m = moves.get(id);
       if (!m) continue;
