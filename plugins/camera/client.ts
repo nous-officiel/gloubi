@@ -130,7 +130,7 @@ export default function setup(ctx: ClientContext) {
     }
     Matrix.RotationAlignToRef(Vector3.UpReadOnly, camera.upVector, versMonde);
 
-    const r = { epaule: 0, fov: 0.8, sensibilite: 1 } as { epaule: number; distance?: number; beta?: number; fov: number; sensibilite: number };
+    const r = { epaule: 0, fov: 0.8, sensibilite: 1 } as { epaule: number; distance?: number; recul?: number; beta?: number; fov: number; sensibilite: number };
     ctx.emit("camera:reglage", r);
     const voulu = Math.max(0, Math.min(1, r.epaule));
     // En passant à l'épaule, on remet la caméra presque à l'horizontale (une fois : la souris décide ensuite).
@@ -149,7 +149,7 @@ export default function setup(ctx: ClientContext) {
     // coincée sous le joueur par le sol, elle ne verrait que lui.
     const leve = Math.min(1, Math.max(0, (camera.beta - 1.7) / 0.4));
     const nez = leve * leve * (3 - 2 * leve);
-    const distance = (r.distance ?? voulue) * (1 - nez) + 0.3 * nez;
+    const distance = (r.distance ?? Math.min(LOIN, voulue * Math.max(0.2, r.recul ?? 1))) * (1 - nez) + 0.3 * nez;
 
     // Les corps des joueurs (têtes et pantins) n'arrêtent pas la caméra.
     const ignore: string[] = [];

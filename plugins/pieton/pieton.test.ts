@@ -48,6 +48,7 @@ describe("gestes du piéton", () => {
       REPOS,
       { ...REPOS, t: 3.3, marche: 1, pas: 1.2, course: 1, virage: 4 },
       { ...REPOS, t: 1, air: 1, monte: 1 },
+      { ...REPOS, t: 2, assis: 1, penche: -1, marche: 1, air: 1 },
       { ...REPOS, t: 1, air: 1, monte: -1 },
       { ...REPOS, t: 2, choc: 1 },
       { ...REPOS, t: 2, air: 1, voile: 1 },

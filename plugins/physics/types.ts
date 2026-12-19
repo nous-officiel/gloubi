@@ -1,3 +1,27 @@
+import type { PhysicsBody } from "@babylonjs/core";
+
+/**
+ * Ce que reçoit un conducteur (événement `physics:conducteur`) pour un corps piloté, à un pas.
+ * Le même objet resservi à chaque appel : n'en garde rien.
+ */
+export interface Conduite {
+  /** L'entité (elle a `body` et `move`). */
+  id: string;
+  /** Son corps Havok : lis sa position et sa rotation (`body.transformNode`), impose ses vitesses. */
+  body: PhysicsBody;
+  /** Durée du pas (s). */
+  dt: number;
+  /** Appui sur saut à ce pas. */
+  saut: boolean;
+  /**
+   * Côté client, pour le joueur local : toutes ses entrées de ce pas (`entree.move`, les tiennes…),
+   * y compris quand la prédiction rejoue un pas. Côté serveur : undefined, lis `ctx.input(nom, id)`.
+   * Côté client, pour un autre joueur simulé parce qu'il est tout près : undefined aussi (on ne
+   * connaît pas ses entrées : laisse-le sur sa lancée).
+   */
+  entree?: Readonly<Record<string, unknown>>;
+}
+
 declare module "@gloubi/shared" {
   interface Components {
     /**
@@ -89,6 +113,18 @@ declare module "@gloubi/shared" {
      * terrains (un `physics:terrain` du même id le remplace aussi).
      */
     "physics:maillage": { id: string; positions: Float32Array; indices: Uint32Array };
+    /**
+     * Conduire soi-même un corps piloté (un véhicule : bateau, luge…), à la place de la marche et
+     * du saut de `move`. À émettre une fois, au setup, côté serveur ET côté client (pour que le
+     * joueur soit prédit chez lui) avec le même code des deux côtés. À chaque pas, pour chaque corps
+     * dynamique qui a `move`, physics appelle `conduire` juste avant de simuler : rends `false` si
+     * ce corps n'est pas à toi (il marche comme d'habitude), ou impose ses vitesses
+     * (`body.setLinearVelocity`, `setAngularVelocity`) et rends `true`. La pesanteur s'ajoute
+     * ensuite, comme pour tout le monde. Ne garde pas d'état caché : après chaque état du serveur,
+     * le client repart de la position, de la rotation et des vitesses du corps (`motion`), rien
+     * d'autre. Une exception dans `conduire` retire ce conducteur (physics continue).
+     */
+    "physics:conducteur": { conduire: (c: Conduite) => boolean };
     /**
      * Lancer de rayon, rempli par le plugin physics pendant l'appel à emit : après
      * `ctx.emit("physics:raycast", q)`, `q.hit` dit ce qui a été touché en premier (rien :
